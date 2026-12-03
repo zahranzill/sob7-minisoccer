@@ -58,6 +58,19 @@ Daftar lengkap variabel lingkungan (divalidasi dengan Zod di `src/lib/env.ts`):
 
 > Semua berkas `.env*` diabaikan oleh `.gitignore`. Jangan pernah menyimpan kunci produksi di repositori.
 
+### Catatan Deployment di Vercel (Uji Coba / Production)
+
+Jika men-deploy proyek ke **Vercel**, pastikan langkah berikut terpenuhi agar autentikasi (`/masuk`, `/daftar`) dan koneksi database berjalan normal:
+
+1. Hubungkan instance PostgreSQL cloud (misalnya Neon, Supabase, atau Vercel Postgres) dan atur Environment Variables berikut di **Vercel Project Settings → Environment Variables**:
+   - `DATABASE_URL`: URL koneksi PostgreSQL cloud (`createPool` otomatis menyesuaikan TLS/SSL untuk host remote dan pool serverless).
+   - `SESSION_SECRET`: string acak **minimal 32 karakter** yang berbeda dari default dev (wajib di lingkungan production/Vercel).
+2. Jalankan migrasi & seed ke database cloud sebelum uji coba login:
+   ```bash
+   npm run db:migrate
+   npm run db:seed
+   ```
+
 ### 4. Migrasi & Seed Database
 
 ```bash

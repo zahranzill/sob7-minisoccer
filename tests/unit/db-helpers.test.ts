@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
 import { BOOKING_CODE_ALPHABET, generateBookingCode, isValidBookingCode } from '@/lib/booking-code';
 import { withDbContext } from '@/db/context';
+import { resolvePoolConfig } from '@/db/pool';
 
 describe('booking code generator', () => {
   it('generates 6-8 character codes without ambiguous characters O/0 or I/1', () => {
@@ -67,5 +68,52 @@ describe('withDbContext SET LOCAL transaction helper', () => {
 
     expect(query).toHaveBeenCalledWith('ROLLBACK');
     expect(release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('resolvePoolConfig cloud/serverless SSL & timeout', () => {
+  it('enables permissive cloud TLS for remote hosts with sslmode=require or without sslmode', () => {
+    const neonCfg = resolvePoolConfig(
+      'postgresql://user:pass@ep-cool-123.ap-southeast-1.aws.neon.tech/neondb?sslmode=require',
+    );
+    expect(neonCfg.connectionString).toBe(
+      'postgresql://user:pass@ep-cool-123.ap-southeast-1.aws.neon.tech/neondb',
+    );
+    expect(neonCfg.ssl).toEqual({ rejectUnauthorized: false });
+    expect(neonCfg.connectionTimeoutMillis).toBe(15_000);
+
+    const supabaseCfg = resolvePoolConfig(
+      'postgresql://postgres.abc:pass@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true',
+    );
+    expect(supabaseCfg.connectionString).toBe(
+      'postgresql://postgres.abc:pass@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true',
+    );
+    expect(supabaseCfg.ssl).toEqual({ rejectUnauthorized: false });
+  });
+
+  it('keeps local Postgres without forced SSL and respects verify-full / disable overrides', () => {
+    const localCfg = resolvePoolConfig('postgresql://app_rw:pass@localhost:5432/sob7_mini_soccer');
+    expect(localCfg.ssl).toBeUndefined();
+
+    const strictCfg = resolvePoolConfig(
+      'postgresql://user:pass@db.example.com:5432/db?sslmode=verify-full',
+    );
+    expect(strictCfg.connectionString).toContain('sslmode=verify-full');
+    expect(strictCfg.ssl).toBeUndefined();
+
+    const disabledCfg = resolvePoolConfig(
+      'postgresql://user:pass@db.example.com:5432/db?sslmode=disable',
+    );
+    expect(disabledCfg.ssl).toBe(false);
+  });
+
+  it('caps pool max to 5 and shortens idleTimeoutMillis on Vercel serverless runtime', () => {
+    vi.stubEnv('VERCEL', '1');
+    const cfg = resolvePoolConfig(
+      'postgresql://user:pass@ep-cool.neon.tech/neondb?sslmode=require',
+    );
+    expect(cfg.max).toBe(5);
+    expect(cfg.idleTimeoutMillis).toBe(10_000);
+    vi.unstubAllEnvs();
   });
 });

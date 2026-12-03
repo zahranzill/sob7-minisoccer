@@ -20,4 +20,27 @@ describe('env validation', () => {
       'Invalid environment variables',
     );
   });
+
+  it('ignores blank optional env strings, uses VERCEL_URL fallback, and enforces production SESSION_SECRET', () => {
+    const vercelEnv = validateEnv({
+      DATABASE_URL: 'postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require',
+      DATABASE_READONLY_URL: '   ',
+      DATABASE_MIGRATION_URL: '',
+      NEXT_PUBLIC_APP_URL: '',
+      VERCEL_URL: 'sob7-preview.vercel.app',
+      NODE_ENV: 'production',
+      SESSION_SECRET: 'prod-secret-minimum-32-characters-long-1234',
+    });
+
+    expect(vercelEnv.DATABASE_READONLY_URL).toBeUndefined();
+    expect(vercelEnv.DATABASE_MIGRATION_URL).toBeUndefined();
+    expect(vercelEnv.NEXT_PUBLIC_APP_URL).toBe('https://sob7-preview.vercel.app');
+
+    expect(() =>
+      validateEnv({
+        DATABASE_URL: 'postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require',
+        NODE_ENV: 'production',
+      }),
+    ).toThrow('SESSION_SECRET wajib diganti pada lingkungan production');
+  });
 });

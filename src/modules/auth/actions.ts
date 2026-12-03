@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
+import { logger } from '@/lib/logger';
 import { getRequestMetadata } from '@/lib/request-meta';
 import { sanitizeRedirectPath } from '@/lib/redirect';
 import { isAuthError, requireAuth, requireRole } from './guards';
@@ -32,77 +33,166 @@ export interface AdminResetActionState extends ActionState {
   customerPhone?: string;
 }
 
+function isNextRouterSignal(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('digest' in error)) {
+    return false;
+  }
+  const digest = (error as { digest?: unknown }).digest;
+  return (
+    typeof digest === 'string' &&
+    (digest.startsWith('NEXT_REDIRECT') || digest.startsWith('NEXT_HTTP_ERROR_FALLBACK'))
+  );
+}
+
+function mapAuthActionError(error: unknown, contextLabel: string): ActionState {
+  logger.error({ err: error, context: contextLabel }, 'Auth server action failed');
+
+  const errObj = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof errObj?.code === 'string' ? errObj.code : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof errObj?.message === 'string'
+        ? errObj.message
+        : '';
+
+  if (
+    message.includes('Invalid environment variables') ||
+    message.includes('SESSION_SECRET wajib diganti')
+  ) {
+    return {
+      ok: false,
+      error:
+        'Konfigurasi server belum lengkap. Pastikan DATABASE_URL dan SESSION_SECRET sudah diatur untuk lingkungan production.',
+    };
+  }
+
+  if (code === '42P01') {
+    return {
+      ok: false,
+      error: 'Tabel database belum tersedia. Jalankan migrasi dan seed database terlebih dahulu.',
+    };
+  }
+
+  if (code === '28P01' || code === '28000' || code === '42501') {
+    return {
+      ok: false,
+      error: 'Koneksi atau izin akses database ditolak. Periksa kredensial dan role PostgreSQL.',
+    };
+  }
+
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ETIMEDOUT' ||
+    code === 'EAI_AGAIN' ||
+    code === 'SELF_SIGNED_CERT_IN_CHAIN' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    /timeout|connection terminated|connect econnrefused|certificate|ssl/i.test(message)
+  ) {
+    return {
+      ok: false,
+      error:
+        'Tidak dapat terhubung ke server database. Periksa DATABASE_URL dan pengaturan SSL database.',
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'Terjadi kesalahan pada server saat memproses permintaan. Silakan coba lagi.',
+  };
+}
+
 export async function registerAction(
   _prevState: ActionState | undefined,
   formData: FormData,
 ): Promise<ActionState> {
-  const meta = await getRequestMetadata();
-  const payload = {
-    name: String(formData.get('name') ?? ''),
-    address: String(formData.get('address') ?? ''),
-    phone: String(formData.get('phone') ?? ''),
-    phoneConfirm: String(formData.get('phoneConfirm') ?? ''),
-    password: String(formData.get('password') ?? ''),
-    acceptPolicy: formData.get('acceptPolicy') === 'on',
-  };
+  let redirectTarget: string;
+  try {
+    const meta = await getRequestMetadata();
+    const payload = {
+      name: String(formData.get('name') ?? ''),
+      address: String(formData.get('address') ?? ''),
+      phone: String(formData.get('phone') ?? ''),
+      phoneConfirm: String(formData.get('phoneConfirm') ?? ''),
+      password: String(formData.get('password') ?? ''),
+      acceptPolicy: formData.get('acceptPolicy') === 'on',
+    };
 
-  const result = await registerCustomer(payload, meta);
-  if (!result.ok) {
-    return { ok: false, error: result.error, fieldErrors: result.fieldErrors };
+    const result = await registerCustomer(payload, meta);
+    if (!result.ok) {
+      return { ok: false, error: result.error, fieldErrors: result.fieldErrors };
+    }
+
+    await setSessionCookie(result.session.rawToken, result.session.expiresAt);
+    redirectTarget = sanitizeRedirectPath(String(formData.get('next') ?? ''), '/');
+  } catch (error) {
+    if (isNextRouterSignal(error)) {
+      throw error;
+    }
+    return mapAuthActionError(error, 'registerAction');
   }
 
-  await setSessionCookie(result.session.rawToken, result.session.expiresAt);
-  const nextPath = sanitizeRedirectPath(String(formData.get('next') ?? ''), '/');
-  redirect(nextPath);
+  redirect(redirectTarget);
 }
 
 export async function loginAction(
   _prevState: ActionState | undefined,
   formData: FormData,
 ): Promise<ActionState> {
-  const meta = await getRequestMetadata();
-  const rawNext = String(formData.get('next') ?? '');
-  const result = await authenticateUser(
-    {
-      phone: String(formData.get('phone') ?? ''),
-      password: String(formData.get('password') ?? ''),
-      next: rawNext,
-      rememberMe: formData.get('rememberMe') === 'on',
-    },
-    meta,
-  );
-
-  if (!result.ok) {
-    return { ok: false, error: result.error, fieldErrors: result.fieldErrors };
-  }
-
-  await setSessionCookie(result.session.rawToken, result.session.expiresAt);
-
-  const isStaff = result.user.role === 'admin' || result.user.role === 'owner';
-
-  if (result.user.mustChangePassword && result.user.role !== 'admin') {
-    redirect(
-      result.user.role === 'owner'
-        ? '/admin/ganti-password?wajib_ganti=1'
-        : '/akun/profil?wajib_ganti=1',
+  let redirectTarget: string;
+  try {
+    const meta = await getRequestMetadata();
+    const rawNext = String(formData.get('next') ?? '');
+    const result = await authenticateUser(
+      {
+        phone: String(formData.get('phone') ?? ''),
+        password: String(formData.get('password') ?? ''),
+        next: rawNext,
+        rememberMe: formData.get('rememberMe') === 'on',
+      },
+      meta,
     );
+
+    if (!result.ok) {
+      return { ok: false, error: result.error, fieldErrors: result.fieldErrors };
+    }
+
+    await setSessionCookie(result.session.rawToken, result.session.expiresAt);
+
+    const isStaff = result.user.role === 'admin' || result.user.role === 'owner';
+
+    if (result.user.mustChangePassword && result.user.role !== 'admin') {
+      redirectTarget =
+        result.user.role === 'owner'
+          ? '/admin/ganti-password?wajib_ganti=1'
+          : '/akun/profil?wajib_ganti=1';
+    } else if (isStaff) {
+      const staffDestination = sanitizeRedirectPath(rawNext, '/admin');
+      redirectTarget = staffDestination.startsWith('/admin') ? staffDestination : '/admin';
+    } else {
+      redirectTarget = sanitizeRedirectPath(rawNext, '/');
+    }
+  } catch (error) {
+    if (isNextRouterSignal(error)) {
+      throw error;
+    }
+    return mapAuthActionError(error, 'loginAction');
   }
 
-  if (isStaff) {
-    const staffDestination = sanitizeRedirectPath(rawNext, '/admin');
-    redirect(staffDestination.startsWith('/admin') ? staffDestination : '/admin');
-  }
-
-  const destination = sanitizeRedirectPath(rawNext, '/');
-  redirect(destination);
+  redirect(redirectTarget);
 }
 
 export async function logoutAction(): Promise<void> {
-  const token = await readSessionCookie();
-  if (token) {
-    await revokeSessionByToken(token);
+  try {
+    const token = await readSessionCookie();
+    if (token) {
+      await revokeSessionByToken(token);
+    }
+    await clearSessionCookie();
+  } catch (error) {
+    logger.error({ err: error, context: 'logoutAction' }, 'Failed to revoke session cleanly');
   }
-  await clearSessionCookie();
   redirect('/masuk');
 }
 
@@ -133,10 +223,13 @@ export async function changePasswordAction(
     revalidatePath('/admin/akun');
     return { ok: true, message: 'Password berhasil diperbarui.' };
   } catch (error) {
+    if (isNextRouterSignal(error)) {
+      throw error;
+    }
     if (isAuthError(error)) {
       return { ok: false, error: error.message };
     }
-    throw error;
+    return mapAuthActionError(error, 'changePasswordAction');
   }
 }
 
@@ -163,10 +256,13 @@ export async function updateOwnProfileAction(
     revalidatePath('/akun/profil');
     return { ok: true, message: 'Profil berhasil diperbarui.' };
   } catch (error) {
+    if (isNextRouterSignal(error)) {
+      throw error;
+    }
     if (isAuthError(error)) {
       return { ok: false, error: error.message };
     }
-    throw error;
+    return mapAuthActionError(error, 'updateOwnProfileAction');
   }
 }
 
@@ -200,9 +296,12 @@ export async function adminResetCustomerPasswordAction(
       customerPhone: result.customer.phone,
     };
   } catch (error) {
+    if (isNextRouterSignal(error)) {
+      throw error;
+    }
     if (isAuthError(error)) {
       return { ok: false, error: error.message };
     }
-    throw error;
+    return mapAuthActionError(error, 'adminResetCustomerPasswordAction');
   }
 }

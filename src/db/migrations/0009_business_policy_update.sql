@@ -47,14 +47,16 @@ BEGIN
   SET is_active = false
   WHERE field_id = 1 AND is_active = true;
 
-  INSERT INTO pricing_rules (
-    field_id, day_type, label, is_peak, start_time, end_time, price_per_hour, valid_from, valid_to, is_active
-  )
-  VALUES
-    (1, 'WEEKDAY', 'Pagi / Siang', false, '07:00:00', '16:00:00', v_day_price, '2026-01-01', NULL, true),
-    (1, 'WEEKDAY', 'Malam', true, '16:00:00', '24:00:00', v_night_price, '2026-01-01', NULL, true),
-    (1, 'WEEKEND', 'Pagi / Siang', false, '07:00:00', '16:00:00', v_day_price, '2026-01-01', NULL, true),
-    (1, 'WEEKEND', 'Malam', true, '16:00:00', '24:00:00', v_night_price, '2026-01-01', NULL, true),
-    (1, 'HOLIDAY', 'Pagi / Siang', false, '07:00:00', '16:00:00', v_day_price, '2026-01-01', NULL, true),
-    (1, 'HOLIDAY', 'Malam', true, '16:00:00', '24:00:00', v_night_price, '2026-01-01', NULL, true);
+  IF EXISTS (SELECT 1 FROM fields WHERE id = 1) THEN
+    INSERT INTO pricing_rules (
+      field_id, day_type, label, is_peak, start_time, end_time, price_per_hour, valid_from, valid_to, is_active
+    )
+    VALUES
+      (1, 'WEEKDAY', 'Pagi / Siang', false, '07:00:00', '16:00:00', v_day_price, '2026-01-01', NULL, true),
+      (1, 'WEEKDAY', 'Malam', true, '16:00:00', '24:00:00', v_night_price, '2026-01-01', NULL, true),
+      (1, 'WEEKEND', 'Pagi / Siang', false, '07:00:00', '16:00:00', v_day_price, '2026-01-01', NULL, true),
+      (1, 'WEEKEND', 'Malam', true, '16:00:00', '24:00:00', v_night_price, '2026-01-01', NULL, true),
+      (1, 'HOLIDAY', 'Pagi / Siang', false, '07:00:00', '16:00:00', v_day_price, '2026-01-01', NULL, true),
+      (1, 'HOLIDAY', 'Malam', true, '16:00:00', '24:00:00', v_night_price, '2026-01-01', NULL, true);
+  END IF;
 END $$;

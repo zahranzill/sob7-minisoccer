@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   serverExternalPackages: ['argon2', 'pino', 'pg-boss'],
+  outputFileTracingIncludes: {
+    '/*': ['./node_modules/argon2/prebuilds/**/*'],
+  },
   async headers() {
     // Include 'unsafe-eval' only when NODE_ENV !== 'production' for Next/React dev overlays.
     return [
