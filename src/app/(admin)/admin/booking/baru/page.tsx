@@ -1,0 +1,60 @@
+import { Suspense } from 'react';
+import { requirePageRole } from '@/modules/auth/guards';
+import { getJakartaParts } from '@/modules/booking/pricing';
+import { getDayScheduleFromDb } from '@/modules/booking/schedule';
+import { AdminPageBanner } from '@/components/admin/admin-page-banner';
+import { WalkinBookingForm } from '@/components/admin/walkin-booking-form';
+import { AdminOnlyForbidden } from '@/components/auth/route-guards';
+
+async function AdminBookingBaruContent({
+  searchParamsPromise,
+}: {
+  searchParamsPromise: Promise<{ date?: string; hour?: string }>;
+}) {
+  const check = await requirePageRole(['admin'], '/admin/booking/baru');
+  if (!check.authorized) {
+    return <AdminOnlyForbidden />;
+  }
+
+  const sp = await searchParamsPromise;
+  const now = new Date();
+  const todayDate = getJakartaParts(now).localDate;
+  const initialDate = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : todayDate;
+  const parsedHour = sp.hour !== undefined ? Number(sp.hour) : NaN;
+  const initialHour =
+    Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : null;
+
+  const initialSchedule = await getDayScheduleFromDb(initialDate, undefined, now);
+
+  return (
+    <div className="space-y-6">
+      <AdminPageBanner
+        eyebrow="Transaksi Langsung di Lokasi"
+        title="Booking di Tempat (Kasir)"
+        description="Catat pemesanan pelanggan yang datang langsung ke kasir dengan pilihan pembayaran Tunai di Kasir atau Transfer Bank Manual."
+        backHref="/admin/jadwal"
+        backLabel="Kembali ke Kalender Jadwal"
+      />
+
+      <WalkinBookingForm
+        initialDate={initialDate}
+        initialHour={initialHour}
+        initialSchedule={initialSchedule}
+      />
+    </div>
+  );
+}
+
+export default function AdminBookingBaruPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string; hour?: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={<div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />}
+    >
+      <AdminBookingBaruContent searchParamsPromise={searchParams} />
+    </Suspense>
+  );
+}

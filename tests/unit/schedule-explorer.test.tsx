@@ -1,0 +1,114 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ScheduleExplorer } from '@/components/booking/schedule-explorer';
+import type { DayScheduleResponse, ScheduleSlotItem } from '@/modules/booking/schedule';
+
+afterEach(() => {
+  cleanup();
+});
+
+function makeSlot(
+  hour: number,
+  status: ScheduleSlotItem['status'],
+  pricePerHour: number,
+  isPeak: boolean,
+): ScheduleSlotItem {
+  return {
+    hour,
+    startIso: `2026-12-01T${String(hour).padStart(2, '0')}:00:00+07:00`,
+    endIso: `2026-12-01T${String(hour + 1).padStart(2, '0')}:00:00+07:00`,
+    label: `${String(hour).padStart(2, '0')}:00 - ${String(hour + 1).padStart(2, '0')}:00`,
+    status,
+    pricePerHour,
+    isPeak,
+  };
+}
+
+function renderSchedule(options: { isAuthenticated?: boolean; maxBookingHours?: number } = {}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const initialSchedule: DayScheduleResponse = {
+    date: '2026-12-01',
+    isOpen: true,
+    minBookingHours: 1,
+    maxBookingHours: options.maxBookingHours ?? 2,
+    maxAdvanceDays: 14,
+    dpMode: 'PERCENT',
+    dpMinPercent: 30,
+    dpMinAmount: 200_000,
+    holdMinutes: 5,
+    slots: [
+      makeSlot(8, 'AVAILABLE', 450_000, false),
+      makeSlot(14, 'BOOKED', 450_000, false),
+      makeSlot(19, 'AVAILABLE', 650_000, true),
+      makeSlot(20, 'AVAILABLE', 650_000, true),
+      makeSlot(22, 'AVAILABLE', 650_000, true),
+    ],
+    lateNightExtension: {
+      available: true,
+      pricePerHour: 650_000,
+    },
+  };
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ScheduleExplorer
+        initialDate="2026-12-01"
+        todayIso="2026-12-01"
+        initialSchedule={initialSchedule}
+        isAuthenticated={options.isAuthenticated ?? true}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+describe('ScheduleExplorer component', () => {
+  it('groups slots by time of day and supports status/period filters', () => {
+    renderSchedule();
+
+    expect(screen.getByText('Sesi Pagi')).toBeInTheDocument();
+    expect(screen.getByText('Sesi Siang & Sore')).toBeInTheDocument();
+    expect(screen.getByText('Sesi Malam (Lampu Stadion)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tarif Malam' }));
+    expect(screen.queryByText('Sesi Pagi')).not.toBeInTheDocument();
+    expect(screen.getByText('19:00 - 20:00')).toBeInTheDocument();
+  });
+
+  it('supports extending last slot 22:00 to 24:00 (2 hours) with unified total', () => {
+    renderSchedule({ isAuthenticated: true, maxBookingHours: 2 });
+
+    fireEvent.click(screen.getByRole('button', { name: /22:00 - 23:00/i }));
+    const extendBtn = screen.getByRole('button', { name: /2 Jam \(22:00 – 24:00\)/i });
+    fireEvent.click(extendBtn);
+
+    expect(screen.getByRole('link', { name: 'Lanjutkan' })).toHaveAttribute(
+      'href',
+      '/booking/baru?date=2026-12-01&startHour=22&hours=2',
+    );
+  });
+
+  it('selects contiguous slots, computes booking link, and resets cleanly', () => {
+    renderSchedule({ isAuthenticated: false, maxBookingHours: 1 });
+
+    const slot19 = screen.getByRole('button', { name: /19:00 - 20:00/i });
+    expect(slot19).toHaveAttribute('data-slot-status', 'AVAILABLE');
+    fireEvent.click(slot19);
+
+    const continueLink = screen.getByRole('link', { name: 'Lanjutkan' });
+    expect(continueLink).toHaveAttribute(
+      'href',
+      '/masuk?next=%2Fbooking%2Fbaru%3Fdate%3D2026-12-01%26startHour%3D19%26hours%3D1',
+    );
+
+    const slot20 = screen.getByRole('button', { name: /20:00 - 21:00/i });
+    fireEvent.click(slot20);
+    expect(screen.getByRole('alert')).toHaveTextContent('Maksimal pemesanan 1 jam berurutan.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.queryByRole('link', { name: 'Lanjutkan' })).not.toBeInTheDocument();
+  });
+});

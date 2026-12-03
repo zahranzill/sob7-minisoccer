@@ -1,0 +1,768 @@
+import { inflateRawSync } from 'node:zlib';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import type { AuthUser } from '@/modules/auth/session';
+import {
+  changeStaffPasswordByOwner,
+  createStaffAccount,
+  listStaffAccounts,
+  updateStaffRole,
+  updateStaffStatus,
+} from '@/modules/admin/staff-service';
+import { REPORT_ROLE_SCOPES, getReportScopeForRole } from '@/modules/report/config';
+import { buildReportCsv, buildReportPdf, buildReportXlsx } from '@/modules/report/export';
+import { getOperationalReport } from '@/modules/report/service';
+
+const customerUser: AuthUser = {
+  id: 'cust-1',
+  phone: '+6281200000001',
+  name: 'Pelanggan Satu',
+  address: null,
+  role: 'customer',
+  mustChangePassword: false,
+  status: 'ACTIVE',
+};
+
+const adminUser: AuthUser = {
+  id: 'admin-1',
+  phone: '+6281100000002',
+  name: 'Admin Kasir',
+  address: null,
+  role: 'admin',
+  mustChangePassword: false,
+  status: 'ACTIVE',
+};
+
+const ownerUser: AuthUser = {
+  id: '00000000-0000-4000-8000-000000000001',
+  phone: '+6281100000001',
+  name: 'Owner SOB.7',
+  address: null,
+  role: 'owner',
+  mustChangePassword: false,
+  status: 'ACTIVE',
+};
+
+function createReportMockPool() {
+  const queries: string[] = [];
+
+  const query = async <T extends QueryResultRow = Record<string, unknown>>(
+    sql: string,
+  ): Promise<QueryResult<T>> => {
+    const norm = sql.replace(/\s+/g, ' ').trim();
+    queries.push(norm);
+
+    if (
+      norm === 'BEGIN READ ONLY' ||
+      norm === 'COMMIT' ||
+      norm === 'ROLLBACK' ||
+      norm.startsWith("SELECT set_config('app.current_user_id'")
+    ) {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+    }
+
+    if (norm.includes('FROM operating_hours')) {
+      return {
+        rows: Array.from({ length: 7 }, (_, day_of_week) => ({
+          day_of_week,
+          open_time: '07:00:00',
+          close_time: '23:00:00', // 16 jam/hari
+          is_open: true,
+        })) as unknown as T[],
+        rowCount: 7,
+      } as QueryResult<T>;
+    }
+
+    if (norm.includes('FROM blackouts')) {
+      // 2 jam blackout pada tanggal 2026-12-01 (12:00-14:00 WIB) -> sisa kapasitas = 14 jam
+      return {
+        rows: [
+          {
+            start_at: new Date('2026-12-01T05:00:00Z'),
+            end_at: new Date('2026-12-01T07:00:00Z'),
+          },
+        ] as unknown as T[],
+        rowCount: 1,
+      } as QueryResult<T>;
+    }
+
+    if (norm.includes('FROM bookings')) {
+      return {
+        rows: [
+          {
+            id: 'b1',
+            code: 'BOOK11',
+            status: 'COMPLETED',
+            payment_status: 'PAID',
+            source: 'online',
+            customer_name: 'Tim Garuda',
+            customer_phone: '+6281234567890',
+            // 2026-12-01 08:00-10:00 WIB (2 jam)
+            time_range: '[2026-12-01T01:00:00Z, 2026-12-01T03:00:00Z)',
+            total_amount: 600_000,
+            paid_amount: 600_000,
+          },
+          {
+            id: 'b2',
+            code: 'BOOK22',
+            status: 'CONFIRMED',
+            payment_status: 'PARTIAL',
+            source: 'offline',
+            customer_name: '=Tim Formula', // Uji sanitasi CSV
+            customer_phone: '+6281398765432',
+            // 2026-12-01 16:00-17:00 WIB (1 jam) -> total jam terisi = 3 dari 14 (21.4%)
+            time_range: '[2026-12-01T09:00:00Z, 2026-12-01T10:00:00Z)',
+            total_amount: 400_000,
+            paid_amount: 150_000, // Sisa tagihan = 250_000
+          },
+          {
+            id: 'b3',
+            code: 'BOOK33',
+            status: 'CANCELLED',
+            payment_status: 'PARTIAL',
+            source: 'online',
+            customer_name: 'Tim Batal',
+            customer_phone: '+6281411112222',
+            // 2026-12-01 19:00-20:00 WIB -> CANCELLED tidak masuk sisa tagihan & jam okupansi
+            time_range: '[2026-12-01T12:00:00Z, 2026-12-01T13:00:00Z)',
+            total_amount: 350_000,
+            paid_amount: 100_000,
+          },
+        ] as unknown as T[],
+        rowCount: 3,
+      } as QueryResult<T>;
+    }
+
+    if (norm.includes('FROM payments p')) {
+      return {
+        rows: [
+          {
+            id: 'p1',
+            booking_code: 'BOOK11',
+            customer_name: 'Tim Garuda',
+            type: 'DP',
+            method: 'online',
+            provider: 'midtrans',
+            amount: 200_000,
+            status: 'PAID',
+            paid_at: new Date('2026-12-01T01:05:00Z'),
+            received_by_name: null,
+          },
+          {
+            id: 'p2',
+            booking_code: 'BOOK11',
+            customer_name: 'Tim Garuda',
+            type: 'PELUNASAN',
+            method: 'cash',
+            provider: null,
+            amount: 400_000,
+            status: 'PAID',
+            paid_at: new Date('2026-12-01T01:30:00Z'),
+            received_by_name: 'Admin Kasir',
+          },
+          {
+            id: 'p3',
+            booking_code: 'BOOK22',
+            customer_name: '=Tim Formula',
+            type: 'DP',
+            method: 'cash',
+            provider: null,
+            amount: 150_000,
+            status: 'PAID',
+            paid_at: new Date('2026-12-01T08:00:00Z'),
+            received_by_name: 'Admin Kasir',
+          },
+        ] as unknown as T[],
+        rowCount: 3,
+      } as QueryResult<T>;
+    }
+
+    throw new Error(`Unexpected SQL in report mock pool: ${norm}`);
+  };
+
+  const client = { query, release: vi.fn() } as unknown as PoolClient;
+  const pool = { connect: vi.fn().mockResolvedValue(client) } as unknown as Pool;
+  return { pool, queries };
+}
+
+function readZipEntriesFromBuffer(zipBuf: Buffer): Record<string, string> {
+  // Parse ZIP End-of-Central-Directory + Central Directory untuk memverifikasi XLSX riil
+  let eocdOffset = -1;
+  for (let i = zipBuf.length - 22; i >= 0; i -= 1) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('EOCD tidak ditemukan di ZIP');
+  }
+
+  const totalEntries = zipBuf.readUInt16LE(eocdOffset + 10);
+  let cdOffset = zipBuf.readUInt32LE(eocdOffset + 16);
+  const files: Record<string, string> = {};
+
+  for (let idx = 0; idx < totalEntries; idx += 1) {
+    expect(zipBuf.readUInt32LE(cdOffset)).toBe(0x02014b50);
+    const compressedSize = zipBuf.readUInt32LE(cdOffset + 20);
+    const nameLen = zipBuf.readUInt16LE(cdOffset + 28);
+    const extraLen = zipBuf.readUInt16LE(cdOffset + 30);
+    const commentLen = zipBuf.readUInt16LE(cdOffset + 32);
+    const localOffset = zipBuf.readUInt32LE(cdOffset + 42);
+    const fileName = zipBuf.subarray(cdOffset + 46, cdOffset + 46 + nameLen).toString('utf8');
+
+    const localNameLen = zipBuf.readUInt16LE(localOffset + 26);
+    const localExtraLen = zipBuf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const compressedSlice = zipBuf.subarray(dataStart, dataStart + compressedSize);
+    files[fileName] = inflateRawSync(compressedSlice).toString('utf8');
+
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return files;
+}
+
+describe('Phase 8 Operational Report, Scopes & Export', () => {
+  const originalAdminScope = { ...REPORT_ROLE_SCOPES.admin };
+
+  afterEach(() => {
+    REPORT_ROLE_SCOPES.admin = { ...originalAdminScope };
+  });
+
+  it('allows admin and owner to access reports using BEGIN READ ONLY and rejects customer (403)', async () => {
+    const denyCustomer = await getOperationalReport(customerUser, {
+      mode: 'daily',
+      date: '2026-12-01',
+    });
+    expect(denyCustomer).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+    expect(getReportScopeForRole('customer')).toBeNull();
+
+    const adminMock = createReportMockPool();
+    const adminRes = await getOperationalReport(
+      adminUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool: adminMock.pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+    expect(adminRes.ok).toBe(true);
+    expect(adminMock.queries[0]).toBe('BEGIN READ ONLY');
+
+    const ownerMock = createReportMockPool();
+    const ownerRes = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool: ownerMock.pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+    expect(ownerRes.ok).toBe(true);
+  });
+
+  it('computes exact metrics (DP, pelunasan, sisa tagihan, online vs cash, occupancy)', async () => {
+    const { pool } = createReportMockPool();
+    const res = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const { metrics } = res.data;
+    expect(metrics.totalBookings).toBe(3);
+    expect(metrics.activeBookings).toBe(2);
+    expect(metrics.confirmedBookings).toBe(1);
+    expect(metrics.checkedInBookings).toBe(0);
+    expect(metrics.completedBookings).toBe(1);
+    expect(metrics.pendingPaymentBookings).toBe(0);
+    expect(metrics.cancelledBookings).toBe(1);
+    expect(metrics.bookedHours).toBe(3);
+    expect(metrics.availableOperatingHours).toBe(14);
+    expect(metrics.occupancyPercent).toBe(21.4);
+
+    // DP = 200k + 150k = 350k; Pelunasan = 400k; Total = 750k
+    expect(metrics.dpReceived).toBe(350_000);
+    expect(metrics.settlementReceived).toBe(400_000);
+    expect(metrics.totalRevenue).toBe(750_000);
+    expect(metrics.onlineReceived).toBe(200_000);
+    expect(metrics.cashReceived).toBe(550_000);
+    expect(metrics.remainingReceivable).toBe(250_000);
+  });
+
+  it('respects configurable role scopes from a single REPORT_ROLE_SCOPES config', async () => {
+    REPORT_ROLE_SCOPES.admin.canViewCustomerPhone = false;
+    REPORT_ROLE_SCOPES.admin.canViewPaymentBreakdown = false;
+    REPORT_ROLE_SCOPES.admin.canExport = false;
+
+    const { pool } = createReportMockPool();
+    const res = await getOperationalReport(
+      adminUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.scope.canExport).toBe(false);
+    expect(res.data.payments).toHaveLength(0);
+    expect(res.data.bookings[0]?.customerPhone).toContain('****');
+  });
+
+  it('exports accurate UTF-8 CSV (formula-safe) and valid multi-sheet XLSX archive', async () => {
+    const { pool } = createReportMockPool();
+    const res = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const csv = buildReportCsv(res.data);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv).toContain('BOOK11');
+    expect(csv).toContain('BOOK22');
+    expect(csv).toContain("'=Tim Formula");
+    expect(csv).toContain('750000');
+    expect(csv).toContain('250000');
+
+    const xlsx = buildReportXlsx(res.data);
+    const files = readZipEntriesFromBuffer(xlsx);
+    expect(Object.keys(files)).toEqual(
+      expect.arrayContaining([
+        '[Content_Types].xml',
+        '_rels/.rels',
+        'xl/workbook.xml',
+        'xl/worksheets/sheet1.xml',
+        'xl/worksheets/sheet2.xml',
+        'xl/worksheets/sheet3.xml',
+      ]),
+    );
+    expect(files['xl/workbook.xml']).toContain('Ringkasan');
+    expect(files['xl/workbook.xml']).toContain('Rincian Booking');
+    expect(files['xl/workbook.xml']).toContain('Rincian Pembayaran');
+    expect(files['xl/worksheets/sheet1.xml']).toContain('<v>750000</v>');
+    expect(files['xl/worksheets/sheet2.xml']).toContain('BOOK11');
+    expect(files['xl/worksheets/sheet3.xml']).toContain('PELUNASAN');
+  });
+
+  it('menghasilkan ekspor PDF (.pdf) A4 yang valid secara struktur xref dan memuat isi laporan lengkap beserta paginasi', async () => {
+    function assertValidPdfXref(pdfBuf: Buffer): string {
+      const pdfText = pdfBuf.toString('latin1');
+      expect(pdfText.startsWith('%PDF-1.4\n')).toBe(true);
+      expect(pdfText.trimEnd().endsWith('%%EOF')).toBe(true);
+
+      const startxrefMatch = /startxref\n(\d+)\n%%EOF/.exec(pdfText);
+      expect(startxrefMatch).not.toBeNull();
+      const xrefOffset = Number(startxrefMatch![1]);
+      expect(pdfText.slice(xrefOffset, xrefOffset + 4)).toBe('xref');
+
+      const xrefSection = pdfText.slice(xrefOffset);
+      const entryLines = xrefSection.split('\n').filter((line) => /^\d{10} 00000 n /.test(line));
+      expect(entryLines.length).toBeGreaterThanOrEqual(7);
+      entryLines.forEach((line, idx) => {
+        const objOffset = Number(line.slice(0, 10));
+        expect(pdfText.startsWith(`${idx + 1} 0 obj\n`, objOffset)).toBe(true);
+      });
+
+      return pdfText;
+    }
+
+    const { pool } = createReportMockPool();
+    const res = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const ownerPdf = buildReportPdf(res.data, {
+      exportedByRole: 'owner',
+      now: new Date('2026-12-01T10:00:00Z'),
+    });
+    const ownerPdfText = assertValidPdfXref(ownerPdf);
+    expect(ownerPdfText).toContain('LAPORAN BISNIS & PERKEMBANGAN OMZET');
+    expect(ownerPdfText).toContain('750.000');
+    expect(ownerPdfText).toContain('21.4%');
+    expect(ownerPdfText).toContain('BOOK11');
+    expect(ownerPdfText).toContain('BOOK22');
+    expect(ownerPdfText).toContain('Pelunasan');
+    expect(ownerPdfText).toContain('Admin Kasir');
+
+    // Filter bookingFilter='unpaid' menyaring rincian booking PDF agar sesuai tabel di layar
+    const adminFilteredPdf = buildReportPdf(res.data, {
+      exportedByRole: 'admin',
+      bookingFilter: 'unpaid',
+    });
+    const adminFilteredText = assertValidPdfXref(adminFilteredPdf);
+    expect(adminFilteredText).toContain('LAPORAN OPERASIONAL & KEUANGAN');
+    expect(adminFilteredText).toContain('Filter: Belum Lunas / DP');
+    expect(adminFilteredText).toContain('BOOK22');
+
+    // Uji multi-halaman ketika daftar booking & pembayaran melebihi 1 halaman
+    const largeReport = {
+      ...res.data,
+      bookings: Array.from({ length: 30 }, (_, idx) => ({
+        ...res.data.bookings[0]!,
+        id: `b-many-${idx}`,
+        code: `SOB${100 + idx}`,
+      })),
+      payments: Array.from({ length: 28 }, (_, idx) => ({
+        ...res.data.payments[0]!,
+        id: `p-many-${idx}`,
+        bookingCode: `SOB${100 + idx}`,
+      })),
+    };
+    const multiPagePdf = buildReportPdf(largeReport, { exportedByRole: 'admin' });
+    const multiPageText = assertValidPdfXref(multiPagePdf);
+    expect(multiPageText).toContain('Halaman 1 dari');
+    expect(multiPageText).toContain('Halaman 2 dari');
+    expect(multiPageText).toContain('\\(Lanjutan\\)');
+  });
+
+  it('includes CHECKED_IN, COMPLETED, and PENDING_PAYMENT bookings in report rows and status metrics', async () => {
+    const queries: string[] = [];
+    const query = async <T extends QueryResultRow = Record<string, unknown>>(
+      sql: string,
+    ): Promise<QueryResult<T>> => {
+      const norm = sql.replace(/\s+/g, ' ').trim();
+      queries.push(norm);
+      if (
+        norm === 'BEGIN READ ONLY' ||
+        norm === 'COMMIT' ||
+        norm === 'ROLLBACK' ||
+        norm.startsWith("SELECT set_config('app.current_user_id'") ||
+        norm.includes('FROM blackouts')
+      ) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
+      if (norm.includes('FROM operating_hours')) {
+        return {
+          rows: [
+            { day_of_week: 2, open_time: '07:00:00', close_time: '23:00:00', is_open: true },
+          ] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM bookings')) {
+        return {
+          rows: [
+            {
+              id: 'b-ci',
+              code: 'CHK111',
+              status: 'CHECKED_IN',
+              payment_status: 'PAID',
+              source: 'offline',
+              customer_name: 'Tim Check-in',
+              customer_phone: '+6281200001111',
+              time_range: '[2026-12-01T02:00:00Z, 2026-12-01T03:00:00Z)',
+              total_amount: 300_000,
+              paid_amount: 300_000,
+            },
+            {
+              id: 'b-comp',
+              code: 'CMP222',
+              status: 'COMPLETED',
+              payment_status: 'PAID',
+              source: 'online',
+              customer_name: 'Tim Selesai',
+              customer_phone: '+6281200002222',
+              time_range: '[2026-12-01T04:00:00Z, 2026-12-01T05:00:00Z)',
+              total_amount: 300_000,
+              paid_amount: 300_000,
+            },
+            {
+              id: 'b-pend',
+              code: 'PND333',
+              status: 'PENDING_PAYMENT',
+              payment_status: 'UNPAID',
+              source: 'online',
+              customer_name: 'Tim Menunggu',
+              customer_phone: '+6281200003333',
+              time_range: '[2026-12-01T06:00:00Z, 2026-12-01T07:00:00Z)',
+              total_amount: 300_000,
+              paid_amount: 0,
+            },
+          ] as unknown as T[],
+          rowCount: 3,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM payments p')) {
+        return {
+          rows: [
+            {
+              id: 'pay-qris',
+              booking_code: 'CHK111',
+              customer_name: 'Tim Check-in',
+              type: 'PELUNASAN',
+              method: 'online',
+              provider: 'qris_kasir',
+              amount: 300_000,
+              status: 'PAID',
+              paid_at: new Date('2026-12-01T02:00:00Z'),
+              received_by_name: 'Admin Kasir',
+            },
+          ] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      throw new Error(`Unexpected SQL: ${norm}`);
+    };
+    const pool = {
+      connect: vi.fn().mockResolvedValue({ query, release: vi.fn() }),
+    } as unknown as Pool;
+
+    const res = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-01' },
+      { pool, now: new Date('2026-12-01T10:00:00Z') },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.data.bookings.map((b) => [b.code, b.status])).toEqual([
+      ['CHK111', 'CHECKED_IN'],
+      ['CMP222', 'COMPLETED'],
+      ['PND333', 'PENDING_PAYMENT'],
+    ]);
+    expect(res.data.metrics.checkedInBookings).toBe(1);
+    expect(res.data.metrics.completedBookings).toBe(1);
+    expect(res.data.metrics.pendingPaymentBookings).toBe(1);
+
+    const bookingsSql = queries.find((q) => q.includes('FROM bookings')) ?? '';
+    expect(bookingsSql).toContain("'CHECKED_IN'");
+    expect(bookingsSql).toContain("'COMPLETED'");
+    expect(bookingsSql).toContain('booking_status_history');
+  });
+});
+
+describe('Phase 8 Owner-only /admin/akun guards and services', () => {
+  it('blocks admin and customer from /admin/akun actions', async () => {
+    await expect(listStaffAccounts(adminUser)).resolves.toMatchObject({ ok: false, status: 403 });
+    await expect(
+      createStaffAccount(adminUser, {
+        name: 'Kasir Baru',
+        phone: '081234567890',
+        password: 'Password123',
+        role: 'admin',
+      }),
+    ).resolves.toMatchObject({ ok: false, status: 403 });
+    await expect(
+      updateStaffRole(adminUser, {
+        staffId: '11111111-1111-1111-1111-111111111111',
+        role: 'owner',
+      }),
+    ).resolves.toMatchObject({ ok: false, status: 403 });
+    await expect(
+      updateStaffStatus(customerUser, {
+        staffId: '11111111-1111-1111-1111-111111111111',
+        status: 'INACTIVE',
+      }),
+    ).resolves.toMatchObject({ ok: false, status: 403 });
+  });
+
+  it('prevents owner self-deactivation and supports creating/deactivating staff with audit log', async () => {
+    const selfDeny = await updateStaffStatus(ownerUser, {
+      staffId: ownerUser.id,
+      status: 'INACTIVE',
+    });
+    expect(selfDeny).toMatchObject({ ok: false, status: 400, code: 'SELF_DEACTIVATION_FORBIDDEN' });
+
+    const createdStaffId = '22222222-2222-4222-8222-222222222222';
+    const staffMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        phone: string;
+        role: 'admin' | 'owner';
+        status: 'ACTIVE' | 'INACTIVE';
+        must_change_password: boolean;
+        created_at: Date;
+      }
+    >();
+    let revokedSessionsFor: string | null = null;
+    const auditActions: string[] = [];
+
+    const query = async <T extends QueryResultRow = Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<QueryResult<T>> => {
+      const norm = sql.replace(/\s+/g, ' ').trim();
+      if (
+        norm === 'BEGIN' ||
+        norm === 'COMMIT' ||
+        norm === 'ROLLBACK' ||
+        norm.startsWith("SELECT set_config('app.current_user_id'")
+      ) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
+      if (norm.startsWith('SELECT id FROM users WHERE phone = $1')) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
+      if (norm.startsWith('INSERT INTO users')) {
+        const [phone, , name, role, mustChange] = params as [
+          string,
+          string,
+          string,
+          'admin' | 'owner',
+          boolean,
+        ];
+        const row = {
+          id: createdStaffId,
+          name,
+          phone,
+          role,
+          status: 'ACTIVE' as const,
+          must_change_password: mustChange,
+          created_at: new Date(),
+        };
+        staffMap.set(row.id, row);
+        return { rows: [row] as unknown as T[], rowCount: 1 } as QueryResult<T>;
+      }
+      if (norm.includes("FROM users WHERE id = $1 AND role IN ('admin', 'owner')")) {
+        const [id] = params as [string];
+        const row = staffMap.get(id);
+        return {
+          rows: (row ? [{ ...row }] : []) as unknown as T[],
+          rowCount: row ? 1 : 0,
+        } as QueryResult<T>;
+      }
+      if (norm.startsWith('UPDATE users SET status = $1')) {
+        const [status, id] = params as ['ACTIVE' | 'INACTIVE', string];
+        const row = staffMap.get(id)!;
+        row.status = status;
+        return { rows: [{ ...row }] as unknown as T[], rowCount: 1 } as QueryResult<T>;
+      }
+      if (norm.startsWith('UPDATE users SET password_hash = $1')) {
+        const [, mustChangePassword, id] = params as [string, boolean, string];
+        const row = staffMap.get(id)!;
+        row.must_change_password = mustChangePassword;
+        return { rows: [{ ...row }] as unknown as T[], rowCount: 1 } as QueryResult<T>;
+      }
+      if (norm.startsWith('UPDATE auth_sessions SET revoked_at')) {
+        revokedSessionsFor = params[0] as string;
+        return { rows: [], rowCount: 1 } as unknown as QueryResult<T>;
+      }
+      if (norm.startsWith('INSERT INTO audit_logs')) {
+        auditActions.push(params[2] as string);
+        return {
+          rows: [{ id: `audit-${auditActions.length}` }] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      throw new Error(`Unexpected SQL in staff mock pool: ${norm}`);
+    };
+
+    const client = { query, release: vi.fn() } as unknown as PoolClient;
+    const pool = { connect: vi.fn().mockResolvedValue(client) } as unknown as Pool;
+
+    staffMap.set(ownerUser.id, {
+      id: ownerUser.id,
+      name: ownerUser.name,
+      phone: ownerUser.phone,
+      role: 'owner',
+      status: 'ACTIVE',
+      must_change_password: false,
+      created_at: new Date(),
+    });
+
+    const created = await createStaffAccount(
+      ownerUser,
+      {
+        name: 'Kasir Malam',
+        phone: '081344445555',
+        password: 'KasirPassword99',
+        role: 'admin',
+        mustChangePassword: true,
+      },
+      {},
+      pool,
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.data.phone).toBe('+6281344445555');
+    expect(created.data.role).toBe('admin');
+
+    const deactivated = await updateStaffStatus(
+      ownerUser,
+      { staffId: created.data.id, status: 'INACTIVE' },
+      {},
+      pool,
+    );
+    expect(deactivated.ok).toBe(true);
+    if (!deactivated.ok) return;
+    expect(deactivated.data.status).toBe('INACTIVE');
+    expect(revokedSessionsFor).toBe(created.data.id);
+
+    // Tolak admin / pelanggan mengubah password staf lain
+    await expect(
+      changeStaffPasswordByOwner(
+        adminUser,
+        {
+          staffId: created.data.id,
+          newPassword: 'BaruPassword88',
+          confirmNewPassword: 'BaruPassword88',
+          mustChangePassword: false,
+        },
+        {},
+        pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    // Validasi konfirmasi tidak cocok
+    await expect(
+      changeStaffPasswordByOwner(
+        ownerUser,
+        {
+          staffId: created.data.id,
+          newPassword: 'BaruPassword88',
+          confirmNewPassword: 'TidakCocok88',
+          mustChangePassword: false,
+        },
+        {},
+        pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'VALIDATION_ERROR' });
+
+    // Owner mengubah password akun admin dan mencabut sesi admin tersebut
+    revokedSessionsFor = null;
+    const resetAdminPw = await changeStaffPasswordByOwner(
+      ownerUser,
+      {
+        staffId: created.data.id,
+        newPassword: 'KasirBaruPassword88',
+        confirmNewPassword: 'KasirBaruPassword88',
+        mustChangePassword: false,
+      },
+      {},
+      pool,
+    );
+    expect(resetAdminPw.ok).toBe(true);
+    if (!resetAdminPw.ok) return;
+    expect(resetAdminPw.data.mustChangePassword).toBe(false);
+    expect(revokedSessionsFor).toBe(created.data.id);
+
+    // Owner mengubah password dirinya sendiri tanpa mencabut sesi sendiri
+    revokedSessionsFor = null;
+    const resetOwnerPw = await changeStaffPasswordByOwner(
+      ownerUser,
+      {
+        staffId: ownerUser.id,
+        newPassword: 'OwnerBaruPassword99',
+        confirmNewPassword: 'OwnerBaruPassword99',
+        mustChangePassword: false,
+      },
+      {},
+      pool,
+    );
+    expect(resetOwnerPw.ok).toBe(true);
+    expect(revokedSessionsFor).toBeNull();
+    expect(auditActions).toEqual([
+      'STAFF_ACCOUNT_CREATED',
+      'STAFF_STATUS_UPDATED',
+      'STAFF_PASSWORD_UPDATED_BY_OWNER',
+      'STAFF_PASSWORD_UPDATED_BY_OWNER',
+    ]);
+  });
+});
