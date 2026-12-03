@@ -92,63 +92,69 @@ function BookingList({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25, delay: Math.min(idx * 0.04, 0.2) }}
-            className={`group flex flex-col gap-4 rounded-2xl border border-blue-100/90 ${accentStripeClass} bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md sm:flex-row sm:items-center sm:justify-between`}
+            className={`group flex flex-col gap-3.5 rounded-2xl border border-blue-100/90 ${accentStripeClass} bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/95 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-5`}
           >
-            <div className="flex-1 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-black tracking-wider text-white sm:text-sm">
+            <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-black tracking-wider text-white dark:bg-slate-800 sm:text-sm">
                   {item.code}
                 </span>
                 <BookingStatusBadge status={item.status} />
                 <PaymentStatusBadge status={item.paymentStatus} />
                 {hasRejectedProof ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
-                    <AlertTriangle className="size-3" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-300">
+                    <AlertTriangle className="size-3 shrink-0" />
                     Bukti Ditolak — Upload Ulang
                   </span>
                 ) : isWaitingVerification ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
-                    <Clock className="size-3" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700 dark:border-blue-500/40 dark:bg-blue-950/50 dark:text-sky-300">
+                    <Clock className="size-3 shrink-0" />
                     Bukti Diverifikasi Admin
                   </span>
                 ) : null}
               </div>
 
               {hasRejectedProof ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50/90 px-3 py-2 text-xs text-rose-900">
+                <div className="rounded-xl border border-rose-200 bg-rose-50/90 px-3 py-2 text-xs text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-200">
                   <p className="font-bold">Bukti Pembayaran Ditolak Admin</p>
-                  <p className="mt-0.5">
+                  <p className="mt-0.5 leading-relaxed">
                     Alasan: <strong>{item.rejectedProofReason}</strong>. Klik tombol{' '}
                     <strong>Upload Ulang Bukti</strong> untuk mengirim bukti yang benar.
                   </p>
                 </div>
               ) : null}
 
-              <p className="flex items-center gap-2 font-display text-sm font-extrabold text-slate-900 sm:text-base">
-                <CalendarDays className="size-4 text-blue-600" />
-                {formatJakartaRange(item.startAt, item.endAt)}
+              <p className="flex items-start gap-2 font-display text-sm font-extrabold leading-snug text-slate-900 dark:text-slate-100 sm:items-center sm:text-base">
+                <CalendarDays className="mt-0.5 size-4 shrink-0 text-blue-600 dark:text-sky-400 sm:mt-0" />
+                <span>{formatJakartaRange(item.startAt, item.endAt)}</span>
               </p>
 
-              <div className="space-y-1.5">
-                <p className="text-xs text-slate-600">
-                  Total: <strong>Rp{item.totalAmount.toLocaleString('id-ID')}</strong> &bull; Sudah
-                  Dibayar:{' '}
-                  <strong className="text-emerald-700">
-                    Rp{item.paidAmount.toLocaleString('id-ID')}
-                  </strong>
+              <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-800/50 sm:max-w-md sm:border-0 sm:bg-transparent sm:p-0 dark:sm:bg-transparent">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="whitespace-nowrap">
+                    Total:{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      Rp{item.totalAmount.toLocaleString('id-ID')}
+                    </strong>
+                  </span>
+                  <span className="whitespace-nowrap">
+                    Sudah Dibayar:{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-400">
+                      Rp{item.paidAmount.toLocaleString('id-ID')}
+                    </strong>
+                  </span>
                   {item.status === 'CONFIRMED' && remainingAmount > 0 ? (
-                    <>
-                      {' '}
-                      &bull; Sisa Pelunasan:{' '}
-                      <strong className="text-amber-700">
+                    <span className="whitespace-nowrap">
+                      Sisa Pelunasan:{' '}
+                      <strong className="text-amber-700 dark:text-amber-300">
                         Rp{remainingAmount.toLocaleString('id-ID')}
                       </strong>
-                    </>
+                    </span>
                   ) : null}
-                </p>
+                </div>
 
                 <div className="max-w-sm">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700">
                     <div
                       className={
                         paidPct >= 100
@@ -169,7 +175,7 @@ function BookingList({
                     size="sm"
                     className="h-10 w-full rounded-xl bg-rose-600 font-bold text-white shadow-sm shadow-rose-600/20 hover:bg-rose-700 sm:h-9 sm:w-auto"
                   >
-                    <Upload className="mr-1.5 size-3.5" />
+                    <Upload className="mr-1.5 size-3.5 shrink-0" />
                     Upload Ulang Bukti
                   </Button>
                 </Link>
@@ -181,9 +187,9 @@ function BookingList({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-10 w-full rounded-xl border-blue-200 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100 sm:h-9 sm:w-auto"
+                    className="h-10 w-full rounded-xl border-blue-200 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-500/40 dark:bg-blue-950/50 dark:text-sky-300 sm:h-9 sm:w-auto"
                   >
-                    <Clock className="mr-1.5 size-3.5" />
+                    <Clock className="mr-1.5 size-3.5 shrink-0" />
                     Lihat Status Bukti
                   </Button>
                 </Link>
@@ -193,20 +199,12 @@ function BookingList({
                     size="sm"
                     className="h-10 w-full rounded-xl bg-blue-600 font-bold shadow-sm shadow-blue-600/20 hover:bg-blue-700 sm:h-9 sm:w-auto"
                   >
-                    <Upload className="mr-1.5 size-3.5" />
+                    <Upload className="mr-1.5 size-3.5 shrink-0" />
                     Bayar / Upload Bukti
                   </Button>
                 </Link>
               ) : null}
-              <div
-                className={`grid gap-2 sm:flex sm:gap-2 ${
-                  item.status === 'CONFIRMED' ||
-                  item.status === 'CHECKED_IN' ||
-                  item.status === 'COMPLETED'
-                    ? 'grid-cols-2'
-                    : 'grid-cols-1'
-                }`}
-              >
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:gap-2">
                 {item.status === 'CONFIRMED' ||
                 item.status === 'CHECKED_IN' ||
                 item.status === 'COMPLETED' ? (
@@ -214,10 +212,10 @@ function BookingList({
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-10 w-full rounded-xl text-xs sm:h-9 sm:w-auto"
+                      className="h-10 w-full rounded-xl text-xs font-semibold sm:h-9 sm:w-auto"
                     >
                       Lihat Tiket
-                      <ArrowRight className="ml-1.5 size-3.5" />
+                      <ArrowRight className="ml-1.5 size-3.5 shrink-0" />
                     </Button>
                   </Link>
                 ) : null}
@@ -230,10 +228,10 @@ function BookingList({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-10 w-full rounded-xl text-xs sm:h-9 sm:w-auto"
+                    className="h-10 w-full rounded-xl text-xs font-semibold sm:h-9 sm:w-auto"
                   >
-                    <MessageCircle className="mr-1.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span className="truncate">Hubungi Admin via WhatsApp</span>
+                    <MessageCircle className="mr-1.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>Hubungi Admin via WhatsApp</span>
                   </Button>
                 </a>
               </div>
@@ -293,21 +291,21 @@ export function CustomerBookingsTabs({
               return (
                 <div
                   key={b.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-white px-3.5 py-2.5 text-xs"
+                  className="flex flex-col gap-2.5 rounded-xl border border-rose-200 bg-white px-3.5 py-3 text-xs dark:border-rose-500/35 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
-                    <p className="font-bold text-slate-900">
+                    <p className="font-bold text-slate-900 dark:text-slate-100">
                       Kode <span className="font-mono">{b.code}</span> &middot;{' '}
                       {formatJakartaRange(b.startAt, b.endAt)}
                     </p>
-                    <p className="mt-0.5 text-rose-700">
+                    <p className="mt-0.5 text-rose-700 dark:text-rose-400">
                       Alasan ditolak: <strong>{b.rejectedProofReason}</strong>
                     </p>
                   </div>
-                  <Link href={targetHref}>
+                  <Link href={targetHref} className="w-full sm:w-auto">
                     <Button
                       size="sm"
-                      className="rounded-xl bg-rose-600 font-bold hover:bg-rose-700"
+                      className="h-9 w-full rounded-xl bg-rose-600 font-bold hover:bg-rose-700 sm:w-auto"
                     >
                       <Upload className="mr-1.5 size-3.5" />
                       Upload Ulang Bukti Sekarang
@@ -319,59 +317,59 @@ export function CustomerBookingsTabs({
           </div>
         </div>
       ) : null}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
-        <div className="rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white px-3 py-3 shadow-sm sm:px-5 sm:py-4">
-          <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 sm:gap-1.5 sm:text-xs">
-            <CalendarDays className="size-3 shrink-0 sm:size-3.5" />
-            <span className="truncate">Sudah Dibooking</span>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3.5">
+        <div className="flex items-center justify-between rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:border-t-blue-500 dark:bg-slate-900 sm:block sm:px-5 sm:py-4">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400">
+            <CalendarDays className="size-3.5 shrink-0" />
+            <span>Sudah Dibooking</span>
           </p>
-          <p className="mt-1 font-display text-2xl font-black text-slate-900 sm:mt-1.5 sm:text-3xl">
+          <p className="font-display text-2xl font-black text-slate-900 dark:text-slate-100 sm:mt-1.5 sm:text-3xl">
             {upcoming.length}
           </p>
         </div>
-        <div className="rounded-2xl border border-amber-200/80 border-t-4 border-t-amber-500 bg-gradient-to-b from-amber-50/60 to-white px-3 py-3 shadow-sm dark:border-amber-500/30 dark:from-amber-950/35 dark:to-slate-900 sm:px-5 sm:py-4">
-          <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-700 sm:gap-1.5 sm:text-xs">
-            <Clock className="size-3 shrink-0 sm:size-3.5" />
-            <span className="truncate">Belum Bayar DP</span>
+        <div className="flex items-center justify-between rounded-2xl border border-amber-200/80 border-t-4 border-t-amber-500 bg-gradient-to-b from-amber-50/60 to-white px-4 py-3 shadow-sm dark:border-amber-500/30 dark:from-amber-950/35 dark:to-slate-900 sm:block sm:px-5 sm:py-4">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+            <Clock className="size-3.5 shrink-0" />
+            <span>Belum Bayar DP</span>
           </p>
-          <p className="mt-1 font-display text-2xl font-black text-amber-800 sm:mt-1.5 sm:text-3xl">
+          <p className="font-display text-2xl font-black text-amber-800 dark:text-amber-200 sm:mt-1.5 sm:text-3xl">
             {awaitingPayment.length}
           </p>
         </div>
-        <div className="rounded-2xl border border-emerald-200/80 border-t-4 border-t-emerald-500 bg-gradient-to-b from-emerald-50/60 to-white px-3 py-3 shadow-sm dark:border-emerald-500/30 dark:from-emerald-950/35 dark:to-slate-900 sm:px-5 sm:py-4">
-          <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700 sm:gap-1.5 sm:text-xs">
-            <CheckCircle2 className="size-3 shrink-0 sm:size-3.5" />
-            <span className="truncate">Pertandingan Selesai</span>
+        <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 border-t-4 border-t-emerald-500 bg-gradient-to-b from-emerald-50/60 to-white px-4 py-3 shadow-sm dark:border-emerald-500/30 dark:from-emerald-950/35 dark:to-slate-900 sm:block sm:px-5 sm:py-4">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+            <CheckCircle2 className="size-3.5 shrink-0" />
+            <span>Pertandingan Selesai</span>
           </p>
-          <p className="mt-1 font-display text-2xl font-black text-emerald-800 sm:mt-1.5 sm:text-3xl">
+          <p className="font-display text-2xl font-black text-emerald-800 dark:text-emerald-200 sm:mt-1.5 sm:text-3xl">
             {completed.length}
           </p>
         </div>
       </div>
 
-      <Tabs defaultValue="upcoming" className="space-y-5">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1.5 sm:inline-flex sm:w-auto sm:flex-wrap sm:gap-1 sm:p-1">
+      <Tabs defaultValue="upcoming" className="space-y-4 sm:space-y-5">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1.5 dark:bg-slate-800/80 sm:inline-flex sm:w-auto sm:flex-wrap sm:gap-1 sm:p-1">
           <TabsTrigger
             value="upcoming"
-            className="rounded-lg px-2 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm"
+            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
           >
             Sudah Dibooking ({upcoming.length})
           </TabsTrigger>
           <TabsTrigger
             value="pending"
-            className="rounded-lg px-2 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm"
+            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
           >
             Menunggu Pembayaran DP ({awaitingPayment.length})
           </TabsTrigger>
           <TabsTrigger
             value="completed"
-            className="rounded-lg px-2 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm"
+            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
           >
             Selesai ({completed.length})
           </TabsTrigger>
           <TabsTrigger
             value="closed"
-            className="rounded-lg px-2 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm"
+            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
           >
             Dibatalkan/Kedaluwarsa ({closed.length})
           </TabsTrigger>

@@ -1262,6 +1262,136 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     expect(screen.getByLabelText(/Alasan Penolakan \*/i)).toHaveValue(chosenPreset);
     expect(screen.getByRole('button', { name: /Tolak Bukti Transfer/i })).toBeInTheDocument();
   });
+
+  it('menempatkan konfirmasi pembayaran di atas panel aksi kasir dan tetap menampilkan kotak bukti bayar ringkas setelah lunas', () => {
+    const baseBooking: AdminBookingDetail['booking'] = {
+      id: 'b-adm-order-1',
+      code: 'ORDADM1',
+      status: 'PENDING_PAYMENT',
+      paymentStatus: 'UNPAID',
+      source: 'online',
+      userId: 'cust-1',
+      customerName: 'Tim Garuda',
+      customerPhone: '+6281234567890',
+      startAt: '2026-12-10T12:00:00Z',
+      endAt: '2026-12-10T13:00:00Z',
+      totalAmount: 525_000,
+      paidAmount: 0,
+      remainingAmount: 525_000,
+      plannedPayAmount: 525_000,
+      expiresAt: '2026-12-10T10:05:00Z',
+      needsAdminReview: true,
+      reviewNote: 'Menunggu pemeriksaan admin.',
+      policyVersion: 'v1',
+      createdAt: '2026-12-10T10:00:00Z',
+    };
+
+    const overviewForReceipt: BookingPaymentOverview = {
+      whatsappNumber: '6285284661686',
+      booking: {
+        id: baseBooking.id,
+        code: baseBooking.code,
+        status: baseBooking.status,
+        paymentStatus: baseBooking.paymentStatus,
+        startAt: baseBooking.startAt,
+        endAt: baseBooking.endAt,
+        totalAmount: baseBooking.totalAmount,
+        paidAmount: baseBooking.paidAmount,
+        plannedPayAmount: baseBooking.plannedPayAmount,
+        minDpAmount: 157_500,
+        remainingAmount: baseBooking.remainingAmount,
+        expiresAt: baseBooking.expiresAt,
+        needsAdminReview: baseBooking.needsAdminReview,
+        reviewNote: baseBooking.reviewNote,
+        policyVersion: baseBooking.policyVersion,
+        customerName: baseBooking.customerName,
+        customerPhone: baseBooking.customerPhone,
+      },
+      activePendingPayment: null,
+      payments: [],
+    };
+
+    const pendingDetail: AdminBookingDetail = {
+      booking: baseBooking,
+      payments: [
+        {
+          id: 'pay-pending-order-1',
+          type: 'PELUNASAN',
+          method: 'online',
+          provider: 'manual_transfer',
+          providerRef: 'SOB7-ORD-1',
+          amount: 525_000,
+          status: 'PENDING',
+          paidAt: null,
+          receivedBy: null,
+          receivedByName: null,
+          createdAt: '2026-12-10T10:00:00Z',
+          proofSubmittedAt: '2026-12-10T10:01:00Z',
+          proofSenderName: 'Andi BCA',
+          proofFileName: 'struk-transfer.jpg',
+          proofMimeType: 'image/jpeg',
+          proofViewUrl: '/api/payments/pay-pending-order-1/proof',
+        },
+      ],
+      statusHistory: [],
+      auditLogs: [],
+      whatsappNumber: '6285284661686',
+    };
+
+    const { rerender } = render(
+      <AdminBookingDetailPanel detail={pendingDetail} overviewForReceipt={overviewForReceipt} />,
+    );
+
+    const confirmHeading = screen.getByText('Konfirmasi Pembayaran & Bukti Transfer Pelanggan');
+    const actionsHeading = screen.getByText(`Panel Aksi & Kontrol Kasir (${baseBooking.code})`);
+    expect(confirmHeading.compareDocumentPosition(actionsHeading)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    const zoomBtn = screen.getByRole('button', {
+      name: /Perbesar bukti transfer struk-transfer\.jpg/i,
+    });
+    expect(zoomBtn.className).toContain('h-24');
+    expect(zoomBtn.className).toContain('w-32');
+
+    // Setelah pembayaran dikonfirmasi selesai (PAID), kotak bukti bayar tetap tampil
+    const paidDetail: AdminBookingDetail = {
+      ...pendingDetail,
+      booking: {
+        ...baseBooking,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        paidAmount: 525_000,
+        remainingAmount: 0,
+        needsAdminReview: false,
+        reviewNote: null,
+      },
+      payments: [
+        {
+          ...pendingDetail.payments[0]!,
+          status: 'PAID',
+          paidAt: '2026-12-10T10:03:00Z',
+          receivedBy: 'admin-1',
+          receivedByName: 'Admin SOB.7',
+        },
+      ],
+    };
+
+    rerender(
+      <AdminBookingDetailPanel detail={paidDetail} overviewForReceipt={overviewForReceipt} />,
+    );
+
+    const confirmedHeading = screen.getByText('Bukti Pembayaran Pelanggan (Terkonfirmasi)');
+    expect(confirmedHeading).toBeInTheDocument();
+    expect(
+      confirmedHeading.compareDocumentPosition(
+        screen.getByText(`Panel Aksi & Kontrol Kasir (${baseBooking.code})`),
+      ),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole('link', { name: /Lihat Bukti Transfer/i }).length).toBeGreaterThan(
+      0,
+    );
+  });
 });
 
 describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {

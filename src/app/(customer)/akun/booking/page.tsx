@@ -18,7 +18,7 @@ async function AkunBookingContent() {
 export default function AkunBookingPage() {
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#020817] via-[#0a1d56] to-[#1d4ed8] p-6 text-white shadow-xl shadow-blue-950/15 sm:p-7">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#020817] via-[#0a1d56] to-[#1d4ed8] p-4 text-white shadow-xl shadow-blue-950/15 sm:rounded-3xl sm:p-7">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-sky-400/20 blur-2xl"
@@ -28,8 +28,8 @@ export default function AkunBookingPage() {
           className="pointer-events-none absolute -bottom-14 left-1/3 h-40 w-40 rounded-full bg-emerald-400/15 blur-2xl"
         />
 
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 sm:gap-4">
             <div className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white p-2 shadow-lg sm:flex">
               <Image
                 src="/images/sob7-brand-icon.png"
@@ -40,11 +40,11 @@ export default function AkunBookingPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200 sm:px-3 sm:text-[11px]">
                 <Trophy className="size-3 text-emerald-300" />
                 Portal Pemain SOB.7
               </span>
-              <h1 className="font-display text-2xl font-black tracking-tight sm:text-3xl">
+              <h1 className="font-display text-xl font-black tracking-tight sm:text-3xl">
                 Riwayat Booking Saya
               </h1>
               <p className="max-w-xl text-xs leading-relaxed text-blue-100/90 sm:text-sm">
@@ -54,10 +54,10 @@ export default function AkunBookingPage() {
             </div>
           </div>
 
-          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 backdrop-blur">
-              <Trophy className="size-3.5 text-emerald-300" />1 Booking Free Wasit &amp; Minuman 1
-              Karton
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/20 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 backdrop-blur sm:py-2 sm:text-xs">
+              <Trophy className="size-3.5 shrink-0 text-emerald-300" />
+              <span>1 Booking Free Wasit &amp; Minuman 1 Karton</span>
             </span>
             <span className="hidden items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-blue-100 backdrop-blur sm:inline-flex">
               <ShieldCheck className="size-3.5 text-emerald-300" />
@@ -67,7 +67,7 @@ export default function AkunBookingPage() {
               <Button
                 size="lg"
                 variant="secondary"
-                className="w-full rounded-xl bg-white font-black text-blue-800 shadow-md hover:bg-sky-50 sm:w-auto"
+                className="h-10 w-full rounded-xl bg-white font-black text-blue-800 shadow-md hover:bg-sky-50 sm:h-11 sm:w-auto"
               >
                 <CalendarPlus className="mr-2 size-4" />
                 Booking Baru

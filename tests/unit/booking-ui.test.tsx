@@ -217,6 +217,34 @@ describe('CustomerBookingsTabs', () => {
       '/booking/REJPLN1/bayar?type=PELUNASAN',
     );
   });
+
+  it('merender tab dan kartu booking dengan kelas responsif mobile yang rapi tanpa pemotongan label', () => {
+    const bookings: CustomerBookingItem[] = [
+      {
+        id: 'mob-1',
+        code: 'MOB888',
+        status: 'CONFIRMED',
+        paymentStatus: 'PARTIAL',
+        source: 'online',
+        startAt: '2026-12-06T12:00:00Z',
+        endAt: '2026-12-06T13:00:00Z',
+        totalAmount: 525_000,
+        paidAmount: 157_500,
+        plannedPayAmount: 157_500,
+        expiresAt: null,
+        policyVersion: 'v1',
+        createdAt: '2026-12-01T08:30:00Z',
+      },
+    ];
+
+    render(<CustomerBookingsTabs bookings={bookings} whatsappNumber="6285284661686" />);
+
+    const pendingTab = screen.getByRole('tab', { name: /Menunggu Pembayaran DP/i });
+    expect(pendingTab.className).toContain('whitespace-normal');
+
+    const waBtnLabel = screen.getByText('Hubungi Admin via WhatsApp');
+    expect(waBtnLabel.className).not.toContain('truncate');
+  });
 });
 
 describe('PaymentCheckoutPanel', () => {
@@ -1227,5 +1255,38 @@ describe('BookingReceiptCard & E-Ticket Export PNG', () => {
       screen.getByText('Dilunasi langsung di tempat (meja kasir) saat tiba.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Lunasi Sekarang/i })).not.toBeInTheDocument();
+  });
+
+  it('tetap menampilkan tautan dan pratinjau ringkas bukti pembayaran setelah pembayaran berstatus PAID', () => {
+    render(
+      <BookingReceiptCard
+        overview={{
+          ...sampleOverview,
+          payments: [
+            {
+              id: 'pay-confirmed-proof-1',
+              bookingId: 'bk-eticket-1',
+              type: 'PELUNASAN',
+              method: 'online',
+              provider: 'manual_transfer',
+              providerRef: 'SOB7-TIX777-PAID',
+              amount: 1_200_000,
+              status: 'PAID',
+              paymentUrl: null,
+              expiresAt: null,
+              paidAt: '2026-12-09T10:05:00Z',
+              createdAt: '2026-12-09T09:58:00Z',
+              proofFileName: 'bukti-lunas.jpg',
+              proofMimeType: 'image/jpeg',
+              proofViewUrl: '/api/payments/pay-confirmed-proof-1/proof',
+            },
+          ],
+        }}
+      />,
+    );
+
+    const viewProofLink = screen.getByRole('link', { name: /Lihat Bukti Pembayaran/i });
+    expect(viewProofLink).toHaveAttribute('href', '/api/payments/pay-confirmed-proof-1/proof');
+    expect(screen.getByAltText(/Bukti pembayaran TIX777/i)).toBeInTheDocument();
   });
 });

@@ -79,6 +79,12 @@ export function AdminBookingDetailPanel({
   const [noShowOpen, setNoShowOpen] = useState(false);
   const [rejectTargetPaymentId, setRejectTargetPaymentId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [zoomProof, setZoomProof] = useState<{
+    url: string;
+    title: string;
+    fileName?: string | null;
+    isImage: boolean;
+  } | null>(null);
 
   const [cashState, cashAction, isCashPending] = useActionState<
     AdminActionState | undefined,
@@ -184,10 +190,204 @@ export function AdminBookingDetailPanel({
   );
 
   const isTerminalState = !canRecordCash && !canCheckIn && !canComplete && !canNoShow && !canCancel;
+  const pendingProofPayments = payments.filter(
+    (p) => p.status === 'PENDING' && Boolean(p.proofSubmittedAt),
+  );
+  const confirmedProofPayments = payments.filter(
+    (p) => p.status === 'PAID' && Boolean(p.proofViewUrl),
+  );
+  const hasAnyProofSection = pendingProofPayments.length > 0 || confirmedProofPayments.length > 0;
 
   return (
     <div className="space-y-6">
-      <div className="overflow-hidden rounded-2xl border border-blue-200/80 bg-white shadow-md shadow-blue-950/[0.04] print:hidden">
+      {hasAnyProofSection ? (
+        <section
+          aria-label="Konfirmasi dan Bukti Pembayaran Pelanggan"
+          className={cn(
+            'space-y-3 rounded-2xl border-2 p-4 shadow-sm sm:p-5 print:hidden',
+            pendingProofPayments.length > 0
+              ? 'border-amber-300 bg-amber-50/75 dark:border-amber-500/40 dark:bg-amber-950/25'
+              : 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/20',
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              {pendingProofPayments.length > 0 ? (
+                <Clock className="size-5 shrink-0 text-amber-700 dark:text-amber-400" />
+              ) : (
+                <CheckCircle2 className="size-5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+              )}
+              <div>
+                <h2
+                  className={cn(
+                    'font-display text-sm font-extrabold sm:text-base',
+                    pendingProofPayments.length > 0
+                      ? 'text-amber-950 dark:text-amber-200'
+                      : 'text-emerald-950 dark:text-emerald-200',
+                  )}
+                >
+                  {pendingProofPayments.length > 0
+                    ? 'Konfirmasi Pembayaran & Bukti Transfer Pelanggan'
+                    : 'Bukti Pembayaran Pelanggan (Terkonfirmasi)'}
+                </h2>
+                <p
+                  className={cn(
+                    'text-xs',
+                    pendingProofPayments.length > 0
+                      ? 'text-amber-900 dark:text-amber-300/90'
+                      : 'text-emerald-900 dark:text-emerald-300/90',
+                  )}
+                >
+                  {pendingProofPayments.length > 0
+                    ? 'Periksa mutasi rekening Owner terlebih dahulu sebelum menyetujui atau menolak bukti transfer.'
+                    : 'Arsip bukti pembayaran pelanggan tetap tersimpan agar mudah dilihat kembali kapan saja.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {[...pendingProofPayments, ...confirmedProofPayments].map((p) => {
+              const isPendingProof = p.status === 'PENDING';
+              const isImageProof = Boolean(p.proofMimeType?.startsWith('image/'));
+              return (
+                <div
+                  key={p.id}
+                  className={cn(
+                    'rounded-xl border bg-white p-3.5 shadow-xs dark:bg-slate-900',
+                    isPendingProof
+                      ? 'border-amber-200 dark:border-amber-500/40'
+                      : 'border-emerald-200 dark:border-emerald-500/35',
+                  )}
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start">
+                      {p.proofViewUrl ? (
+                        isImageProof ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setZoomProof({
+                                url: p.proofViewUrl!,
+                                title: `Bukti Transfer ${getPaymentTypeLabel(p.type)} (${booking.code})`,
+                                fileName: p.proofFileName,
+                                isImage: true,
+                              })
+                            }
+                            aria-label={`Perbesar bukti transfer ${p.proofFileName ?? booking.code}`}
+                            className="group relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-1 transition hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 sm:h-24 sm:w-32"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={p.proofViewUrl}
+                              alt={`Bukti transfer ${booking.code}`}
+                              className="h-full w-full rounded-lg object-contain"
+                            />
+                            <span className="absolute inset-x-1 bottom-1 rounded bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-90 transition group-hover:opacity-100">
+                              Perbesar
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="flex h-20 w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 text-center text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            <FileText className="size-5 text-blue-600 dark:text-sky-400" />
+                            <span className="line-clamp-2 break-all">
+                              {p.proofFileName ?? 'PDF'}
+                            </span>
+                          </div>
+                        )
+                      ) : null}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400">
+                            {getPaymentTypeLabel(p.type)} · Transfer Bank Manual
+                          </span>
+                          <PaymentRecordStatusBadge status={p.status} />
+                        </div>
+                        <p className="font-display text-lg font-black text-slate-900 dark:text-slate-100">
+                          {formatIdr(p.amount)}
+                        </p>
+                        <div className="space-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+                          {p.proofSubmittedAt ? (
+                            <p>Diunggah: {formatJakartaDateTime(p.proofSubmittedAt)} WIB</p>
+                          ) : null}
+                          {p.proofSenderName ? (
+                            <p>
+                              Pengirim:{' '}
+                              <strong className="text-slate-900 dark:text-slate-100">
+                                {p.proofSenderName}
+                              </strong>
+                            </p>
+                          ) : null}
+                          {p.proofNotes ? <p>Catatan pelanggan: {p.proofNotes}</p> : null}
+                          {p.receivedBy ? (
+                            <p>
+                              Dikonfirmasi oleh:{' '}
+                              <strong className="text-slate-900 dark:text-slate-100">
+                                {p.receivedByName ?? p.receivedBy}
+                              </strong>
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    {p.proofViewUrl ? (
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <a
+                          href={p.proofViewUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={cn(
+                            buttonVariants({ variant: 'outline', size: 'sm' }),
+                            'h-8 rounded-lg px-2.5 text-xs',
+                          )}
+                        >
+                          <ExternalLink className="mr-1.5 size-3.5" />
+                          Buka File ({p.proofFileName ?? 'Bukti'})
+                        </a>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {isPendingProof ? (
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-amber-100 pt-3 dark:border-amber-500/20">
+                      <form action={confirmAction}>
+                        <input type="hidden" name="bookingCode" value={booking.code} />
+                        <input type="hidden" name="paymentId" value={p.id} />
+                        <Button
+                          type="submit"
+                          disabled={isConfirmPending || isRejectPending}
+                          className="h-9 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 sm:text-sm"
+                        >
+                          <CheckCircle2 className="mr-1.5 size-4" />
+                          {isConfirmPending ? 'Mengonfirmasi...' : 'Konfirmasi Pembayaran Diterima'}
+                        </Button>
+                      </form>
+
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={isConfirmPending || isRejectPending}
+                        onClick={() => {
+                          setRejectTargetPaymentId(p.id);
+                          setRejectReason('');
+                        }}
+                        className="h-9 rounded-xl px-4 text-xs font-bold sm:text-sm"
+                      >
+                        <XCircle className="mr-1.5 size-4" />
+                        Tolak Bukti
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      <div className="overflow-hidden rounded-2xl border border-blue-200/80 bg-white shadow-md shadow-blue-950/[0.04] dark:border-slate-800 dark:bg-slate-900 print:hidden">
         <div
           style={{ backgroundColor: '#020817' }}
           className="relative overflow-hidden bg-gradient-to-r from-[#020817] via-[#0a1d56] to-[#1d4ed8] px-4 py-3.5 text-white sm:px-5"
@@ -346,114 +546,6 @@ export function AdminBookingDetailPanel({
 
       <BookingReceiptCard overview={overviewForReceipt} showImagePreview={false} />
 
-      {payments.some((p) => p.status === 'PENDING' && Boolean(p.proofSubmittedAt)) ? (
-        <div className="space-y-4 rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-5 shadow-sm print:hidden">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Clock className="size-5 text-amber-700" />
-            <div>
-              <h2 className="font-display text-base font-extrabold text-amber-950">
-                Bukti Transfer Pelanggan Menunggu Konfirmasi Admin
-              </h2>
-              <p className="text-xs text-amber-900">
-                Periksa mutasi rekening Owner sebelum menyetujui atau menolak bukti transfer di
-                bawah ini.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            {payments
-              .filter((p) => p.status === 'PENDING' && Boolean(p.proofSubmittedAt))
-              .map((p) => (
-                <div
-                  key={p.id}
-                  className="space-y-4 rounded-xl border border-amber-200 bg-white p-4 shadow-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-blue-700">
-                        {getPaymentTypeLabel(p.type)} · Transfer Bank Manual
-                      </p>
-                      <p className="font-display text-xl font-black text-slate-900">
-                        {formatIdr(p.amount)}
-                      </p>
-                      <div className="mt-1 space-y-0.5 text-xs text-slate-600">
-                        {p.proofSubmittedAt ? (
-                          <p>Diunggah: {formatJakartaDateTime(p.proofSubmittedAt)} WIB</p>
-                        ) : null}
-                        {p.proofSenderName ? (
-                          <p>
-                            Pengirim:{' '}
-                            <strong className="text-slate-900">{p.proofSenderName}</strong>
-                          </p>
-                        ) : null}
-                        {p.proofNotes ? <p>Catatan pelanggan: {p.proofNotes}</p> : null}
-                      </div>
-                    </div>
-
-                    {p.proofViewUrl ? (
-                      <a
-                        href={p.proofViewUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                      >
-                        <ExternalLink className="mr-1.5 size-3.5" />
-                        Buka File Bukti ({p.proofFileName ?? 'Lampiran'})
-                      </a>
-                    ) : null}
-                  </div>
-
-                  {p.proofViewUrl && p.proofMimeType?.startsWith('image/') ? (
-                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={p.proofViewUrl}
-                        alt={`Bukti transfer ${booking.code}`}
-                        className="mx-auto max-h-80 rounded-lg object-contain"
-                      />
-                    </div>
-                  ) : p.proofViewUrl ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                      <FileText className="size-4 text-blue-600" />
-                      <span>Dokumen PDF: {p.proofFileName}</span>
-                    </div>
-                  ) : null}
-
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    <form action={confirmAction}>
-                      <input type="hidden" name="bookingCode" value={booking.code} />
-                      <input type="hidden" name="paymentId" value={p.id} />
-                      <Button
-                        type="submit"
-                        disabled={isConfirmPending || isRejectPending}
-                        className="rounded-xl bg-emerald-600 font-bold text-white hover:bg-emerald-700"
-                      >
-                        <CheckCircle2 className="mr-1.5 size-4" />
-                        {isConfirmPending ? 'Mengonfirmasi...' : 'Konfirmasi Pembayaran Diterima'}
-                      </Button>
-                    </form>
-
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      disabled={isConfirmPending || isRejectPending}
-                      onClick={() => {
-                        setRejectTargetPaymentId(p.id);
-                        setRejectReason('');
-                      }}
-                      className="rounded-xl"
-                    >
-                      <XCircle className="mr-1.5 size-4" />
-                      Tolak Bukti
-                    </Button>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </div>
-      ) : null}
-
       <div className="grid gap-6 lg:grid-cols-2 print:hidden">
         <div className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm">
           <div className="h-1 w-full bg-gradient-to-r from-emerald-500 to-blue-600" />
@@ -497,15 +589,48 @@ export function AdminBookingDetailPanel({
                       <p className="mt-0.5 text-rose-700">Ditolak: {p.proofRejectedReason}</p>
                     ) : null}
                     {p.proofViewUrl ? (
-                      <a
-                        href={p.proofViewUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1 inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
-                      >
-                        <ExternalLink className="size-3" />
-                        Lihat Bukti Transfer
-                      </a>
+                      <div className="mt-2 flex items-center gap-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 p-2 dark:border-slate-700 dark:bg-slate-800/60">
+                        {p.proofMimeType?.startsWith('image/') ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setZoomProof({
+                                url: p.proofViewUrl!,
+                                title: `Bukti Transfer ${getPaymentTypeLabel(p.type)} (${booking.code})`,
+                                fileName: p.proofFileName,
+                                isImage: true,
+                              })
+                            }
+                            aria-label={`Pratinjau bukti ${p.proofFileName ?? p.id}`}
+                            className="h-12 w-16 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-white p-0.5 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={p.proofViewUrl}
+                              alt={`Bukti ${p.proofFileName ?? booking.code}`}
+                              className="h-full w-full rounded object-contain"
+                            />
+                          </button>
+                        ) : (
+                          <FileText className="size-4 shrink-0 text-blue-600 dark:text-sky-400" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <a
+                            href={p.proofViewUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline dark:text-sky-400"
+                          >
+                            <ExternalLink className="size-3 shrink-0" />
+                            <span>Lihat Bukti Transfer</span>
+                          </a>
+                          {p.proofFileName ? (
+                            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              {p.proofFileName}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
                     ) : null}
                     {p.receivedBy ? (
                       <p className="mt-0.5 text-slate-600">
@@ -792,6 +917,44 @@ export function AdminBookingDetailPanel({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Perbesar Bukti Transfer */}
+      <Dialog open={zoomProof !== null} onOpenChange={(open) => !open && setZoomProof(null)}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{zoomProof?.title ?? 'Bukti Pembayaran'}</DialogTitle>
+            {zoomProof?.fileName ? (
+              <DialogDescription>{zoomProof.fileName}</DialogDescription>
+            ) : null}
+          </DialogHeader>
+          {zoomProof?.isImage ? (
+            <div className="max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-900">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={zoomProof.url}
+                alt={zoomProof.fileName ?? zoomProof.title}
+                className="mx-auto max-h-[64vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            {zoomProof ? (
+              <a
+                href={zoomProof.url}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                <ExternalLink className="mr-1.5 size-3.5" />
+                Buka di Tab Baru
+              </a>
+            ) : null}
+            <Button type="button" size="sm" onClick={() => setZoomProof(null)}>
+              Tutup
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

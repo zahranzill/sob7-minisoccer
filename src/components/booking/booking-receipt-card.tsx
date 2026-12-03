@@ -10,6 +10,8 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
+  FileText,
   ImageIcon,
   Printer,
   QrCode,
@@ -353,40 +355,80 @@ export function BookingReceiptCard({
                     {payments.map((payment) => (
                       <div
                         key={payment.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 text-xs"
+                        className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-3 text-xs dark:border-slate-800 dark:bg-slate-800/50 sm:px-4"
                       >
-                        <div>
-                          <span className="font-bold text-slate-900">
-                            {getPaymentTypeLabel(payment.type)} &middot;{' '}
-                            {payment.method === 'cash'
-                              ? 'Tunai di Kasir'
-                              : payment.provider === 'manual_transfer'
-                                ? 'Transfer Bank (Rekening Owner)'
-                                : payment.provider === 'manual_transfer_kasir'
-                                  ? 'Transfer Bank (Konfirmasi Kasir)'
-                                  : payment.provider === 'qris_kasir'
-                                    ? 'QRIS di Kasir'
-                                    : payment.provider === 'mock'
-                                      ? 'QRIS (Simulator Uji Coba)'
-                                      : 'Transfer Bank'}
-                          </span>
-                          <p className="mt-0.5 text-slate-500">
-                            {payment.paidAt
-                              ? `Dibayar: ${formatDateTime(payment.paidAt)} WIB`
-                              : `Dibuat: ${formatDateTime(payment.createdAt)} WIB`}
-                          </p>
-                          {payment.proofRejectedReason ? (
-                            <p className="mt-1 font-medium text-rose-700">
-                              Alasan penolakan: {payment.proofRejectedReason}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-900 dark:text-slate-100">
+                              {getPaymentTypeLabel(payment.type)} &middot;{' '}
+                              {payment.method === 'cash'
+                                ? 'Tunai di Kasir'
+                                : payment.provider === 'manual_transfer'
+                                  ? 'Transfer Bank (Rekening Owner)'
+                                  : payment.provider === 'manual_transfer_kasir'
+                                    ? 'Transfer Bank (Konfirmasi Kasir)'
+                                    : payment.provider === 'qris_kasir'
+                                      ? 'QRIS di Kasir'
+                                      : payment.provider === 'mock'
+                                        ? 'QRIS (Simulator Uji Coba)'
+                                        : 'Transfer Bank'}
+                            </span>
+                            <p className="mt-0.5 text-slate-500 dark:text-slate-400">
+                              {payment.paidAt
+                                ? `Dibayar: ${formatDateTime(payment.paidAt)} WIB`
+                                : `Dibuat: ${formatDateTime(payment.createdAt)} WIB`}
                             </p>
-                          ) : null}
+                            {payment.proofRejectedReason ? (
+                              <p className="mt-1 font-medium text-rose-700 dark:text-rose-400">
+                                Alasan penolakan: {payment.proofRejectedReason}
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {formatIdr(payment.amount)}
+                            </span>
+                            <PaymentRecordStatusBadge status={payment.status} />
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-sm font-bold text-slate-900">
-                            {formatIdr(payment.amount)}
-                          </span>
-                          <PaymentRecordStatusBadge status={payment.status} />
-                        </div>
+
+                        {payment.proofViewUrl ? (
+                          <div className="flex items-center gap-2.5 rounded-lg border border-slate-200/80 bg-white/80 p-2 dark:border-slate-700 dark:bg-slate-900/80 print:hidden">
+                            {payment.proofMimeType?.startsWith('image/') ? (
+                              <a
+                                href={payment.proofViewUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="h-11 w-14 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50 p-0.5 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={payment.proofViewUrl}
+                                  alt={`Bukti pembayaran ${booking.code}`}
+                                  className="h-full w-full rounded object-contain"
+                                />
+                              </a>
+                            ) : (
+                              <FileText className="size-4 shrink-0 text-blue-600 dark:text-sky-400" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <a
+                                href={payment.proofViewUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline dark:text-sky-400"
+                              >
+                                <ExternalLink className="size-3 shrink-0" />
+                                <span>Lihat Bukti Pembayaran</span>
+                              </a>
+                              {payment.proofFileName ? (
+                                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                  {payment.proofFileName}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     ))}
                   </div>
