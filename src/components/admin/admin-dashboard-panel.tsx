@@ -29,7 +29,10 @@ import {
   type AdminActionState,
 } from '@/modules/admin/actions';
 import type { AdminBookingItem, AdminDashboardSummary } from '@/modules/admin/booking-service';
+import type { FieldAndRefereeOverview } from '@/modules/admin/operations-service';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
+import { FieldOperationsCompactStrip } from './field-maintenance-referee-panel';
+import { RefereeNameField } from './referee-name-field';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -83,7 +86,15 @@ function getTimelineStripeClass(status: AdminBookingItem['status']): string {
   }
 }
 
-export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummary }) {
+export function AdminDashboardPanel({
+  summary,
+  operationsOverview,
+  refereeSuggestions = [],
+}: {
+  summary: AdminDashboardSummary;
+  operationsOverview?: FieldAndRefereeOverview;
+  refereeSuggestions?: string[];
+}) {
   const router = useRouter();
   const [cashTarget, setCashTarget] = useState<AdminBookingItem | null>(null);
   const [cashAmount, setCashAmount] = useState('');
@@ -97,6 +108,7 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
     justPaidMessage?: string | null;
   } | null>(null);
   const [checkInTarget, setCheckInTarget] = useState<AdminBookingItem | null>(null);
+  const [checkInReferee, setCheckInReferee] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<TodayFilter>('all');
   const [hoveredSegId, setHoveredSegId] = useState<string | null>(null);
@@ -689,6 +701,10 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
         </div>
       ) : null}
 
+      {operationsOverview ? (
+        <FieldOperationsCompactStrip overview={operationsOverview} role="admin" />
+      ) : null}
+
       {/* Row 4: Daftar Lengkap Booking Hari Ini (Filter + Pencarian + Progress + Mobile Cards) */}
       <div className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
@@ -809,6 +825,11 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
                       <TableCell>
                         <p className="font-semibold text-slate-900">{b.customerName}</p>
                         <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
+                        {b.refereeName ? (
+                          <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
+                            Wasit: {b.refereeName}
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <BookingStatusBadge status={b.status} />
@@ -862,7 +883,10 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
                               type="button"
                               size="sm"
                               className="bg-emerald-600 text-white hover:bg-emerald-700"
-                              onClick={() => setCheckInTarget(b)}
+                              onClick={() => {
+                                setCheckInTarget(b);
+                                setCheckInReferee(b.refereeName ?? '');
+                              }}
                             >
                               <CheckCircle2 className="mr-1 size-3.5" />
                               Check-in
@@ -947,6 +971,11 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
                     <div>
                       <p className="font-bold text-slate-900">{b.customerName}</p>
                       <p className="font-mono text-slate-500">{b.customerPhone}</p>
+                      {b.refereeName ? (
+                        <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
+                          Wasit: {b.refereeName}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="text-right">
                       <p>
@@ -981,7 +1010,10 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
                         type="button"
                         size="sm"
                         className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
-                        onClick={() => setCheckInTarget(b)}
+                        onClick={() => {
+                          setCheckInTarget(b);
+                          setCheckInReferee(b.refereeName ?? '');
+                        }}
                       >
                         <CheckCircle2 className="mr-1 size-3.5" />
                         Check-in
@@ -1119,34 +1151,47 @@ export function AdminDashboardPanel({ summary }: { summary: AdminDashboardSummar
           ) : (
             <p className="text-sm text-emerald-700">Pembayaran booking ini sudah lunas.</p>
           )}
-          <form action={checkInAction} className="flex flex-wrap justify-end gap-2 pt-2">
+          <form action={checkInAction} className="space-y-4 pt-2">
             <input type="hidden" name="bookingCode" value={checkInTarget?.code ?? ''} />
-            {checkInTarget &&
-            (checkInTarget.paidAmount > 0 || checkInTarget.paymentStatus === 'PAID') ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="border-emerald-300 bg-emerald-50 font-semibold text-emerald-800 hover:bg-emerald-100"
-                onClick={() => {
-                  const target = checkInTarget;
-                  setCheckInTarget(null);
-                  setReceiptTarget({ booking: target });
-                }}
-              >
-                <Printer className="mr-1.5 size-4" />
-                Cetak Struk
+            <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">
+              <RefereeNameField
+                id="dashboardCheckinReferee"
+                value={checkInReferee}
+                savedValue={checkInTarget?.refereeName ?? null}
+                showStatusBadge
+                onChange={setCheckInReferee}
+                suggestions={refereeSuggestions}
+                helperText="Otomatis tersimpan dan dihitung ke Jam Kerja Wasit saat Anda menekan Konfirmasi Check-in."
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {checkInTarget &&
+              (checkInTarget.paidAmount > 0 || checkInTarget.paymentStatus === 'PAID') ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="border-emerald-300 bg-emerald-50 font-semibold text-emerald-800 hover:bg-emerald-100"
+                  onClick={() => {
+                    const target = checkInTarget;
+                    setCheckInTarget(null);
+                    setReceiptTarget({ booking: target });
+                  }}
+                >
+                  <Printer className="mr-1.5 size-4" />
+                  Cetak Struk
+                </Button>
+              ) : null}
+              <Button type="button" variant="outline" onClick={() => setCheckInTarget(null)}>
+                Batal
               </Button>
-            ) : null}
-            <Button type="button" variant="outline" onClick={() => setCheckInTarget(null)}>
-              Batal
-            </Button>
-            <Button
-              type="submit"
-              disabled={isCheckInPending}
-              className="bg-emerald-600 text-white hover:bg-emerald-700"
-            >
-              {isCheckInPending ? 'Memproses...' : 'Konfirmasi Check-in'}
-            </Button>
+              <Button
+                type="submit"
+                disabled={isCheckInPending}
+                className="bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                {isCheckInPending ? 'Memproses...' : 'Konfirmasi Check-in'}
+              </Button>
+            </div>
           </form>
         </DialogContent>
       </Dialog>

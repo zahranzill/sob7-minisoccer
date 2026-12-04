@@ -35,6 +35,7 @@ import type {
   AdminNotificationsOverview,
 } from '@/modules/admin/booking-service';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
+import { RefereeNameField } from './referee-name-field';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
@@ -93,10 +94,12 @@ export function CheckinDeskPanel({
   query,
   bookings,
   initialNotifications,
+  refereeSuggestions = [],
 }: {
   query: string;
   bookings: AdminBookingItem[];
   initialNotifications: AdminNotificationsOverview | null;
+  refereeSuggestions?: string[];
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -104,6 +107,7 @@ export function CheckinDeskPanel({
   const [deskFilter, setDeskFilter] = useState<DeskFilter>('all');
   const [selected, setSelected] = useState<AdminBookingItem | null>(null);
   const [cashInput, setCashInput] = useState('');
+  const [refereeInput, setRefereeInput] = useState('');
   const [settleMethod, setSettleMethod] = useState<'cash' | 'transfer'>('cash');
   const [autoPrintAfterPay, setAutoPrintAfterPay] = useState(true);
   const autoPrintRef = useRef(true);
@@ -411,6 +415,7 @@ export function CheckinDeskPanel({
                           onClick={() => {
                             setSelected(matchedBooking);
                             setCashInput(String(matchedBooking.remainingAmount));
+                            setRefereeInput(matchedBooking.refereeName ?? '');
                           }}
                         >
                           Proses Sekarang
@@ -544,6 +549,11 @@ export function CheckinDeskPanel({
                   </p>
                   <p className="text-xs text-slate-500">
                     {formatJakartaSchedule(b.startAt, b.endAt)} · {getBookingSourceLabel(b.source)}
+                    {b.refereeName ? (
+                      <span className="ml-2 inline-block rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
+                        Wasit: {b.refereeName}
+                      </span>
+                    ) : null}
                   </p>
                 </div>
 
@@ -571,6 +581,7 @@ export function CheckinDeskPanel({
                         onClick={() => {
                           setSelected(b);
                           setCashInput(String(b.remainingAmount));
+                          setRefereeInput(b.refereeName ?? '');
                         }}
                       >
                         <CheckCircle2 className="mr-1.5 size-4" />
@@ -728,6 +739,18 @@ export function CheckinDeskPanel({
                 </form>
               ) : (
                 <div className="space-y-3">
+                  <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">
+                    <RefereeNameField
+                      id="checkinDeskReferee"
+                      name="refereeNameDisplay"
+                      value={refereeInput}
+                      savedValue={selected.refereeName ?? null}
+                      showStatusBadge
+                      onChange={setRefereeInput}
+                      suggestions={refereeSuggestions}
+                      helperText="Otomatis tersimpan dan dihitung ke Jam Kerja Wasit saat Anda memproses pelunasan / check-in."
+                    />
+                  </div>
                   {selected.remainingAmount > 0 ? (
                     <form
                       action={settleAction}
@@ -735,6 +758,7 @@ export function CheckinDeskPanel({
                     >
                       <input type="hidden" name="bookingCode" value={selected.code} />
                       <input type="hidden" name="paymentMethod" value={settleMethod} />
+                      <input type="hidden" name="refereeName" value={refereeInput} />
                       <div className="grid grid-cols-2 gap-2">
                         <Button
                           type="button"
@@ -796,6 +820,7 @@ export function CheckinDeskPanel({
 
                   <form action={checkInAction} className="flex flex-wrap justify-end gap-2">
                     <input type="hidden" name="bookingCode" value={selected.code} />
+                    <input type="hidden" name="refereeName" value={refereeInput} />
                     {selected.paidAmount > 0 || selected.paymentStatus === 'PAID' ? (
                       <Button
                         type="button"

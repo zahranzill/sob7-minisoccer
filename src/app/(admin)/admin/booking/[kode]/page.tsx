@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { requirePageRole } from '@/modules/auth/guards';
 import { getAdminBookingDetail } from '@/modules/admin/booking-service';
+import { getKnownRefereeNames } from '@/modules/admin/operations-service';
 import { getBookingPaymentOverview } from '@/modules/payment/service';
 import { AdminBookingDetailPanel } from '@/components/admin/admin-booking-detail-panel';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
@@ -22,9 +23,10 @@ async function AdminBookingDetailContent({
     return <AdminOnlyForbidden />;
   }
 
-  const [detailRes, overview] = await Promise.all([
+  const [detailRes, overview, refereeSuggestions] = await Promise.all([
     getAdminBookingDetail(check.user, kode),
     getBookingPaymentOverview(check.user, kode),
+    getKnownRefereeNames(check.user),
   ]);
 
   if (!detailRes.ok) {
@@ -63,7 +65,11 @@ async function AdminBookingDetailContent({
         </div>
       ) : null}
 
-      <AdminBookingDetailPanel detail={detailRes.data} overviewForReceipt={overview} />
+      <AdminBookingDetailPanel
+        detail={detailRes.data}
+        overviewForReceipt={overview}
+        refereeSuggestions={refereeSuggestions}
+      />
     </div>
   );
 }

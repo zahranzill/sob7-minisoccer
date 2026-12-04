@@ -31,12 +31,14 @@ import {
   markNoShowAction,
   recordCashPaymentAction,
   rejectManualTransferAction,
+  updateBookingRefereeAction,
   type AdminActionState,
 } from '@/modules/admin/actions';
 import type { AdminBookingDetail, AdminBookingItem } from '@/modules/admin/booking-service';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
 import { BookingReceiptCard } from '@/components/booking/booking-receipt-card';
+import { RefereeNameField } from './referee-name-field';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
@@ -56,12 +58,16 @@ import {
 export function AdminBookingDetailPanel({
   detail,
   overviewForReceipt,
+  refereeSuggestions = [],
 }: {
   detail: AdminBookingDetail;
   overviewForReceipt: BookingPaymentOverview;
+  refereeSuggestions?: string[];
 }) {
   const router = useRouter();
   const { booking, payments, statusHistory, whatsappNumber } = detail;
+
+  const [refereeInput, setRefereeInput] = useState(booking.refereeName ?? '');
 
   const [cashOpen, setCashOpen] = useState(false);
   const [cashAmount, setCashAmount] = useState(String(booking.remainingAmount));
@@ -114,6 +120,10 @@ export function AdminBookingDetailPanel({
     AdminActionState | undefined,
     FormData
   >(cancelBookingAction, undefined);
+  const [refereeState, refereeAction, isRefereePending] = useActionState<
+    AdminActionState | undefined,
+    FormData
+  >(updateBookingRefereeAction, undefined);
 
   useEffect(() => {
     latestBookingRef.current = booking;
@@ -128,6 +138,7 @@ export function AdminBookingDetailPanel({
       completeState,
       noShowState,
       cancelState,
+      refereeState,
     ];
     const unhandled = states.filter((s): s is AdminActionState =>
       Boolean(s && !handledStatesRef.current.has(s)),
@@ -147,6 +158,9 @@ export function AdminBookingDetailPanel({
         (ok === cashState ? cashState.updatedBooking : undefined) ?? latestBookingRef.current;
       const receiptMsg = ok.message ?? null;
       queueMicrotask(() => {
+        if (ok.updatedBooking && typeof ok.updatedBooking.refereeName !== 'undefined') {
+          setRefereeInput(ok.updatedBooking.refereeName ?? '');
+        }
         setCashOpen(false);
         setCancelOpen(false);
         setNoShowOpen(false);
@@ -171,6 +185,7 @@ export function AdminBookingDetailPanel({
     completeState,
     noShowState,
     cancelState,
+    refereeState,
     router,
   ]);
 
@@ -408,6 +423,11 @@ export function AdminBookingDetailPanel({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {booking.refereeName ? (
+                <span className="rounded-full border border-sky-300/60 bg-sky-400/20 px-3 py-1 text-xs font-bold text-sky-100">
+                  Wasit: {booking.refereeName}
+                </span>
+              ) : null}
               <BookingStatusBadge status={booking.status} />
               <PaymentStatusBadge status={booking.paymentStatus} />
               <span
@@ -427,6 +447,40 @@ export function AdminBookingDetailPanel({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
+          {booking.status === 'PENDING_PAYMENT' ||
+          booking.status === 'CONFIRMED' ||
+          booking.status === 'CHECKED_IN' ||
+          booking.status === 'COMPLETED' ? (
+            <form
+              action={refereeAction}
+              className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4 dark:border-slate-700 dark:bg-slate-800/50"
+            >
+              <input type="hidden" name="bookingCode" value={booking.code} />
+              <RefereeNameField
+                id="bookingDetailReferee"
+                value={refereeInput}
+                savedValue={booking.refereeName ?? null}
+                showStatusBadge
+                onChange={setRefereeInput}
+                suggestions={refereeSuggestions}
+                helperText={
+                  canCheckIn
+                    ? 'Isi nama wasit lalu klik Simpan Wasit, atau langsung klik Check-in di bawah agar nama wasit otomatis ikut tersimpan.'
+                    : 'Jam kerja wasit otomatis terhitung ke rekap Jam Kerja Wasit berdasarkan durasi booking ini.'
+                }
+                actionSlot={
+                  <Button
+                    type="submit"
+                    disabled={isRefereePending}
+                    className="h-10 w-full rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-blue-700 sm:w-auto"
+                  >
+                    {isRefereePending ? 'Menyimpan...' : 'Simpan Wasit'}
+                  </Button>
+                }
+              />
+            </form>
+          ) : null}
+
           <div>
             <p className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Aksi Pembayaran &amp; Operasional Lapangan
@@ -449,6 +503,7 @@ export function AdminBookingDetailPanel({
               {canCheckIn ? (
                 <form action={checkInAction} className="w-full sm:w-auto">
                   <input type="hidden" name="bookingCode" value={booking.code} />
+                  <input type="hidden" name="refereeName" value={refereeInput} />
                   <Button
                     type="submit"
                     disabled={isCheckInPending}

@@ -15,6 +15,8 @@ function buildMobileSections(userRole: StaffPanelRole): MobileNavSection[] {
         items: [
           { href: '/admin', label: 'Dashboard Bisnis' },
           { href: '/admin/laporan', label: 'Laporan & Analisis' },
+          { href: '/admin/pemeliharaan', label: 'Pemeliharaan Lapangan' },
+          { href: '/admin/wasit', label: 'Jam Kerja Wasit' },
         ],
       },
       {
@@ -47,6 +49,8 @@ function buildMobileSections(userRole: StaffPanelRole): MobileNavSection[] {
       items: [
         { href: '/admin/kantin', label: 'Pengelolaan Kantin' },
         { href: '/admin/stok-air', label: 'Stok Air per Dus' },
+        { href: '/admin/pemeliharaan', label: 'Pemeliharaan Lapangan' },
+        { href: '/admin/wasit', label: 'Jam Kerja Wasit' },
       ],
     },
   ];

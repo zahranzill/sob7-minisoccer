@@ -53,6 +53,13 @@ export interface ReportBookingRow {
   totalAmount: number;
   paidAmount: number;
   remainingAmount: number;
+  refereeName?: string | null;
+}
+
+export interface ReportRefereeRow {
+  refereeName: string;
+  matches: number;
+  hours: number;
 }
 
 export interface ReportPaymentRow {
@@ -102,6 +109,7 @@ export interface OperationalReportData {
   dailySeries: ReportDailyPoint[];
   bookings: ReportBookingRow[];
   payments: ReportPaymentRow[];
+  referees?: ReportRefereeRow[];
 }
 
 export type ReportResult<T> =
@@ -242,11 +250,12 @@ export async function getOperationalReport(
           time_range: string;
           total_amount: number;
           paid_amount: number;
+          referee_name?: string | null;
         }>(
           `SELECT
              id, code, status, payment_status, source,
              customer_name, customer_phone, time_range::text,
-             total_amount, paid_amount
+             total_amount, paid_amount, referee_name
            FROM bookings
            WHERE field_id = 1
              AND (
@@ -450,8 +459,28 @@ export async function getOperationalReport(
       totalAmount: scope.canViewFinancialSummary ? row.total_amount : 0,
       paidAmount: scope.canViewFinancialSummary ? row.paid_amount : 0,
       remainingAmount: scope.canViewFinancialSummary ? remaining : 0,
+      refereeName: row.referee_name?.trim() ? row.referee_name.trim().replace(/\s+/g, ' ') : null,
     });
   }
+
+  const refereeAcc = new Map<string, { refereeName: string; matches: number; hours: number }>();
+  for (const row of bookingRows) {
+    if (!row.refereeName) continue;
+    if (row.status !== 'CHECKED_IN' && row.status !== 'COMPLETED') continue;
+    const key = row.refereeName.toLowerCase();
+    const cur = refereeAcc.get(key) ?? { refereeName: row.refereeName, matches: 0, hours: 0 };
+    cur.refereeName = row.refereeName;
+    cur.matches += 1;
+    cur.hours += row.hours;
+    refereeAcc.set(key, cur);
+  }
+  const referees: ReportRefereeRow[] = Array.from(refereeAcc.values())
+    .map((r) => ({
+      refereeName: r.refereeName,
+      matches: r.matches,
+      hours: Number(r.hours.toFixed(2)),
+    }))
+    .sort((a, b) => b.hours - a.hours || a.refereeName.localeCompare(b.refereeName, 'id'));
 
   let totalRevenue = 0;
   let dpReceived = 0;
@@ -554,6 +583,7 @@ export async function getOperationalReport(
       dailySeries,
       bookings: bookingRows,
       payments: paymentRows,
+      referees,
     },
   };
 }

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { BarChart3, Plus, Tag, UserCheck, UserCog } from 'lucide-react';
 import { requirePageRole } from '@/modules/auth/guards';
 import { getAdminDashboardSummary } from '@/modules/admin/booking-service';
+import { getFieldAndRefereeOverview } from '@/modules/admin/operations-service';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { getOperationalReport } from '@/modules/report/service';
 import { AdminDashboardPanel } from '@/components/admin/admin-dashboard-panel';
@@ -21,9 +22,10 @@ async function AdminDashboardContent() {
     const todayDate = getJakartaParts(now).localDate;
     const currentMonth = todayDate.slice(0, 7);
 
-    const [monthlyRes, todayRes] = await Promise.all([
+    const [monthlyRes, todayRes, opsRes] = await Promise.all([
       getOperationalReport(check.user, { mode: 'monthly', month: currentMonth }, { now }),
       getOperationalReport(check.user, { mode: 'daily', date: todayDate }, { now }),
+      getFieldAndRefereeOverview(check.user, { lookbackDays: 14, now }),
     ]);
 
     if (!monthlyRes.ok || !todayRes.ok) {
@@ -82,12 +84,19 @@ async function AdminDashboardContent() {
           }
         />
 
-        <OwnerBusinessDashboard monthlyReport={monthlyRes.data} todayReport={todayRes.data} />
+        <OwnerBusinessDashboard
+          monthlyReport={monthlyRes.data}
+          todayReport={todayRes.data}
+          operationsOverview={opsRes.ok ? opsRes.data : undefined}
+        />
       </div>
     );
   }
 
-  const res = await getAdminDashboardSummary(check.user);
+  const [res, opsRes] = await Promise.all([
+    getAdminDashboardSummary(check.user),
+    getFieldAndRefereeOverview(check.user, { lookbackDays: 14 }),
+  ]);
   if (!res.ok) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -144,7 +153,11 @@ async function AdminDashboardContent() {
         }
       />
 
-      <AdminDashboardPanel summary={res.data} />
+      <AdminDashboardPanel
+        summary={res.data}
+        operationsOverview={opsRes.ok ? opsRes.data : undefined}
+        refereeSuggestions={opsRes.ok ? opsRes.data.knownReferees : []}
+      />
     </div>
   );
 }

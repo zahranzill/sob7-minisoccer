@@ -50,6 +50,7 @@ export function buildReportCsv(report: OperationalReportData): string {
       'Jadwal',
       'Pelanggan',
       'Nomor HP',
+      'Wasit',
       'Sumber',
       'Status Booking',
       'Status Bayar',
@@ -66,6 +67,7 @@ export function buildReportCsv(report: OperationalReportData): string {
       formatJakartaSchedule(b.startAt, b.endAt),
       b.customerName,
       b.customerPhone,
+      b.refereeName ?? '-',
       b.source,
       b.status,
       b.paymentStatus,
@@ -74,6 +76,15 @@ export function buildReportCsv(report: OperationalReportData): string {
       b.paidAmount,
       b.remainingAmount,
     ]);
+  }
+
+  if (report.referees && report.referees.length > 0) {
+    summaryRows.push([]);
+    summaryRows.push(['JAM KERJA WASIT']);
+    summaryRows.push(['Nama Wasit', 'Jumlah Pertandingan', 'Total Jam Kerja (Jam)']);
+    for (const ref of report.referees) {
+      summaryRows.push([ref.refereeName, ref.matches, ref.hours]);
+    }
   }
 
   summaryRows.push([]);
@@ -288,6 +299,13 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     ['Pembayaran Online (Rp)', metrics.onlineReceived],
     ['Pembayaran Tunai (Rp)', metrics.cashReceived],
     ['Sisa Tagihan Belum Lunas (Rp)', metrics.remainingReceivable],
+    ...(report.referees && report.referees.length > 0
+      ? [
+          [],
+          ['Jam Kerja Wasit (Periode Ini)', 'Total Jam'],
+          ...report.referees.map((r) => [`${r.refereeName} (${r.matches} pertandingan)`, r.hours]),
+        ]
+      : []),
   ];
 
   const bookingSheetRows: CellValue[][] = [
@@ -296,6 +314,7 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
       'Jadwal',
       'Pelanggan',
       'Nomor HP',
+      'Wasit',
       'Sumber',
       'Status Booking',
       'Status Bayar',
@@ -309,6 +328,7 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
       formatJakartaSchedule(b.startAt, b.endAt),
       b.customerName,
       b.customerPhone,
+      b.refereeName ?? '-',
       b.source,
       b.status,
       b.paymentStatus,

@@ -17,6 +17,7 @@ import {
   recordCashPayment,
   rejectManualTransferProof,
   settleCashAndCheckIn,
+  updateBookingReferee,
   type AdminBookingItem,
   type CashierPaymentChannel,
 } from './booking-service';
@@ -37,6 +38,8 @@ function revalidateAdminPaths(bookingCode?: string) {
   revalidatePath('/admin/booking');
   revalidatePath('/admin/checkin');
   revalidatePath('/admin/laporan');
+  revalidatePath('/admin/pemeliharaan');
+  revalidatePath('/admin/wasit');
   revalidatePath('/admin/pelanggan');
   revalidatePath('/admin/kantin');
   revalidatePath('/admin/stok-air');
@@ -219,8 +222,9 @@ export async function checkInBookingAction(
     const actor = await requireRole(['admin', 'owner']);
     const meta = await getRequestMetadata();
     const bookingCode = String(formData.get('bookingCode') ?? '').trim();
+    const refereeName = String(formData.get('refereeName') ?? '').trim() || undefined;
 
-    const result = await checkInBooking(actor, bookingCode, meta);
+    const result = await checkInBooking(actor, bookingCode, meta, undefined, refereeName);
     if (!result.ok) {
       return { ok: false, error: result.error };
     }
@@ -230,7 +234,9 @@ export async function checkInBookingAction(
       ok: true,
       bookingCode: result.data.code,
       updatedBooking: result.data,
-      message: `Booking ${result.data.code} berhasil check-in.`,
+      message: result.data.refereeName
+        ? `Booking ${result.data.code} berhasil check-in (Wasit: ${result.data.refereeName}).`
+        : `Booking ${result.data.code} berhasil check-in.`,
     };
   } catch (error) {
     if (isAuthError(error)) {
@@ -251,6 +257,7 @@ export async function settleAndCheckInAction(
     const rawAmount = formData.get('cashAmount');
     const parsedAmount = rawAmount ? Number(rawAmount) : undefined;
     const paymentMethod = parseCashierMethod(formData.get('paymentMethod'));
+    const refereeName = String(formData.get('refereeName') ?? '').trim() || undefined;
 
     const result = await settleCashAndCheckIn(
       actor,
@@ -259,6 +266,7 @@ export async function settleAndCheckInAction(
       meta,
       undefined,
       paymentMethod,
+      refereeName,
     );
     if (!result.ok) {
       return { ok: false, error: result.error };
@@ -271,7 +279,45 @@ export async function settleAndCheckInAction(
       ok: true,
       bookingCode: result.data.code,
       updatedBooking: result.data,
-      message: `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in.`,
+      message: result.data.refereeName
+        ? `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in (Wasit: ${result.data.refereeName}).`
+        : `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in.`,
+    };
+  } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}
+
+export async function updateBookingRefereeAction(
+  _prevState: AdminActionState | undefined,
+  formData: FormData,
+): Promise<AdminActionState> {
+  try {
+    const actor = await requireRole(['admin', 'owner']);
+    const meta = await getRequestMetadata();
+    const bookingCode = String(formData.get('bookingCode') ?? '').trim();
+    const refereeName = String(formData.get('refereeName') ?? '').trim();
+
+    const result = await updateBookingReferee(actor, bookingCode, refereeName, meta);
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error,
+        fieldErrors: result.fieldErrors,
+      };
+    }
+
+    revalidateAdminPaths(result.data.code);
+    return {
+      ok: true,
+      bookingCode: result.data.code,
+      updatedBooking: result.data,
+      message: result.data.refereeName
+        ? `Wasit pertandingan ${result.data.code} diperbarui menjadi ${result.data.refereeName}.`
+        : `Nama wasit untuk booking ${result.data.code} dikosongkan.`,
     };
   } catch (error) {
     if (isAuthError(error)) {

@@ -16,11 +16,13 @@ import {
   Package,
   Percent,
   PlusCircle,
+  Shield,
   ShieldCheck,
   Tag,
   UserCheck,
   UserCog,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AdminNotificationsOverview } from '@/modules/admin/booking-service';
@@ -51,11 +53,15 @@ const adminOperationalNav = [
 const adminInventoryNav = [
   { href: '/admin/kantin', label: 'Pengelolaan Kantin', icon: Package },
   { href: '/admin/stok-air', label: 'Stok Air per Dus', icon: Droplets },
+  { href: '/admin/pemeliharaan', label: 'Pemeliharaan Lapangan', icon: Wrench },
+  { href: '/admin/wasit', label: 'Jam Kerja Wasit', icon: Shield },
 ];
 
 const ownerBusinessNav = [
   { href: '/admin', label: 'Dashboard Bisnis', icon: LayoutDashboard },
   { href: '/admin/laporan', label: 'Laporan & Analisis', icon: BarChart3 },
+  { href: '/admin/pemeliharaan', label: 'Pemeliharaan Lapangan', icon: Wrench },
+  { href: '/admin/wasit', label: 'Jam Kerja Wasit', icon: Shield },
 ];
 
 const ownerControlNav = [

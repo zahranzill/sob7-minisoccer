@@ -164,6 +164,11 @@ async function AdminBookingListContent({
                   <TableCell>
                     <p className="font-semibold text-slate-900">{b.customerName}</p>
                     <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
+                    {b.refereeName ? (
+                      <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
+                        Wasit: {b.refereeName}
+                      </p>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <div className="space-y-1">

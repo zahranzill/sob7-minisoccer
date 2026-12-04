@@ -15,15 +15,19 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatIdr } from '@/lib/format';
+import type { FieldAndRefereeOverview } from '@/modules/admin/operations-service';
 import type { OperationalReportData } from '@/modules/report/service';
+import { FieldOperationsCompactStrip } from './field-maintenance-referee-panel';
 import { BusinessMixDiagrams, ReportCharts } from './report-charts';
 
 export function OwnerBusinessDashboard({
   monthlyReport,
   todayReport,
+  operationsOverview,
 }: {
   monthlyReport: OperationalReportData;
   todayReport: OperationalReportData;
+  operationsOverview?: FieldAndRefereeOverview;
 }) {
   const m = monthlyReport.metrics;
   const t = todayReport.metrics;
@@ -154,6 +158,10 @@ export function OwnerBusinessDashboard({
 
       {/* Grafik Tren Pendapatan & Okupansi Bulanan */}
       <ReportCharts series={monthlyReport.dailySeries} canViewFinancialSummary={true} />
+
+      {operationsOverview ? (
+        <FieldOperationsCompactStrip overview={operationsOverview} role="owner" />
+      ) : null}
 
       {/* Diagram Donat Sumber Pemesanan & Kanal Pembayaran */}
       <BusinessMixDiagrams

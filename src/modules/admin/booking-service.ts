@@ -40,6 +40,7 @@ import {
 } from '@/modules/booking/state-machine';
 import { deductBookingWaterInTx } from '@/modules/inventory/service';
 import { getBookingQuoteInputs, getVenueSettings } from '@/modules/venue/service';
+import { validateOptionalRefereeName } from './operations-service';
 
 export interface RequestMeta {
   ipAddress?: string | null;
@@ -81,6 +82,8 @@ export interface AdminBookingItem {
   needsAdminReview: boolean;
   reviewNote: string | null;
   policyVersion: string;
+  refereeName?: string | null;
+  refereeAssignedAt?: string | null;
   createdAt: string;
 }
 
@@ -224,6 +227,8 @@ interface BookingRowRaw {
   needs_admin_review: boolean;
   review_note: string | null;
   policy_version: string;
+  referee_name?: string | null;
+  referee_assigned_at?: Date | null;
   created_at: Date;
 }
 
@@ -231,7 +236,8 @@ const BOOKING_SELECT_COLUMNS = `
   id, code, status, payment_status, source, user_id,
   customer_name, customer_phone, time_range::text,
   total_amount, paid_amount, planned_pay_amount, expires_at,
-  needs_admin_review, review_note, policy_version, created_at
+  needs_admin_review, review_note, policy_version,
+  referee_name, referee_assigned_at, created_at
 `;
 
 function mapAdminBookingRow(row: BookingRowRaw): AdminBookingItem {
@@ -255,6 +261,8 @@ function mapAdminBookingRow(row: BookingRowRaw): AdminBookingItem {
     needsAdminReview: row.needs_admin_review,
     reviewNote: row.review_note,
     policyVersion: row.policy_version,
+    refereeName: row.referee_name ?? null,
+    refereeAssignedAt: row.referee_assigned_at ? row.referee_assigned_at.toISOString() : null,
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -1668,12 +1676,25 @@ async function transitionBookingStatus(params: {
   reason: string;
   auditAction: string;
   clearExpires?: boolean;
+  refereeName?: string | null;
   extraAuditData?: Record<string, unknown>;
   meta: RequestMeta;
   pool: Pool;
 }): Promise<AdminServiceResult<AdminBookingItem>> {
   const denied = assertAdminOrOwner(params.actor);
   if (denied) return denied;
+
+  const refereeCheck = validateOptionalRefereeName(params.refereeName);
+  if (!refereeCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: refereeCheck.error,
+      fieldErrors: { refereeName: [refereeCheck.error] },
+    };
+  }
+  const normalizedReferee = refereeCheck.value;
 
   return withDbContext(
     { userId: params.actor.id, role: params.actor.role },
@@ -1711,7 +1732,20 @@ async function transitionBookingStatus(params: {
          RETURNING ${BOOKING_SELECT_COLUMNS}`,
         [params.targetStatus, Boolean(params.clearExpires), booking.id],
       );
-      const updated = updatedRes.rows[0]!;
+      let updated = updatedRes.rows[0]!;
+
+      if (normalizedReferee) {
+        const refRes = await client.query<BookingRowRaw>(
+          `UPDATE bookings
+           SET referee_name = $1::text,
+               referee_assigned_at = now(),
+               version = version + 1
+           WHERE id = $2
+           RETURNING ${BOOKING_SELECT_COLUMNS}`,
+          [normalizedReferee, booking.id],
+        );
+        updated = refRes.rows[0] ?? updated;
+      }
 
       await client.query(
         `INSERT INTO booking_status_history (booking_id, from_status, to_status, reason, changed_by)
@@ -1731,12 +1765,14 @@ async function transitionBookingStatus(params: {
             status: booking.status,
             paidAmount: booking.paid_amount,
             paymentStatus: booking.payment_status,
+            refereeName: booking.referee_name ?? null,
           },
           afterData: {
             code: updated.code,
             status: updated.status,
             paidAmount: updated.paid_amount,
             paymentStatus: updated.payment_status,
+            refereeName: updated.referee_name ?? normalizedReferee ?? null,
             reason: params.reason,
             ...(params.extraAuditData ?? {}),
           },
@@ -1771,6 +1807,7 @@ export async function checkInBooking(
   bookingCode: string,
   meta: RequestMeta = {},
   pool: Pool = getAppPool(),
+  refereeNameInput?: string | null,
 ): Promise<AdminServiceResult<AdminBookingItem>> {
   return transitionBookingStatus({
     actor,
@@ -1778,6 +1815,7 @@ export async function checkInBooking(
     targetStatus: 'CHECKED_IN',
     reason: 'ADMIN_CHECKIN',
     auditAction: 'BOOKING_CHECKED_IN',
+    refereeName: refereeNameInput,
     meta,
     pool,
   });
@@ -1790,9 +1828,22 @@ export async function settleCashAndCheckIn(
   meta: RequestMeta = {},
   pool: Pool = getAppPool(),
   paymentMethod: CashierPaymentChannel = 'cash',
+  refereeNameInput?: string | null,
 ): Promise<AdminServiceResult<AdminBookingItem>> {
   const denied = assertAdminOrOwner(actor);
   if (denied) return denied;
+
+  const refereeCheck = validateOptionalRefereeName(refereeNameInput);
+  if (!refereeCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: refereeCheck.error,
+      fieldErrors: { refereeName: [refereeCheck.error] },
+    };
+  }
+  const normalizedReferee = refereeCheck.value;
 
   return withDbContext(
     { userId: actor.id, role: actor.role },
@@ -1852,7 +1903,20 @@ export async function settleCashAndCheckIn(
          RETURNING ${BOOKING_SELECT_COLUMNS}`,
         [reloaded.id],
       );
-      const updated = updatedRes.rows[0]!;
+      let updated = updatedRes.rows[0]!;
+
+      if (normalizedReferee) {
+        const refRes = await client.query<BookingRowRaw>(
+          `UPDATE bookings
+           SET referee_name = $1::text,
+               referee_assigned_at = now(),
+               version = version + 1
+           WHERE id = $2
+           RETURNING ${BOOKING_SELECT_COLUMNS}`,
+          [normalizedReferee, reloaded.id],
+        );
+        updated = refRes.rows[0] ?? updated;
+      }
 
       await client.query(
         `INSERT INTO booking_status_history (booking_id, from_status, to_status, reason, changed_by)
@@ -1871,12 +1935,14 @@ export async function settleCashAndCheckIn(
             code: reloaded.code,
             status: reloaded.status,
             paidAmount: booking.paid_amount,
+            refereeName: reloaded.referee_name ?? null,
           },
           afterData: {
             code: updated.code,
             status: updated.status,
             paidAmount: updated.paid_amount,
             paymentStatus: updated.payment_status,
+            refereeName: updated.referee_name ?? normalizedReferee ?? null,
           },
           ipAddress: meta.ipAddress,
           userAgent: meta.userAgent,
@@ -1895,6 +1961,92 @@ export async function settleCashAndCheckIn(
         actorId: actor.id,
         actorRole: actor.role,
       });
+
+      return { ok: true as const, data: mapAdminBookingRow(updated) };
+    },
+    pool,
+  );
+}
+
+export async function updateBookingReferee(
+  actor: AuthUser,
+  bookingCode: string,
+  refereeNameInput: string | null | undefined,
+  meta: RequestMeta = {},
+  pool: Pool = getAppPool(),
+): Promise<AdminServiceResult<AdminBookingItem>> {
+  const denied = assertAdminOrOwner(actor);
+  if (denied) return denied;
+
+  const refereeCheck = validateOptionalRefereeName(refereeNameInput);
+  if (!refereeCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: refereeCheck.error,
+      fieldErrors: { refereeName: [refereeCheck.error] },
+    };
+  }
+  const normalizedReferee = refereeCheck.value;
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const booking = await lockBookingByCode(client, bookingCode);
+      if (!booking) {
+        return {
+          ok: false as const,
+          status: 404,
+          code: 'BOOKING_NOT_FOUND',
+          error: 'Booking tidak ditemukan.',
+        };
+      }
+
+      if (
+        booking.status === 'CANCELLED' ||
+        booking.status === 'EXPIRED' ||
+        booking.status === 'NO_SHOW'
+      ) {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'INVALID_STATUS_FOR_REFEREE',
+          error: 'Nama wasit tidak dapat diubah pada booking yang sudah batal/tidak hadir.',
+        };
+      }
+
+      const updatedRes = await client.query<BookingRowRaw>(
+        `UPDATE bookings
+         SET referee_name = $1::text,
+             referee_assigned_at = CASE WHEN $1::text IS NULL THEN NULL ELSE now() END,
+             version = version + 1
+         WHERE id = $2
+         RETURNING ${BOOKING_SELECT_COLUMNS}`,
+        [normalizedReferee, booking.id],
+      );
+      const updated = updatedRes.rows[0]!;
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'BOOKING_REFEREE_UPDATED',
+          entity: 'bookings',
+          entityId: booking.id,
+          beforeData: {
+            code: booking.code,
+            refereeName: booking.referee_name ?? null,
+          },
+          afterData: {
+            code: updated.code,
+            refereeName: updated.referee_name ?? normalizedReferee ?? null,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
 
       return { ok: true as const, data: mapAdminBookingRow(updated) };
     },

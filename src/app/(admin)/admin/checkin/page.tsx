@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { requirePageRole } from '@/modules/auth/guards';
 import { getAdminCheckinNotifications, listAdminBookings } from '@/modules/admin/booking-service';
+import { getKnownRefereeNames } from '@/modules/admin/operations-service';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
 import { CheckinDeskPanel } from '@/components/admin/checkin-desk-panel';
 import { AdminOnlyForbidden } from '@/components/auth/route-guards';
@@ -21,9 +22,10 @@ async function AdminCheckinContent({
   const sp = await searchParamsPromise;
   const query = (sp.q ?? '').trim();
 
-  const [bookingsRes, notifRes] = await Promise.all([
+  const [bookingsRes, notifRes, refereeSuggestions] = await Promise.all([
     listAdminBookings(check.user, { q: query, limit: 80 }),
     getAdminCheckinNotifications(check.user),
+    getKnownRefereeNames(check.user),
   ]);
 
   if (!bookingsRes.ok) {
@@ -67,6 +69,7 @@ async function AdminCheckinContent({
         query={query}
         bookings={actionable}
         initialNotifications={notifRes.ok ? notifRes.data : null}
+        refereeSuggestions={refereeSuggestions}
       />
     </div>
   );

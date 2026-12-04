@@ -242,6 +242,9 @@ export function OperationalReportPanel({
           {scope.canViewPaymentBreakdown ? (
             <TabsTrigger value="payments">Rincian per Pembayaran ({payments.length})</TabsTrigger>
           ) : null}
+          <TabsTrigger value="referees">
+            Jam Kerja Wasit ({report.referees?.length ?? 0})
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="bookings" className="space-y-4">
@@ -338,6 +341,11 @@ export function OperationalReportPanel({
                       <TableCell>
                         <p className="font-medium text-slate-900">{b.customerName}</p>
                         <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
+                        {b.refereeName ? (
+                          <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
+                            Wasit: {b.refereeName}
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1.5">
@@ -440,6 +448,43 @@ export function OperationalReportPanel({
             </div>
           </TabsContent>
         ) : null}
+
+        <TabsContent value="referees">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nama Wasit</TableHead>
+                  <TableHead className="text-right">Pertandingan Dipimpin</TableHead>
+                  <TableHead className="text-right">Total Jam Kerja</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!report.referees || report.referees.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="py-8 text-center text-sm text-slate-500">
+                      Belum ada catatan jam kerja wasit pada periode {report.period.label}.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  report.referees.map((ref) => (
+                    <TableRow key={ref.refereeName}>
+                      <TableCell className="font-semibold text-slate-900">
+                        {ref.refereeName}
+                      </TableCell>
+                      <TableCell className="text-right text-slate-700">
+                        {ref.matches} laga
+                      </TableCell>
+                      <TableCell className="text-right font-bold text-blue-700">
+                        {ref.hours} jam
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
       </Tabs>
     </div>
   );
