@@ -15,6 +15,7 @@ import {
   settleCashAndCheckIn,
   updateBookingReferee,
 } from '@/modules/admin/booking-service';
+import { buildFieldMaintenancePdf, buildRefereeWorkloadPdf } from '@/modules/admin/operations-pdf';
 import {
   computeFieldUsageAndMaintenance,
   computeRefereeWorkload,
@@ -908,12 +909,21 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
       />,
     );
     expect(screen.getByText('Perlu Pemeliharaan (75–100 Jam)')).toBeInTheDocument();
+    const ownerExportLinks = screen.getAllByRole('link', { name: /Ekspor PDF/i });
+    expect(ownerExportLinks.map((el) => el.getAttribute('href'))).toEqual([
+      '/api/admin/operations/export?type=maintenance&from=2026-12-01&to=2026-12-04',
+      '/api/admin/operations/export?type=referee&from=2026-12-01&to=2026-12-04',
+    ]);
     unmountOwner();
 
     const { unmount: unmountMaint } = render(
       <FieldMaintenancePanel overview={sampleOverview} fromDate="2026-12-01" toDate="2026-12-04" />,
     );
     expect(screen.getByText('Pemakaian Lapangan Per Hari')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Ekspor PDF/i })).toHaveAttribute(
+      'href',
+      '/api/admin/operations/export?type=maintenance&from=2026-12-01&to=2026-12-04',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /Catat Pemeliharaan Selesai/i }));
     fireEvent.change(screen.getByLabelText(/Catatan Pemeliharaan/i), {
@@ -931,7 +941,112 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
       <RefereeWorkloadPanel overview={sampleOverview} fromDate="2026-12-01" toDate="2026-12-04" />,
     );
     expect(screen.getByText('Rekap Jam Kerja Wasit')).toBeInTheDocument();
+    const refPdfLink = screen.getByRole('link', { name: /Ekspor PDF/i });
+    expect(refPdfLink).toHaveAttribute(
+      'href',
+      '/api/admin/operations/export?type=referee&from=2026-12-01&to=2026-12-04',
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Cari nama wasit/i), {
+      target: { value: 'Budi' },
+    });
+    expect(refPdfLink).toHaveAttribute(
+      'href',
+      '/api/admin/operations/export?type=referee&from=2026-12-01&to=2026-12-04&q=Budi',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Lihat Laga' }));
     expect(screen.getByText('MTC001')).toBeInTheDocument();
+  });
+
+  it('menghasilkan ekspor PDF Pemeliharaan Lapangan dan Jam Kerja Wasit dengan xref valid & tata letak rapi', () => {
+    function assertValidPdfXref(pdfBuf: Buffer): string {
+      const pdfText = pdfBuf.toString('latin1');
+      expect(pdfText.startsWith('%PDF-1.4\n')).toBe(true);
+      expect(pdfText.trimEnd().endsWith('%%EOF')).toBe(true);
+
+      const startxrefMatch = /startxref\n(\d+)\n%%EOF/.exec(pdfText);
+      expect(startxrefMatch).not.toBeNull();
+      const xrefOffset = Number(startxrefMatch![1]);
+      expect(pdfText.slice(xrefOffset, xrefOffset + 4)).toBe('xref');
+
+      const xrefSection = pdfText.slice(xrefOffset);
+      const entryLines = xrefSection.split('\n').filter((line) => /^\d{10} 00000 n /.test(line));
+      expect(entryLines.length).toBeGreaterThanOrEqual(7);
+      entryLines.forEach((line, idx) => {
+        const objOffset = Number(line.slice(0, 10));
+        expect(pdfText.startsWith(`${idx + 1} 0 obj\n`, objOffset)).toBe(true);
+      });
+
+      return pdfText;
+    }
+
+    const richOverview: FieldAndRefereeOverview = {
+      ...sampleOverview,
+      dailyUsage: Array.from({ length: 24 }, (_, idx) => ({
+        date: `2026-12-${String((idx % 28) + 1).padStart(2, '0')}`,
+        dayLabel: `Hari ke-${idx + 1}`,
+        playedHours: 3,
+        scheduledHours: 1,
+        totalBookedHours: 4,
+        matchCount: 2,
+        playedMatchCount: 1,
+      })),
+      fieldMaintenance: {
+        ...sampleOverview.fieldMaintenance,
+        logs: [
+          {
+            id: 'log-1',
+            performedAt: '2026-11-25T05:00:00Z',
+            hoursAtMaintenance: 82,
+            notes: 'Perawatan rumput & isi ulang rubber infill',
+            performedByName: 'Owner SOB.7',
+            createdAt: '2026-11-25T05:00:00Z',
+          },
+        ],
+      },
+      unassignedBookings: [
+        {
+          bookingId: 'b-miss-1',
+          bookingCode: 'MISS01',
+          customerName: 'Tim Tanpa Wasit',
+          startAt: '2026-12-04T02:00:00Z',
+          endAt: '2026-12-04T04:00:00Z',
+          hours: 2,
+          status: 'CHECKED_IN',
+        },
+      ],
+    };
+
+    const maintOwnerPdf = buildFieldMaintenancePdf(richOverview, {
+      exportedByRole: 'owner',
+      now: new Date('2026-12-04T12:00:00Z'),
+    });
+    const maintText = assertValidPdfXref(maintOwnerPdf);
+    expect(maintText).toContain('LAPORAN PEMAKAIAN & PEMELIHARAAN LAPANGAN');
+    expect(maintText).toContain('Pemilik \\(Owner\\)');
+    expect(maintText).toContain('78 / 100 Jam');
+    expect(maintText).toContain('Perawatan rumput & isi ulang rubber infill');
+    expect(maintText).toContain('Halaman 1 dari');
+    expect(maintText).toContain('Halaman 2 dari');
+    expect(maintText).toContain('\\(Lanjutan\\)');
+
+    const refAdminPdf = buildRefereeWorkloadPdf(richOverview, {
+      exportedByRole: 'admin',
+      now: new Date('2026-12-04T12:00:00Z'),
+    });
+    const refText = assertValidPdfXref(refAdminPdf);
+    expect(refText).toContain('LAPORAN REKAP JAM KERJA WASIT');
+    expect(refText).toContain('Admin / Kasir');
+    expect(refText).toContain('Pak Budi');
+    expect(refText).toContain('MTC001');
+    expect(refText).toContain('MISS01');
+
+    const refFilteredPdf = buildRefereeWorkloadPdf(richOverview, {
+      exportedByRole: 'owner',
+      q: 'TidakAda',
+      now: new Date('2026-12-04T12:00:00Z'),
+    });
+    const filteredText = assertValidPdfXref(refFilteredPdf);
+    expect(filteredText).toContain('Filter: TidakAda');
+    expect(filteredText).not.toContain('Pak Budi');
   });
 });

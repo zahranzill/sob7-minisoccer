@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  FileText,
   History,
   Search,
   Shield,
@@ -193,18 +194,30 @@ export function FieldOperationsCompactStrip({
               ? `Maintenance terakhir: ${formatJakartaDateTime(fieldMaintenance.lastMaintenance.performedAt)}`
               : 'Belum ada catatan pemeliharaan sebelumnya'}
           </span>
-          <Link
-            href="/admin/pemeliharaan"
-            className={buttonVariants({
-              variant: fieldMaintenance.needsMaintenance ? 'default' : 'outline',
-              size: 'xs',
-            })}
-          >
-            {fieldMaintenance.needsMaintenance
-              ? 'Catat / Kelola Maintenance'
-              : 'Detail Harian & Maintenance'}
-            <ArrowRight className="ml-1 size-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`/api/admin/operations/export?type=maintenance&from=${encodeURIComponent(overview.fromDate)}&to=${encodeURIComponent(overview.toDate)}`}
+              className={buttonVariants({
+                size: 'xs',
+                className: 'bg-rose-600 text-white hover:bg-rose-700',
+              })}
+            >
+              <FileText className="mr-1 size-3.5" />
+              Ekspor PDF
+            </a>
+            <Link
+              href="/admin/pemeliharaan"
+              className={buttonVariants({
+                variant: fieldMaintenance.needsMaintenance ? 'default' : 'outline',
+                size: 'xs',
+              })}
+            >
+              {fieldMaintenance.needsMaintenance
+                ? 'Catat / Kelola Maintenance'
+                : 'Detail Harian & Maintenance'}
+              <ArrowRight className="ml-1 size-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -296,10 +309,25 @@ export function FieldOperationsCompactStrip({
             Total tercatat: {formatHoursText(refereeSummary.totalHoursAllTime)} jam (
             {refereeSummary.totalMatchesAllTime} laga)
           </span>
-          <Link href="/admin/wasit" className={buttonVariants({ variant: 'outline', size: 'xs' })}>
-            Lihat Semua Wasit
-            <ArrowRight className="ml-1 size-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`/api/admin/operations/export?type=referee&from=${encodeURIComponent(overview.fromDate)}&to=${encodeURIComponent(overview.toDate)}`}
+              className={buttonVariants({
+                size: 'xs',
+                className: 'bg-rose-600 text-white hover:bg-rose-700',
+              })}
+            >
+              <FileText className="mr-1 size-3.5" />
+              Ekspor PDF
+            </a>
+            <Link
+              href="/admin/wasit"
+              className={buttonVariants({ variant: 'outline', size: 'xs' })}
+            >
+              Lihat Semua Wasit
+              <ArrowRight className="ml-1 size-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
     </div>
@@ -488,15 +516,27 @@ export function FieldMaintenancePanel({
             </p>
           </div>
 
-          <Button
-            type="button"
-            onClick={() => setMaintenanceModalOpen(true)}
-            variant={fieldMaintenance.needsMaintenance ? 'default' : 'outline'}
-            className="shrink-0"
-          >
-            <Wrench className="mr-1.5 size-4" />
-            Catat Pemeliharaan Selesai
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={`/api/admin/operations/export?type=maintenance&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`}
+              className={buttonVariants({
+                size: 'sm',
+                className: 'bg-rose-600 text-white hover:bg-rose-700',
+              })}
+            >
+              <FileText className="mr-1.5 size-4" />
+              Ekspor PDF
+            </a>
+            <Button
+              type="button"
+              onClick={() => setMaintenanceModalOpen(true)}
+              variant={fieldMaintenance.needsMaintenance ? 'default' : 'outline'}
+              className="shrink-0"
+            >
+              <Wrench className="mr-1.5 size-4" />
+              Catat Pemeliharaan Selesai
+            </Button>
+          </div>
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -765,14 +805,26 @@ export function RefereeWorkloadPanel({
               check-in maupun selesai bermain.
             </p>
           </div>
-          <div className="relative w-full md:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              value={refSearch}
-              onChange={(e) => setRefSearch(e.target.value)}
-              placeholder="Cari nama wasit..."
-              className="pl-9"
-            />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                value={refSearch}
+                onChange={(e) => setRefSearch(e.target.value)}
+                placeholder="Cari nama wasit..."
+                className="pl-9"
+              />
+            </div>
+            <a
+              href={`/api/admin/operations/export?type=referee&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}${refSearch.trim() ? `&q=${encodeURIComponent(refSearch.trim())}` : ''}`}
+              className={buttonVariants({
+                size: 'sm',
+                className: 'bg-rose-600 text-white hover:bg-rose-700',
+              })}
+            >
+              <FileText className="mr-1.5 size-4" />
+              Ekspor PDF
+            </a>
           </div>
         </div>
 
