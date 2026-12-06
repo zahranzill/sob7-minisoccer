@@ -9,7 +9,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <DisallowStaffOnCustomerGuard />
       </Suspense>
       <Image
-        src="/images/lapangan-sob7.jpg"
+        src="/images/lapangan-sob7-arena.jpg"
         alt="Latar belakang lapangan SOB.7 Mini Soccer"
         fill
         className="object-cover object-center"

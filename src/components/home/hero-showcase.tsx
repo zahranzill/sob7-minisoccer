@@ -249,7 +249,7 @@ export function HeroShowcase({
 
               <div className="relative aspect-[16/10] overflow-hidden rounded-2xl">
                 <Image
-                  src="/images/lapangan-sob7.jpg"
+                  src="/images/lapangan-sob7-arena.jpg"
                   alt={`Suasana lapangan ${venueName}`}
                   fill
                   className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"

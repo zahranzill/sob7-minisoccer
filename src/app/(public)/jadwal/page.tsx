@@ -82,7 +82,7 @@ export default function JadwalPage({
       <section className="relative overflow-hidden bg-gradient-to-br from-[#040b1f] via-[#0b2369] to-[#1d4ed8] text-white">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           <Image
-            src="/images/lapangan-sob7.jpg"
+            src="/images/lapangan-sob7-arena.jpg"
             alt=""
             fill
             className="object-cover object-center opacity-15 mix-blend-luminosity"

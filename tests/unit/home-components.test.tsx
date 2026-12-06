@@ -79,6 +79,11 @@ describe('Homepage UI components', () => {
         decodeURIComponent(img.getAttribute('src') ?? '').includes('lapangan-panorama-gawang.jpg'),
       ),
     ).toBe(true);
+    expect(
+      imgs.some((img) =>
+        decodeURIComponent(img.getAttribute('src') ?? '').includes('lapangan-sob7-arena.jpg'),
+      ),
+    ).toBe(true);
   });
 
   it('switches day tabs and filters peak slots in LiveAvailabilityTabs', () => {
