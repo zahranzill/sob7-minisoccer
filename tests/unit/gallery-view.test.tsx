@@ -40,55 +40,68 @@ describe('Public navbar & footer Galeri navigation', () => {
 });
 
 describe('VenueGalleryView & gallery data', () => {
-  it('memuat 9 foto awal (6 lapangan, 1 bench pemain cadangan, 2 tempat parkir) dan mencegah duplikat', () => {
-    expect(CURATED_GALLERY_ITEMS).toHaveLength(9);
+  it('memuat 18 foto arena & fasilitas lengkap dan mencegah duplikat', () => {
+    expect(CURATED_GALLERY_ITEMS).toHaveLength(18);
     const items = buildVenueGalleryItems([
       '/images/galeri/lapangan-panorama-gawang.jpg',
-      'https://example.com/kantin-sob7.jpg',
+      'https://example.com/area-tambahan-sob7.jpg',
     ]);
-    expect(items).toHaveLength(10);
-    expect(items[9]).toMatchObject({
+    expect(items).toHaveLength(19);
+    expect(items[18]).toMatchObject({
       category: 'lainnya',
-      src: 'https://example.com/kantin-sob7.jpg',
+      src: 'https://example.com/area-tambahan-sob7.jpg',
       isLocalAsset: false,
     });
   });
 
-  it('menyaring kategori Lapangan, Tempat Pemain Cadangan, Tempat Parkir, menampilkan status fasilitas menyusul, dan membuka lightbox', () => {
+  it('menyaring kategori Lapangan, Lapangan Malam, Mushola, Toilet & Kamar Ganti, Kantin, dan membuka lightbox tanpa bagian status fasilitas statis', () => {
     const items = buildVenueGalleryItems();
     render(
       <VenueGalleryView
         venueName="SOB.7 Mini Soccer"
         items={items}
-        venueFacilities={['Rumput Sintetis', 'Parkir Luas', 'Mushola', 'Kantin']}
         waHref="https://wa.me/6285284661686"
       />,
     );
 
     expect(screen.getByText('Panorama Lapangan Utama SOB.7')).toBeInTheDocument();
-    expect(screen.getByText('Lapangan Rumput Sintetis Mini Soccer')).toBeInTheDocument();
     expect(screen.queryByText(/7v7/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Status Dokumentasi Fasilitas')).not.toBeInTheDocument();
+    expect(screen.queryByText('Menyusul')).not.toBeInTheDocument();
     expect(screen.getByText('Tempat Pemain Cadangan Beratap')).toBeInTheDocument();
     expect(screen.getByText('Area Parkir Paving Block Luas')).toBeInTheDocument();
-    expect(screen.getByText('Mushola')).toBeInTheDocument();
-    expect(screen.getAllByText('Menyusul').length).toBeGreaterThanOrEqual(2);
 
-    // Filter kategori Tempat Pemain Cadangan
-    fireEvent.click(screen.getByRole('tab', { name: /Tempat Pemain Cadangan \(1\)/i }));
-    expect(screen.getByText('Tempat Pemain Cadangan Beratap')).toBeInTheDocument();
-    expect(screen.queryByText('Area Parkir Paving Block Luas')).not.toBeInTheDocument();
+    // Filter kategori Lapangan Malam
+    fireEvent.click(screen.getByRole('tab', { name: /Lapangan Malam \(3\)/i }));
+    expect(
+      screen.getByText('Lapangan Malam Hari — Pencahayaan LED & Panorama Senja'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Panorama Lapangan Utama SOB.7')).not.toBeInTheDocument();
 
-    // Filter kategori Tempat Parkir
-    fireEvent.click(screen.getByRole('tab', { name: /Tempat Parkir \(2\)/i }));
+    // Filter kategori Mushola
+    fireEvent.click(screen.getByRole('tab', { name: /^Mushola \(2\)/i }));
+    expect(screen.getByText('Mushola SOB.7 — Ruang Shalat Bersih & Sejuk')).toBeInTheDocument();
+    expect(screen.getByText('Mushola SOB.7 — Hamparan Sajadah & Akses Wudhu')).toBeInTheDocument();
+
+    // Filter kategori Toilet & Kamar Ganti
+    fireEvent.click(screen.getByRole('tab', { name: /Toilet & Kamar Ganti \(2\)/i }));
+    expect(screen.getByText('Kamar Ganti & Area Cermin Pemain')).toBeInTheDocument();
+
+    // Filter kategori Kantin
+    fireEvent.click(screen.getByRole('tab', { name: /^Kantin \(1\)/i }));
+    expect(screen.getByText('Kantin Arena SOB.7')).toBeInTheDocument();
+
+    // Filter kategori Tempat Parkir dan buka lightbox
+    fireEvent.click(screen.getByRole('tab', { name: /Tempat Parkir \(3\)/i }));
     expect(screen.getByText('Area Parkir Paving Block Luas')).toBeInTheDocument();
     expect(
-      screen.getByText('Area Parkir, Saung Istirahat & Pintu Masuk Venue'),
+      screen.getByText('Area Parkir, Pintu Masuk & Gedung Utama Malam Hari'),
     ).toBeInTheDocument();
 
     // Buka lightbox dan navigasi foto berikutnya
     fireEvent.click(screen.getByText('Area Parkir Paving Block Luas'));
-    expect(screen.getByText('Foto 1 dari 2')).toBeInTheDocument();
+    expect(screen.getByText('Foto 1 dari 3')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Foto Berikutnya/i }));
-    expect(screen.getByText('Foto 2 dari 2')).toBeInTheDocument();
+    expect(screen.getByText('Foto 2 dari 3')).toBeInTheDocument();
   });
 });

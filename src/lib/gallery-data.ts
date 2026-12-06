@@ -1,4 +1,5 @@
-export type GalleryCategory = 'lapangan' | 'bench' | 'parkir' | 'lainnya';
+export type GalleryCategory =
+  'lapangan' | 'malam' | 'bench' | 'parkir' | 'mushola' | 'toilet-ganti' | 'kantin' | 'lainnya';
 
 export interface VenueGalleryItem {
   id: string;
@@ -92,6 +93,36 @@ export const CURATED_GALLERY_ITEMS: VenueGalleryItem[] = [
     isLocalAsset: true,
   },
   {
+    id: 'lapangan-malam-corner-clubhouse',
+    src: '/images/galeri/lapangan-malam-corner-clubhouse.jpg',
+    title: 'Lapangan Malam Hari — Pencahayaan LED & Panorama Senja',
+    description:
+      'Suasana lapangan saat senja hingga malam hari dengan jajaran lampu sorot LED terang merata serta siluet pegunungan dan bangunan utama SOB.7.',
+    category: 'malam',
+    categoryLabel: 'Lapangan Malam',
+    isLocalAsset: true,
+  },
+  {
+    id: 'lapangan-malam-led-gawang',
+    src: '/images/galeri/lapangan-malam-led-gawang.jpg',
+    title: 'Pertandingan Malam Hari — Gawang, Bench & Lampu Sorot',
+    description:
+      'Pencahayaan malam bertenaga tinggi dari tiang lampu sorot sisi lapangan memastikan visibilitas optimal menuju gawang dan area bench cadangan.',
+    category: 'malam',
+    categoryLabel: 'Lapangan Malam',
+    isLocalAsset: true,
+  },
+  {
+    id: 'lapangan-malam-garis-clubhouse',
+    src: '/images/galeri/lapangan-malam-garis-clubhouse.jpg',
+    title: 'Garis Tepi Lapangan Malam & Bangunan Utama',
+    description:
+      'Permukaan rumput sintetis dua warna dan marka putih tetap kontras saat bermain malam dengan akses langsung ke gedung clubhouse.',
+    category: 'malam',
+    categoryLabel: 'Lapangan Malam',
+    isLocalAsset: true,
+  },
+  {
     id: 'fasilitas-parkir-akses-venue',
     src: '/images/galeri/fasilitas-parkir-akses-venue.jpg',
     title: 'Area Parkir, Saung Istirahat & Pintu Masuk Venue',
@@ -101,13 +132,77 @@ export const CURATED_GALLERY_ITEMS: VenueGalleryItem[] = [
     categoryLabel: 'Tempat Parkir',
     isLocalAsset: true,
   },
+  {
+    id: 'venue-logo-parkir-malam',
+    src: '/images/galeri/venue-logo-parkir-malam.jpg',
+    title: 'Area Parkir, Pintu Masuk & Gedung Utama Malam Hari',
+    description:
+      'Tampilan malam bangunan utama berlogo SOB.7 Mini Soccer dengan area parkir terpantau terang di samping lapangan.',
+    category: 'parkir',
+    categoryLabel: 'Tempat Parkir',
+    isLocalAsset: true,
+  },
+  {
+    id: 'fasilitas-mushola-mihrab',
+    src: '/images/galeri/fasilitas-mushola-mihrab.jpg',
+    title: 'Mushola SOB.7 — Ruang Shalat Bersih & Sejuk',
+    description:
+      'Mushola khusus pengunjung dan pemain dengan karpet sajadah hijau bersih, pencahayaan hangat, serta sirkulasi udara nyaman melalui dinding roster.',
+    category: 'mushola',
+    categoryLabel: 'Mushola',
+    isLocalAsset: true,
+  },
+  {
+    id: 'fasilitas-mushola-sajadah',
+    src: '/images/galeri/fasilitas-mushola-sajadah.jpg',
+    title: 'Mushola SOB.7 — Hamparan Sajadah & Akses Wudhu',
+    description:
+      'Area shalat lapang dilengkapi rak penyimpanan perlengkapan dan akses langsung menuju area wudhu sebelum atau sesudah bertanding.',
+    category: 'mushola',
+    categoryLabel: 'Mushola',
+    isLocalAsset: true,
+  },
+  {
+    id: 'fasilitas-toilet',
+    src: '/images/galeri/fasilitas-toilet.jpg',
+    title: 'Toilet & Kamar Mandi Bersih',
+    description:
+      'Deretan bilik toilet berkeramik bersih dengan pencahayaan alami dan ventilasi baik di area bangunan utama venue.',
+    category: 'toilet-ganti',
+    categoryLabel: 'Toilet & Kamar Ganti',
+    isLocalAsset: true,
+  },
+  {
+    id: 'fasilitas-kamar-ganti',
+    src: '/images/galeri/fasilitas-kamar-ganti.jpg',
+    title: 'Kamar Ganti & Area Cermin Pemain',
+    description:
+      'Area kamar ganti dilengkapi cermin dinding penuh, gantungan tas dan jersey, serta sekat roster dengan sirkulasi udara terbuka.',
+    category: 'toilet-ganti',
+    categoryLabel: 'Toilet & Kamar Ganti',
+    isLocalAsset: true,
+  },
+  {
+    id: 'fasilitas-kantin',
+    src: '/images/galeri/fasilitas-kantin.jpg',
+    title: 'Kantin Arena SOB.7',
+    description:
+      'Loket kantin berjendela kaca geser menghadap langsung ke lapangan untuk memesan minuman dingin, kopi hangat, dan camilan tim.',
+    category: 'kantin',
+    categoryLabel: 'Kantin',
+    isLocalAsset: true,
+  },
 ];
 
 export const GALLERY_CATEGORY_LABELS: Record<'all' | GalleryCategory, string> = {
   all: 'Semua Foto',
   lapangan: 'Lapangan',
+  malam: 'Lapangan Malam',
   bench: 'Tempat Pemain Cadangan',
   parkir: 'Tempat Parkir',
+  mushola: 'Mushola',
+  'toilet-ganti': 'Toilet & Kamar Ganti',
+  kantin: 'Kantin',
   lainnya: 'Fasilitas Lainnya',
 };
 

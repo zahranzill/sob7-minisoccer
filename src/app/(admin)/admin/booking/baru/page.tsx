@@ -2,6 +2,8 @@ import { Suspense } from 'react';
 import { requirePageRole } from '@/modules/auth/guards';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { getDayScheduleFromDb } from '@/modules/booking/schedule';
+import { getVenueSettings } from '@/modules/venue/service';
+import { DEFAULT_OWNER_BANK_ACCOUNT } from '@/modules/venue/types';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
 import { WalkinBookingForm } from '@/components/admin/walkin-booking-form';
 import { AdminOnlyForbidden } from '@/components/auth/route-guards';
@@ -24,7 +26,18 @@ async function AdminBookingBaruContent({
   const initialHour =
     Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : null;
 
-  const initialSchedule = await getDayScheduleFromDb(initialDate, undefined, now);
+  const [initialSchedule, venueSettings] = await Promise.all([
+    getDayScheduleFromDb(initialDate, undefined, now),
+    getVenueSettings().catch(() => null),
+  ]);
+
+  const ownerBankAccount = {
+    bankName: venueSettings?.bankName?.trim() || DEFAULT_OWNER_BANK_ACCOUNT.bankName,
+    bankAccountNumber:
+      venueSettings?.bankAccountNumber?.trim() || DEFAULT_OWNER_BANK_ACCOUNT.accountNumber,
+    bankAccountHolder:
+      venueSettings?.bankAccountHolder?.trim() || DEFAULT_OWNER_BANK_ACCOUNT.accountHolder,
+  };
 
   return (
     <div className="space-y-6">
@@ -40,6 +53,8 @@ async function AdminBookingBaruContent({
         initialDate={initialDate}
         initialHour={initialHour}
         initialSchedule={initialSchedule}
+        todayDate={todayDate}
+        ownerBankAccount={ownerBankAccount}
       />
     </div>
   );

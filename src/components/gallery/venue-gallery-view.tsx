@@ -4,18 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  Armchair,
-  ArrowRight,
   Calendar,
-  Camera,
   Car,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Maximize2,
   MessageCircle,
-  Sparkles,
+  Moon,
+  Store,
   Trees,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -33,99 +29,22 @@ import {
 
 type FilterTab = 'all' | GalleryCategory;
 
-interface FacilityCardStatus {
-  name: string;
-  description: string;
-  hasPhoto: boolean;
-  targetFilter?: FilterTab;
-}
-
-function buildFacilityDirectory(
-  venueFacilities: string[],
-  items: VenueGalleryItem[],
-): FacilityCardStatus[] {
-  const hasBenchPhoto = items.some((i) => i.category === 'bench');
-  const hasParkingPhoto = items.some((i) => i.category === 'parkir');
-  const hasFieldPhoto = items.some((i) => i.category === 'lapangan');
-
-  const cards: FacilityCardStatus[] = [
-    {
-      name: 'Lapangan Rumput Sintetis Mini Soccer',
-      description:
-        'Lapangan mini soccer fleksibel (minimal 8v8) dengan rumput sintetis, jaring keliling, gawang arena, dan papan skor.',
-      hasPhoto: hasFieldPhoto,
-      targetFilter: 'lapangan',
-    },
-    {
-      name: 'Tempat Pemain Cadangan (Bench)',
-      description:
-        'Dua unit bench beratap di pinggir lapangan untuk pemain cadangan dan ofisial tim.',
-      hasPhoto: hasBenchPhoto,
-      targetFilter: 'bench',
-    },
-    {
-      name: 'Tempat Parkir Paving Block Luas',
-      description:
-        'Pelataran parkir kendaraan roda dua & empat tepat di depan area masuk lapangan.',
-      hasPhoto: hasParkingPhoto,
-      targetFilter: 'parkir',
-    },
-  ];
-
-  const normalizedExisting = new Set(cards.map((c) => c.name.toLowerCase()));
-  const incomingDefaults =
-    venueFacilities.length > 0
-      ? venueFacilities
-      : ['Mushola', 'Kantin', 'Toilet / Kamar Mandi Bersih', 'Lampu Malam Arena'];
-
-  for (const fac of incomingDefaults) {
-    const clean = fac.trim();
-    const lower = clean.toLowerCase();
-    if (!clean) continue;
-    if (
-      lower.includes('rumput') ||
-      lower.includes('lapangan') ||
-      lower.includes('parkir') ||
-      lower.includes('cadangan') ||
-      lower.includes('bench')
-    ) {
-      continue;
-    }
-    if (normalizedExisting.has(lower)) continue;
-    normalizedExisting.add(lower);
-
-    let description = 'Fasilitas pendukung resmi arena — foto dokumentasi akan segera ditambahkan.';
-    if (lower.includes('mushola')) {
-      description =
-        'Area ibadah nyaman di lingkungan venue. Foto detail fasilitas segera menyusul.';
-    } else if (lower.includes('kantin') || lower.includes('cafe')) {
-      description = 'Kantin minuman & area santai pemain. Foto dokumentasi area segera menyusul.';
-    } else if (lower.includes('toilet') || lower.includes('mandi') || lower.includes('wc')) {
-      description =
-        'Toilet dan ruang bilas/ganti bersih untuk pemain. Foto detail segera menyusul.';
-    } else if (lower.includes('lampu')) {
-      description =
-        'Penerangan lampu sorot malam merata ke seluruh lapangan. Foto malam segera menyusul.';
-    }
-
-    cards.push({
-      name: clean,
-      description,
-      hasPhoto: false,
-    });
-  }
-
-  return cards;
-}
-
 function getCategoryBadgeClass(category: GalleryCategory): string {
   switch (category) {
     case 'lapangan':
       return 'border-emerald-400/40 bg-emerald-600/90 text-white';
+    case 'malam':
+      return 'border-indigo-400/40 bg-indigo-700/90 text-white';
     case 'bench':
       return 'border-blue-400/40 bg-blue-600/90 text-white';
     case 'parkir':
       return 'border-amber-400/40 bg-amber-600/90 text-white';
+    case 'mushola':
+      return 'border-teal-400/40 bg-teal-600/90 text-white';
+    case 'toilet-ganti':
+      return 'border-cyan-400/40 bg-cyan-600/90 text-white';
+    case 'kantin':
+      return 'border-orange-400/40 bg-orange-600/90 text-white';
     default:
       return 'border-slate-400/40 bg-slate-700/90 text-white';
   }
@@ -134,12 +53,10 @@ function getCategoryBadgeClass(category: GalleryCategory): string {
 export function VenueGalleryView({
   venueName,
   items,
-  venueFacilities,
   waHref,
 }: {
   venueName: string;
   items: VenueGalleryItem[];
-  venueFacilities: string[];
   waHref: string;
 }) {
   const [activeCategory, setActiveCategory] = useState<FilterTab>('all');
@@ -149,8 +66,12 @@ export function VenueGalleryView({
     const counts: Record<FilterTab, number> = {
       all: items.length,
       lapangan: 0,
+      malam: 0,
       bench: 0,
       parkir: 0,
+      mushola: 0,
+      'toilet-ganti': 0,
+      kantin: 0,
       lainnya: 0,
     };
     for (const item of items) {
@@ -160,7 +81,17 @@ export function VenueGalleryView({
   }, [items]);
 
   const availableTabs = useMemo(() => {
-    const order: FilterTab[] = ['all', 'lapangan', 'bench', 'parkir', 'lainnya'];
+    const order: FilterTab[] = [
+      'all',
+      'lapangan',
+      'malam',
+      'bench',
+      'parkir',
+      'mushola',
+      'toilet-ganti',
+      'kantin',
+      'lainnya',
+    ];
     return order.filter((tab) => tab === 'all' || categoryCounts[tab] > 0);
   }, [categoryCounts]);
 
@@ -168,11 +99,6 @@ export function VenueGalleryView({
     if (activeCategory === 'all') return items;
     return items.filter((item) => item.category === activeCategory);
   }, [items, activeCategory]);
-
-  const facilityCards = useMemo(
-    () => buildFacilityDirectory(venueFacilities, items),
-    [venueFacilities, items],
-  );
 
   const activeLightboxIndex = useMemo(
     () => (lightboxId ? filteredItems.findIndex((i) => i.id === lightboxId) : -1),
@@ -222,7 +148,7 @@ export function VenueGalleryView({
               {categoryCounts.lapangan} Foto
             </Badge>
           </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">Lapangan Mini Soccer</p>
+          <p className="mt-3 text-sm font-extrabold text-slate-900">Lapangan Siang Hari</p>
           <p className="mt-1 text-xs text-slate-500">
             Rumput sintetis dua warna, gawang, jaring pengaman &amp; papan skor.
           </p>
@@ -230,20 +156,20 @@ export function VenueGalleryView({
 
         <button
           type="button"
-          onClick={() => setActiveCategory('bench')}
-          className="rounded-2xl border border-blue-200 bg-white p-4 text-left shadow-xs transition-all hover:border-blue-300 hover:shadow-md"
+          onClick={() => setActiveCategory('malam')}
+          className="rounded-2xl border border-indigo-200 bg-white p-4 text-left shadow-xs transition-all hover:border-indigo-300 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-              <Armchair className="size-4" />
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <Moon className="size-4" />
             </span>
-            <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">
-              {categoryCounts.bench} Foto
+            <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100">
+              {categoryCounts.malam} Foto
             </Badge>
           </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">Tempat Pemain Cadangan</p>
+          <p className="mt-3 text-sm font-extrabold text-slate-900">Lapangan Malam (LED)</p>
           <p className="mt-1 text-xs text-slate-500">
-            Dua bench pemain cadangan beratap di tepi garis lapangan.
+            Pencahayaan lampu sorot LED penuh untuk pertandingan senja &amp; malam.
           </p>
         </button>
 
@@ -262,27 +188,30 @@ export function VenueGalleryView({
           </div>
           <p className="mt-3 text-sm font-extrabold text-slate-900">Tempat Parkir Luas</p>
           <p className="mt-1 text-xs text-slate-500">
-            Area parkir paving block lega dekat saung istirahat &amp; akses venue.
+            Pelataran parkir paving block siang-malam &amp; akses menuju bangunan utama.
           </p>
         </button>
 
-        <a
-          href="#daftar-fasilitas"
-          className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-left shadow-xs transition-all hover:border-blue-200 hover:bg-white hover:shadow-md"
+        <button
+          type="button"
+          onClick={() => setActiveCategory('all')}
+          className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 text-left shadow-xs transition-all hover:border-teal-300 hover:bg-white hover:shadow-md"
         >
           <div className="flex items-center justify-between">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-200/80 text-slate-700">
-              <Clock className="size-4" />
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+              <Store className="size-4" />
             </span>
-            <Badge variant="outline" className="border-slate-300 text-slate-700">
-              Segera Hadir
+            <Badge className="bg-teal-100 text-teal-800 hover:bg-teal-100">
+              {categoryCounts.all} Foto
             </Badge>
           </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">Fasilitas Lainnya Menyusul</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Foto fasilitas pendukung tambahan akan segera diperbarui pengelola.
+          <p className="mt-3 text-sm font-extrabold text-slate-900">
+            Semua Foto Arena &amp; Fasilitas
           </p>
-        </a>
+          <p className="mt-1 text-xs text-slate-500">
+            Lapangan, bench, parkir, mushola, toilet, kamar ganti &amp; kantin lengkap.
+          </p>
+        </button>
       </div>
 
       {/* Filter Tab + Grid Galeri */}
@@ -376,78 +305,6 @@ export function VenueGalleryView({
                 </div>
               </div>
             </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Daftar Fasilitas Tersedia & Foto Menyusul */}
-      <section
-        id="daftar-fasilitas"
-        className="space-y-5 rounded-3xl border border-blue-100 bg-white p-6 shadow-sm sm:p-7"
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700">
-              <Camera className="size-3.5" />
-              Status Dokumentasi Fasilitas
-            </div>
-            <h2 className="font-display text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
-              Fasilitas {venueName}
-            </h2>
-            <p className="text-xs text-slate-600 sm:text-sm">
-              Saat ini tersedia dokumentasi lapangan, tempat pemain cadangan, dan area parkir. Foto
-              fasilitas pendukung lainnya akan segera menyusul.
-            </p>
-          </div>
-          <Badge className="w-fit border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-50">
-            <Sparkles className="mr-1.5 size-3.5 text-amber-600" />
-            Pembaruan Foto Berkala
-          </Badge>
-        </div>
-
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          {facilityCards.map((fac) => (
-            <div
-              key={fac.name}
-              className={cn(
-                'flex flex-col justify-between gap-3 rounded-2xl border p-4 transition-colors',
-                fac.hasPhoto
-                  ? 'border-emerald-200 bg-emerald-50/40'
-                  : 'border-dashed border-slate-200 bg-slate-50/70',
-              )}
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">{fac.name}</h3>
-                  {fac.hasPhoto ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                      <CheckCircle2 className="size-3" />
-                      Foto Tersedia
-                    </span>
-                  ) : (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                      <Clock className="size-3" />
-                      Menyusul
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs leading-relaxed text-slate-600">{fac.description}</p>
-              </div>
-
-              {fac.hasPhoto && fac.targetFilter ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveCategory(fac.targetFilter!);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="inline-flex w-fit items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-800 hover:underline"
-                >
-                  Lihat Foto
-                  <ArrowRight className="size-3" />
-                </button>
-              ) : null}
-            </div>
           ))}
         </div>
       </section>

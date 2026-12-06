@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 export const metadata: Metadata = {
   title: 'Galeri Lapangan & Fasilitas | SOB.7 Mini Soccer',
   description:
-    'Galeri foto lapangan rumput sintetis, tempat pemain cadangan (bench), area parkir luas, dan fasilitas pendukung di SOB.7 Mini Soccer.',
+    'Galeri foto lapangan rumput sintetis siang & malam hari, tempat pemain cadangan, area parkir luas, mushola, toilet, kamar ganti, dan kantin SOB.7 Mini Soccer.',
 };
 
 async function GaleriContent() {
@@ -21,20 +21,12 @@ async function GaleriContent() {
 
   const venueName = settings?.name ?? 'SOB.7 Mini Soccer';
   const items = buildVenueGalleryItems(settings?.photos ?? []);
-  const facilities = settings?.facilities ?? [];
   const waHref = buildWhatsAppUrl(
     settings?.whatsappNumber ?? '6285284661686',
     `Halo Admin ${venueName}, saya ingin bertanya mengenai fasilitas dan ketersediaan jadwal lapangan.`,
   );
 
-  return (
-    <VenueGalleryView
-      venueName={venueName}
-      items={items}
-      venueFacilities={facilities}
-      waHref={waHref}
-    />
-  );
+  return <VenueGalleryView venueName={venueName} items={items} waHref={waHref} />;
 }
 
 function GaleriSkeleton() {
@@ -89,23 +81,24 @@ export default function GaleriPage() {
                 Galeri Lapangan &amp; Fasilitas Venue
               </h1>
               <p className="max-w-2xl text-sm leading-relaxed text-blue-100/90 sm:text-base">
-                Lihat kondisi terbaru lapangan rumput sintetis SOB.7 Mini Soccer, area tempat pemain
-                cadangan, serta pelataran parkir sebelum Anda melakukan booking jadwal.
+                Lihat kondisi terbaru lapangan rumput sintetis siang maupun malam hari dengan lampu
+                sorot LED, bench pemain cadangan, pelataran parkir, mushola, toilet, kamar ganti,
+                serta kantin sebelum booking jadwal.
               </p>
             </div>
 
             <div className="flex flex-wrap gap-2">
               <Badge className="border-emerald-400/35 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 backdrop-blur-md hover:bg-emerald-500/25">
                 <Camera className="mr-1.5 h-3.5 w-3.5 text-emerald-300" />
-                Foto Asli Lapangan
+                Lapangan Siang &amp; Malam
               </Badge>
               <Badge className="border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-blue-100 backdrop-blur-md hover:bg-white/15">
                 <Armchair className="mr-1.5 h-3.5 w-3.5 text-sky-300" />
-                Bench Pemain Cadangan
+                Mushola, Toilet &amp; Kamar Ganti
               </Badge>
               <Badge className="border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-blue-100 backdrop-blur-md hover:bg-white/15">
                 <Car className="mr-1.5 h-3.5 w-3.5 text-amber-300" />
-                Area Parkir Luas
+                Parkir Luas &amp; Kantin
               </Badge>
             </div>
           </div>
