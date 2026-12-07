@@ -34,22 +34,24 @@ function renderSchedule(options: { isAuthenticated?: boolean; maxBookingHours?: 
     date: '2026-12-01',
     isOpen: true,
     minBookingHours: 1,
-    maxBookingHours: options.maxBookingHours ?? 2,
+    maxBookingHours: options.maxBookingHours ?? 3,
     maxAdvanceDays: 14,
-    dpMode: 'PERCENT',
+    dpMode: 'FIXED',
     dpMinPercent: 30,
-    dpMinAmount: 200_000,
+    dpMinAmount: 150_000,
+    dpNightMinAmount: 250_000,
     holdMinutes: 5,
     slots: [
-      makeSlot(8, 'AVAILABLE', 450_000, false),
-      makeSlot(14, 'BOOKED', 450_000, false),
-      makeSlot(19, 'AVAILABLE', 650_000, true),
-      makeSlot(20, 'AVAILABLE', 650_000, true),
-      makeSlot(22, 'AVAILABLE', 650_000, true),
+      makeSlot(8, 'AVAILABLE', 325_000, false),
+      makeSlot(14, 'BOOKED', 425_000, false),
+      makeSlot(19, 'AVAILABLE', 525_000, true),
+      makeSlot(20, 'AVAILABLE', 525_000, true),
+      makeSlot(21, 'AVAILABLE', 525_000, true),
+      makeSlot(22, 'AVAILABLE', 525_000, true),
     ],
     lateNightExtension: {
       available: true,
-      pricePerHour: 650_000,
+      pricePerHour: 525_000,
     },
   };
 
@@ -110,5 +112,22 @@ describe('ScheduleExplorer component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.queryByRole('link', { name: 'Lanjutkan' })).not.toBeInTheDocument();
+  });
+
+  it('supports up to 3 consecutive hours and shows tiered DP (Rp150rb daytime vs Rp250rb night)', () => {
+    renderSchedule({ isAuthenticated: true, maxBookingHours: 3 });
+
+    fireEvent.click(screen.getByRole('button', { name: /08:00 - 09:00/i }));
+    expect(screen.getByText(/DP Min:/).closest('p')).toHaveTextContent(/Rp\s*150\.000/);
+
+    fireEvent.click(screen.getByRole('button', { name: /19:00 - 20:00/i }));
+    fireEvent.click(screen.getByRole('button', { name: /20:00 - 21:00/i }));
+    fireEvent.click(screen.getByRole('button', { name: /21:00 - 22:00/i }));
+
+    expect(screen.getByText(/DP Min:/).closest('p')).toHaveTextContent(/Rp\s*250\.000/);
+    expect(screen.getByRole('link', { name: 'Lanjutkan' })).toHaveAttribute(
+      'href',
+      '/booking/baru?date=2026-12-01&startHour=19&hours=3',
+    );
   });
 });

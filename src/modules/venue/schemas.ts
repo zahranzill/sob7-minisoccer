@@ -53,7 +53,8 @@ export const updateDpSettingsSchema = z
   .object({
     dpMode: z.enum(['PERCENT', 'FIXED']),
     dpMinPercent: z.number().int().min(1, 'DP minimal 1%').max(100, 'DP maksimal 100%'),
-    dpMinAmount: z.number().int().min(1000, 'Nominal DP minimal Rp1.000'),
+    dpMinAmount: z.number().int().min(1000, 'Nominal DP siang/sore minimal Rp1.000'),
+    dpNightMinAmount: z.number().int().min(1000, 'Nominal DP malam minimal Rp1.000').optional(),
     settlementDeadlineHours: z.number().int().min(0, 'Batas pelunasan minimal 0 jam'),
     holdMinutes: z.number().int().min(1, 'Lama hold minimal 1 menit').max(1440),
     minBookingHours: z.number().int().min(1, 'Durasi minimal 1 jam').max(12),

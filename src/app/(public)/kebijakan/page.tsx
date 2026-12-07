@@ -14,13 +14,14 @@ async function KebijakanContent() {
   const venueName = settings?.name ?? 'SOB.7 Mini Soccer';
   const version = settings?.policyVersion ?? 'v1';
   const timezone = settings?.timezone ?? 'Asia/Jakarta';
-  const dpMode = settings?.dpMode ?? 'PERCENT';
+  const dpMode = settings?.dpMode ?? 'FIXED';
   const dpMinPercent = settings?.dpMinPercent ?? 30;
-  const dpMinAmount = settings?.dpMinAmount ?? 200_000;
+  const dpMinAmount = settings?.dpMinAmount ?? 150_000;
+  const dpNightMinAmount = settings?.dpNightMinAmount ?? 250_000;
   const holdMinutes = settings?.holdMinutes ?? 5;
   const settlementHours = settings?.settlementDeadlineHours ?? 24;
   const minBookingHours = settings?.minBookingHours ?? 1;
-  const maxBookingHours = settings?.maxBookingHours ?? 2;
+  const maxBookingHours = settings?.maxBookingHours ?? 3;
   const maxAdvanceDays = settings?.maxAdvanceDays ?? 30;
 
   const waHref = buildWhatsAppUrl(
@@ -36,6 +37,7 @@ async function KebijakanContent() {
       dpMode={dpMode}
       dpMinPercent={dpMinPercent}
       dpMinAmount={dpMinAmount}
+      dpNightMinAmount={dpNightMinAmount}
       holdMinutes={holdMinutes}
       settlementHours={settlementHours}
       minBookingHours={minBookingHours}

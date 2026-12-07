@@ -78,16 +78,18 @@ export async function updateDpSettingsAction(
     const actor = await requireRole(['owner']);
     const meta = await getRequestMetadata();
 
+    const rawNightDp = formData.get('dpNightMinAmount');
     const result = await updateDpAndBookingSettings(
       actor,
       {
-        dpMode: String(formData.get('dpMode') ?? 'PERCENT'),
-        dpMinPercent: Number(formData.get('dpMinPercent') ?? 0),
+        dpMode: String(formData.get('dpMode') ?? 'FIXED'),
+        dpMinPercent: Number(formData.get('dpMinPercent') ?? 30),
         dpMinAmount: Number(formData.get('dpMinAmount') ?? 0),
+        dpNightMinAmount: rawNightDp ? Number(rawNightDp) : undefined,
         settlementDeadlineHours: Number(formData.get('settlementDeadlineHours') ?? 0),
         holdMinutes: Number(formData.get('holdMinutes') ?? 0),
         minBookingHours: Number(formData.get('minBookingHours') ?? 1),
-        maxBookingHours: Number(formData.get('maxBookingHours') ?? 2),
+        maxBookingHours: Number(formData.get('maxBookingHours') ?? 3),
         maxAdvanceDays: Number(formData.get('maxAdvanceDays') ?? 30),
       },
       meta,
@@ -98,6 +100,10 @@ export async function updateDpSettingsAction(
     }
 
     revalidatePath('/admin/pengaturan/dp');
+    revalidatePath('/');
+    revalidatePath('/jadwal');
+    revalidatePath('/kebijakan');
+    revalidatePath('/booking/baru');
     return { ok: true, message: 'Pengaturan DP & aturan pemesanan berhasil disimpan.' };
   } catch (error) {
     if (isAuthError(error)) {

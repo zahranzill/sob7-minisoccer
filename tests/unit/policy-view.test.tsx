@@ -12,13 +12,14 @@ function renderPolicyView() {
       venueName="SOB.7 Mini Soccer"
       policyVersion="v1"
       timezone="Asia/Jakarta"
-      dpMode="PERCENT"
+      dpMode="FIXED"
       dpMinPercent={30}
-      dpMinAmount={200_000}
+      dpMinAmount={150_000}
+      dpNightMinAmount={250_000}
       holdMinutes={5}
       settlementHours={24}
       minBookingHours={1}
-      maxBookingHours={2}
+      maxBookingHours={3}
       maxAdvanceDays={30}
       waHref="https://wa.me/6281100000002"
     />,
@@ -46,13 +47,16 @@ describe('PolicyInteractiveView', () => {
     expect(screen.queryByText(/Argon2id/i)).not.toBeInTheDocument();
   });
 
-  it('simulates 30% DP and remaining balance accurately and toggles FAQ items', () => {
+  it('simulates tiered fixed DP (Rp150rb Siang/Sore & Rp250rb Malam) and toggles FAQ items', () => {
     renderPolicyView();
 
-    expect(screen.getByText(/Rp\s*157\.500/)).toBeInTheDocument();
+    expect(screen.getByText('Rp150rb / Rp250rb')).toBeInTheDocument();
+    expect(screen.getAllByText(/Rp\s*150\.000/).length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /Rp\s*900\.000/ }));
-    expect(screen.getByText(/Rp\s*270\.000/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /17:00–23:00 · DP/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Rp\s*525\.000/ }));
+    expect(screen.getAllByText(/Rp\s*250\.000/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Rp\s*275\.000/)).toBeInTheDocument();
 
     const faqButton = screen.getByRole('button', {
       name: /Apakah pemesanan bisa dibatalkan sendiri/i,

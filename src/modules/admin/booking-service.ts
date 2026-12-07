@@ -189,6 +189,7 @@ export interface AdminScheduleRangeResult {
   dpMode: 'PERCENT' | 'FIXED';
   dpMinPercent: number;
   dpMinAmount: number;
+  dpNightMinAmount?: number;
   days: AdminScheduleDay[];
 }
 
@@ -641,6 +642,7 @@ export async function getAdminScheduleRange(
         dpMode: settings.dpMode,
         dpMinPercent: settings.dpMinPercent,
         dpMinAmount: settings.dpMinAmount,
+        dpNightMinAmount: settings.dpNightMinAmount ?? settings.dpMinAmount,
         days,
       };
     },
@@ -891,11 +893,16 @@ export async function createWalkinBooking(
           holidays,
         });
 
-        const minDpAmount = calculateMinimumDp(priceQuote.totalAmount, {
-          mode: settings.dpMode,
-          minPercent: settings.dpMinPercent,
-          minAmount: settings.dpMinAmount,
-        });
+        const minDpAmount = calculateMinimumDp(
+          priceQuote.totalAmount,
+          {
+            mode: settings.dpMode,
+            minPercent: settings.dpMinPercent,
+            minAmount: settings.dpMinAmount,
+            nightMinAmount: settings.dpNightMinAmount,
+          },
+          { startAt, endAt },
+        );
 
         const receivedCash =
           paymentChoice === 'FULL' ? priceQuote.totalAmount : (cashAmount ?? minDpAmount);
@@ -1185,11 +1192,17 @@ async function applyCashPaymentInTx(params: {
 
   if (booking.status === 'PENDING_PAYMENT') {
     const settings = await getVenueSettings(client);
-    const minDp = calculateMinimumDp(booking.total_amount, {
-      mode: settings.dpMode,
-      minPercent: settings.dpMinPercent,
-      minAmount: settings.dpMinAmount,
-    });
+    const bounds = parseTstzrangeBounds(booking.time_range);
+    const minDp = calculateMinimumDp(
+      booking.total_amount,
+      {
+        mode: settings.dpMode,
+        minPercent: settings.dpMinPercent,
+        minAmount: settings.dpMinAmount,
+        nightMinAmount: settings.dpNightMinAmount,
+      },
+      bounds ?? undefined,
+    );
     if (newPaidAmount >= minDp) {
       assertBookingTransition('PENDING_PAYMENT', 'CONFIRMED');
       nextStatus = 'CONFIRMED';
@@ -1443,11 +1456,17 @@ export async function confirmManualTransferPayment(
       let clearExpires = false;
       if (booking.status === 'PENDING_PAYMENT') {
         const settings = await getVenueSettings(client);
-        const minDp = calculateMinimumDp(booking.total_amount, {
-          mode: settings.dpMode,
-          minPercent: settings.dpMinPercent,
-          minAmount: settings.dpMinAmount,
-        });
+        const bounds = parseTstzrangeBounds(booking.time_range);
+        const minDp = calculateMinimumDp(
+          booking.total_amount,
+          {
+            mode: settings.dpMode,
+            minPercent: settings.dpMinPercent,
+            minAmount: settings.dpMinAmount,
+            nightMinAmount: settings.dpNightMinAmount,
+          },
+          bounds ?? undefined,
+        );
         if (newPaidAmount >= minDp) {
           assertBookingTransition('PENDING_PAYMENT', 'CONFIRMED');
           nextStatus = 'CONFIRMED';

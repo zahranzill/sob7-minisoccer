@@ -18,6 +18,7 @@ export function PricingAndHoursSection({
   dpMode,
   dpMinPercent,
   dpMinAmount,
+  dpNightMinAmount,
 }: {
   pricingRules: PricingRuleRecord[];
   operatingHours: OperatingHourRecord[];
@@ -25,18 +26,45 @@ export function PricingAndHoursSection({
   dpMode: 'PERCENT' | 'FIXED';
   dpMinPercent: number;
   dpMinAmount: number;
+  dpNightMinAmount?: number;
 }) {
-  const visibleRules = useMemo(() => {
-    const weekdayRules = pricingRules.filter((r) => r.dayType === 'WEEKDAY');
-    const sourceRules = weekdayRules.length > 0 ? weekdayRules : pricingRules;
-    const seen = new Map<string, PricingRuleRecord>();
-    for (const rule of sourceRules) {
-      const key = `${rule.startTime}-${rule.endTime}-${rule.isPeak}`;
-      if (!seen.has(key)) {
-        seen.set(key, rule);
+  const sessionCards = useMemo(() => {
+    const slotsMap = new Map<
+      string,
+      {
+        startTime: string;
+        endTime: string;
+        isPeak: boolean;
+        label: string | null;
+        weekdayPrice: number | null;
+        weekendPrice: number | null;
       }
+    >();
+
+    for (const rule of pricingRules) {
+      if (rule.dayType === 'HOLIDAY') continue;
+      const key = `${rule.startTime}-${rule.endTime}`;
+      const existing = slotsMap.get(key) ?? {
+        startTime: rule.startTime,
+        endTime: rule.endTime,
+        isPeak: rule.isPeak,
+        label: rule.label,
+        weekdayPrice: null,
+        weekendPrice: null,
+      };
+      if (rule.dayType === 'WEEKDAY') {
+        existing.weekdayPrice = rule.pricePerHour;
+        existing.label = rule.label ?? existing.label;
+        existing.isPeak = existing.isPeak || rule.isPeak;
+      } else if (rule.dayType === 'WEEKEND') {
+        existing.weekendPrice = rule.pricePerHour;
+        existing.label = existing.label ?? rule.label;
+        existing.isPeak = existing.isPeak || rule.isPeak;
+      }
+      slotsMap.set(key, existing);
     }
-    return Array.from(seen.values()).sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+    return Array.from(slotsMap.values()).sort((a, b) => a.startTime.localeCompare(b.startTime));
   }, [pricingRules]);
 
   return (
@@ -56,63 +84,76 @@ export function PricingAndHoursSection({
                     Daftar Harga Sewa Lapangan
                   </h2>
                   <p className="text-xs text-slate-600 sm:text-sm">
-                    Harga berlaku sama setiap hari (Weekday, Weekend &amp; Tanggal Merah) —
-                    dibedakan berdasarkan sesi Pagi, Sore, dan Malam.
+                    Tarif dibedakan antara <strong>Weekday</strong> (Senin–Jumat) dan{' '}
+                    <strong>Weekend &amp; Hari Libur</strong> (Sabtu–Minggu). DP tetap berlaku sama
+                    di semua hari.
                   </p>
                 </div>
 
                 <Badge
                   variant="secondary"
-                  className="shrink-0 self-start border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800"
+                  className="shrink-0 self-start border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800"
                 >
-                  Sama Setiap Hari
+                  Weekday &amp; Weekend
                 </Badge>
               </div>
 
               <div className="mt-5 flex flex-col gap-3">
-                {visibleRules.length === 0 ? (
+                {sessionCards.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
                     Tarif sewa lapangan belum dikonfigurasi.
                   </p>
                 ) : (
-                  visibleRules.map((rule) => {
-                    const minDp = calculateMinimumDp(rule.pricePerHour, {
-                      mode: dpMode,
-                      minPercent: dpMinPercent,
-                      minAmount: dpMinAmount,
-                    });
-                    const badgeText = rule.isPeak ? 'Tarif Malam' : rule.label || 'Pagi / Siang';
-                    const sessionTitle = rule.isPeak
-                      ? rule.endTime.startsWith('23:')
+                  sessionCards.map((session) => {
+                    const startHourNum = Number(session.startTime.slice(0, 2));
+                    const referencePrice = session.weekdayPrice ?? session.weekendPrice ?? 0;
+                    const minDp = calculateMinimumDp(
+                      referencePrice,
+                      {
+                        mode: dpMode,
+                        minPercent: dpMinPercent,
+                        minAmount: dpMinAmount,
+                        nightMinAmount: dpNightMinAmount,
+                      },
+                      {
+                        startHour: Number.isFinite(startHourNum) ? startHourNum : undefined,
+                        hours: 1,
+                      },
+                    );
+                    const badgeText = session.isPeak
+                      ? 'Tarif Malam'
+                      : session.label || 'Pagi / Siang';
+                    const sessionTitle = session.isPeak
+                      ? session.endTime.startsWith('23:')
                         ? 'Sesi Malam · Hingga Tutup'
-                        : rule.label || 'Sesi Malam'
-                      : rule.label
-                        ? `Sesi ${rule.label}`
+                        : session.label || 'Sesi Malam'
+                      : session.label
+                        ? `Sesi ${session.label}`
                         : 'Sesi Pagi / Siang';
 
                     return (
                       <div
-                        key={rule.id}
-                        style={rule.isPeak ? { backgroundColor: '#0a2472' } : undefined}
+                        key={`${session.startTime}-${session.endTime}`}
+                        style={session.isPeak ? { backgroundColor: '#0a2472' } : undefined}
                         className={cn(
                           'relative overflow-hidden rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 sm:px-5',
-                          rule.isPeak
+                          session.isPeak
                             ? 'border-blue-400 bg-gradient-to-br from-[#0a2472] via-blue-700 to-blue-600 text-white shadow-lg shadow-blue-700/25'
                             : 'border-slate-200 bg-slate-50/80 text-slate-900 hover:border-blue-300 hover:bg-white hover:shadow-sm',
                         )}
                       >
-                        <div className="relative z-10 flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+                        <div className="relative z-10 flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
                           <div className="min-w-0 space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-1.5 sm:justify-start sm:gap-2">
                               <span
                                 className={cn(
                                   'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold',
-                                  rule.isPeak
+                                  session.isPeak
                                     ? 'bg-white/20 text-white'
                                     : 'bg-blue-100 text-blue-800',
                                 )}
                               >
-                                {rule.isPeak ? (
+                                {session.isPeak ? (
                                   <Flame className="h-3 w-3 text-amber-300" />
                                 ) : (
                                   <Sparkles className="h-3 w-3" />
@@ -122,54 +163,100 @@ export function PricingAndHoursSection({
                               <span
                                 className={cn(
                                   'whitespace-nowrap font-mono text-[11px] font-semibold sm:text-xs',
-                                  rule.isPeak ? 'text-blue-100' : 'text-slate-600',
+                                  session.isPeak ? 'text-blue-100' : 'text-slate-600',
                                 )}
                               >
-                                {rule.startTime.slice(0, 5)} – {rule.endTime.slice(0, 5)} WIB
+                                {session.startTime.slice(0, 5)} – {session.endTime.slice(0, 5)} WIB
                               </span>
                             </div>
 
                             <p
                               className={cn(
                                 'text-sm font-semibold',
-                                rule.isPeak ? 'text-blue-100' : 'text-slate-600',
+                                session.isPeak ? 'text-blue-100' : 'text-slate-600',
                               )}
                             >
                               {sessionTitle}
+                            </p>
+
+                            <p
+                              className={cn(
+                                'text-xs font-medium',
+                                session.isPeak ? 'text-sky-200' : 'text-emerald-700',
+                              )}
+                            >
+                              DP Tetap (Weekday &amp; Weekend):{' '}
+                              <span className="font-bold">{formatIdr(minDp)}</span>
                             </p>
                           </div>
 
                           <div
                             className={cn(
-                              'flex flex-col gap-1.5 border-t pt-2.5 sm:block sm:shrink-0 sm:border-t-0 sm:pt-0 sm:text-right',
-                              rule.isPeak ? 'border-white/20' : 'border-slate-200/80',
+                              'grid grid-cols-2 gap-2.5 border-t pt-2.5 sm:flex sm:shrink-0 sm:items-center sm:gap-4 sm:border-t-0 sm:pt-0',
+                              session.isPeak ? 'border-white/20' : 'border-slate-200/80',
                             )}
                           >
-                            <div className="flex items-baseline gap-1 sm:justify-end">
-                              <span className="whitespace-nowrap text-xl font-black tracking-tight sm:text-2xl">
-                                {formatIdr(rule.pricePerHour)}
-                              </span>
-                              <span
+                            {session.weekdayPrice !== null ? (
+                              <div
                                 className={cn(
-                                  'whitespace-nowrap text-xs font-medium',
-                                  rule.isPeak ? 'text-blue-100' : 'text-slate-500',
+                                  'rounded-xl px-3 py-1.5 sm:text-right',
+                                  session.isPeak
+                                    ? 'bg-white/10'
+                                    : 'border border-slate-200 bg-white',
                                 )}
                               >
-                                / jam
-                              </span>
-                            </div>
+                                <p
+                                  className={cn(
+                                    'text-[10px] font-bold uppercase tracking-wider',
+                                    session.isPeak ? 'text-blue-200' : 'text-slate-500',
+                                  )}
+                                >
+                                  Weekday
+                                </p>
+                                <p className="whitespace-nowrap text-base font-black tracking-tight sm:text-lg">
+                                  {formatIdr(session.weekdayPrice)}
+                                  <span
+                                    className={cn(
+                                      'ml-0.5 text-[11px] font-medium',
+                                      session.isPeak ? 'text-blue-100' : 'text-slate-500',
+                                    )}
+                                  >
+                                    /jam
+                                  </span>
+                                </p>
+                              </div>
+                            ) : null}
 
-                            <p
-                              className={cn(
-                                'flex items-center justify-between gap-2 text-xs font-medium sm:mt-1 sm:block sm:whitespace-nowrap',
-                                rule.isPeak ? 'text-blue-100' : 'text-slate-600',
-                              )}
-                            >
-                              <span>Estimasi DP min:</span>{' '}
-                              <span className="whitespace-nowrap font-bold">
-                                {formatIdr(minDp)}
-                              </span>
-                            </p>
+                            {session.weekendPrice !== null ? (
+                              <div
+                                className={cn(
+                                  'rounded-xl px-3 py-1.5 sm:text-right',
+                                  session.isPeak
+                                    ? 'border border-amber-300/35 bg-amber-400/15'
+                                    : 'border border-blue-200 bg-blue-50/70',
+                                )}
+                              >
+                                <p
+                                  className={cn(
+                                    'text-[10px] font-bold uppercase tracking-wider',
+                                    session.isPeak ? 'text-amber-200' : 'text-blue-700',
+                                  )}
+                                >
+                                  Weekend / Libur
+                                </p>
+                                <p className="whitespace-nowrap text-base font-black tracking-tight sm:text-lg">
+                                  {formatIdr(session.weekendPrice)}
+                                  <span
+                                    className={cn(
+                                      'ml-0.5 text-[11px] font-medium',
+                                      session.isPeak ? 'text-blue-100' : 'text-slate-500',
+                                    )}
+                                  >
+                                    /jam
+                                  </span>
+                                </p>
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -180,9 +267,9 @@ export function PricingAndHoursSection({
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-slate-500">
-              Catatan: Tarif berlaku sama di hari kerja, akhir pekan, maupun tanggal merah. Jika
-              sesi bermain melintasi batas jam tarif (Pagi, Sore, atau Malam), sistem menghitung
-              tarif per jam secara proporsional. 1 booking gratis wasit &amp; minuman per karton.
+              Catatan: Tidak ada minimal DP persenan — DP tetap Rp150.000 (jam 07:00–17:00) dan
+              Rp250.000 (jam 17:00–23:00) untuk Weekday maupun Weekend. Maksimal durasi pemesanan
+              adalah 3 jam berurutan, sudah termasuk free wasit &amp; minuman 1 karton per jam.
             </p>
           </SpotlightCard>
         </ScrollReveal>

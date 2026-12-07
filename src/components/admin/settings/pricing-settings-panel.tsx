@@ -78,7 +78,7 @@ export function PricingSettingsPanel({
   operatingHours: OperatingHourRecord[];
   holidays: HolidayRecord[];
 }) {
-  const [dayType, setDayType] = useState<'ALL' | DayType>('ALL');
+  const [dayType, setDayType] = useState<'ALL' | DayType>('WEEKDAY');
   const [effectiveFrom, setEffectiveFrom] = useState('2026-12-01');
   const [draftRules, setDraftRules] = useState<DraftRuleRow[]>([
     {
@@ -86,14 +86,14 @@ export function PricingSettingsPanel({
       isPeak: false,
       startTime: '07:00',
       endTime: '14:00',
-      pricePerHour: 350000,
+      pricePerHour: 325000,
     },
     {
       label: 'Sore',
       isPeak: false,
       startTime: '14:00',
       endTime: '17:00',
-      pricePerHour: 450000,
+      pricePerHour: 425000,
     },
     {
       label: 'Malam',
@@ -177,27 +177,95 @@ export function PricingSettingsPanel({
           </div>
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-medium text-slate-700">Segmen Jam &amp; Tarif</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  setDraftRules((prev) => [
-                    ...prev,
-                    {
-                      label: 'Segmen Baru',
-                      isPeak: false,
-                      startTime: '07:00',
-                      endTime: '12:00',
-                      pricePerHour: 500000,
-                    },
-                  ])
-                }
-              >
-                + Tambah Segmen
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDayType('WEEKDAY');
+                    setDraftRules([
+                      {
+                        label: 'Pagi',
+                        isPeak: false,
+                        startTime: '07:00',
+                        endTime: '14:00',
+                        pricePerHour: 325000,
+                      },
+                      {
+                        label: 'Sore',
+                        isPeak: false,
+                        startTime: '14:00',
+                        endTime: '17:00',
+                        pricePerHour: 425000,
+                      },
+                      {
+                        label: 'Malam',
+                        isPeak: true,
+                        startTime: '17:00',
+                        endTime: '23:00',
+                        pricePerHour: 525000,
+                      },
+                    ]);
+                  }}
+                >
+                  Preset Weekday
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setDayType('WEEKEND');
+                    setDraftRules([
+                      {
+                        label: 'Pagi',
+                        isPeak: false,
+                        startTime: '07:00',
+                        endTime: '14:00',
+                        pricePerHour: 350000,
+                      },
+                      {
+                        label: 'Sore',
+                        isPeak: false,
+                        startTime: '14:00',
+                        endTime: '17:00',
+                        pricePerHour: 450000,
+                      },
+                      {
+                        label: 'Malam',
+                        isPeak: true,
+                        startTime: '17:00',
+                        endTime: '23:00',
+                        pricePerHour: 550000,
+                      },
+                    ]);
+                  }}
+                >
+                  Preset Weekend / Libur
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setDraftRules((prev) => [
+                      ...prev,
+                      {
+                        label: 'Segmen Baru',
+                        isPeak: false,
+                        startTime: '07:00',
+                        endTime: '12:00',
+                        pricePerHour: 500000,
+                      },
+                    ])
+                  }
+                >
+                  + Tambah Segmen
+                </Button>
+              </div>
             </div>
 
             {draftRules.map((rule, idx) => (

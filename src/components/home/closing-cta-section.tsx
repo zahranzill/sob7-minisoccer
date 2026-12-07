@@ -14,6 +14,7 @@ export function ClosingCtaSection({
   dpMode,
   dpMinPercent,
   dpMinAmount,
+  dpNightMinAmount,
   settlementDeadlineHours,
   holdMinutes,
 }: {
@@ -24,11 +25,17 @@ export function ClosingCtaSection({
   dpMode: 'PERCENT' | 'FIXED';
   dpMinPercent: number;
   dpMinAmount: number;
+  dpNightMinAmount?: number;
   settlementDeadlineHours: number;
   holdMinutes: number;
 }) {
+  const effectiveNightDp = dpNightMinAmount ?? dpMinAmount;
   const dpLabel =
-    dpMode === 'FIXED' ? `DP min ${formatIdr(dpMinAmount)}` : `DP min ${dpMinPercent}%`;
+    dpMode === 'FIXED'
+      ? effectiveNightDp > dpMinAmount
+        ? `DP ${formatIdr(dpMinAmount)} (07–17) / ${formatIdr(effectiveNightDp)} (17–23)`
+        : `DP min ${formatIdr(dpMinAmount)}`
+      : `DP min ${dpMinPercent}%`;
 
   return (
     <section className="container mx-auto px-4">

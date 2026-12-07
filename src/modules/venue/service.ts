@@ -53,6 +53,7 @@ function mapVenueRow(row: {
   dp_mode: 'PERCENT' | 'FIXED';
   dp_min_percent: number;
   dp_min_amount: number;
+  dp_night_min_amount?: number;
   settlement_deadline_hours: number;
   hold_minutes: number;
   min_booking_hours: number;
@@ -80,6 +81,7 @@ function mapVenueRow(row: {
     dpMode: row.dp_mode,
     dpMinPercent: row.dp_min_percent,
     dpMinAmount: row.dp_min_amount,
+    dpNightMinAmount: row.dp_night_min_amount ?? row.dp_min_amount,
     settlementDeadlineHours: row.settlement_deadline_hours,
     holdMinutes: row.hold_minutes,
     minBookingHours: row.min_booking_hours,
@@ -95,6 +97,18 @@ const VENUE_SELECT_SQL = `
   SELECT
     id, name, address, description, lat, lng, map_url, photos, facilities, whatsapp_number,
     bank_name, bank_account_number, bank_account_holder,
+    timezone, dp_mode, dp_min_percent, dp_min_amount, dp_night_min_amount, settlement_deadline_hours,
+    hold_minutes, min_booking_hours, max_booking_hours, max_advance_days,
+    policy_version, is_active, updated_at
+  FROM venue_settings
+  WHERE id = 1
+  LIMIT 1
+`;
+
+const VENUE_SELECT_LEGACY_SQL = `
+  SELECT
+    id, name, address, description, lat, lng, map_url, photos, facilities, whatsapp_number,
+    bank_name, bank_account_number, bank_account_holder,
     timezone, dp_mode, dp_min_percent, dp_min_amount, settlement_deadline_hours,
     hold_minutes, min_booking_hours, max_booking_hours, max_advance_days,
     policy_version, is_active, updated_at
@@ -103,10 +117,27 @@ const VENUE_SELECT_SQL = `
   LIMIT 1
 `;
 
+function isUndefinedColumnError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: string }).code === '42703'
+  );
+}
+
 export async function getVenueSettings(
   executor: Pick<Pool, 'query'> | Pick<PoolClient, 'query'> = getAppPool(),
 ): Promise<VenueSettingsRecord> {
-  const res = await executor.query(VENUE_SELECT_SQL);
+  let res;
+  try {
+    res = await executor.query(VENUE_SELECT_SQL);
+  } catch (error) {
+    if (!isUndefinedColumnError(error)) {
+      throw error;
+    }
+    res = await executor.query(VENUE_SELECT_LEGACY_SQL);
+  }
   const row = res.rows[0];
   if (!row) {
     throw new Error('venue_settings belum terisi. Jalankan migrasi dan seed terlebih dahulu.');
@@ -292,7 +323,7 @@ export async function updateVenueSettings(
          RETURNING
            id, name, address, description, lat, lng, map_url, photos, facilities, whatsapp_number,
            bank_name, bank_account_number, bank_account_holder,
-           timezone, dp_mode, dp_min_percent, dp_min_amount, settlement_deadline_hours,
+           timezone, dp_mode, dp_min_percent, dp_min_amount, dp_night_min_amount, settlement_deadline_hours,
            hold_minutes, min_booking_hours, max_booking_hours, max_advance_days,
            policy_version, is_active, updated_at`,
         [
@@ -385,26 +416,30 @@ export async function updateDpAndBookingSettings(
     { userId: actor.id, role: actor.role },
     async (client) => {
       const before = await getVenueSettings(client);
+      const nextNightMinAmount =
+        parsed.data.dpNightMinAmount ?? before.dpNightMinAmount ?? parsed.data.dpMinAmount;
       const res = await client.query(
         `UPDATE venue_settings
          SET dp_mode = $1,
              dp_min_percent = $2,
              dp_min_amount = $3,
-             settlement_deadline_hours = $4,
-             hold_minutes = $5,
-             min_booking_hours = $6,
-             max_booking_hours = $7,
-             max_advance_days = $8
+             dp_night_min_amount = $4,
+             settlement_deadline_hours = $5,
+             hold_minutes = $6,
+             min_booking_hours = $7,
+             max_booking_hours = $8,
+             max_advance_days = $9
          WHERE id = 1
          RETURNING
            id, name, address, description, lat, lng, map_url, photos, facilities,
-           timezone, dp_mode, dp_min_percent, dp_min_amount, settlement_deadline_hours,
+           timezone, dp_mode, dp_min_percent, dp_min_amount, dp_night_min_amount, settlement_deadline_hours,
            hold_minutes, min_booking_hours, max_booking_hours, max_advance_days,
            policy_version, is_active, updated_at`,
         [
           parsed.data.dpMode,
           parsed.data.dpMinPercent,
           parsed.data.dpMinAmount,
+          nextNightMinAmount,
           parsed.data.settlementDeadlineHours,
           parsed.data.holdMinutes,
           parsed.data.minBookingHours,
@@ -425,6 +460,7 @@ export async function updateDpAndBookingSettings(
             dpMode: before.dpMode,
             dpMinPercent: before.dpMinPercent,
             dpMinAmount: before.dpMinAmount,
+            dpNightMinAmount: before.dpNightMinAmount,
             settlementDeadlineHours: before.settlementDeadlineHours,
             holdMinutes: before.holdMinutes,
             minBookingHours: before.minBookingHours,
@@ -435,6 +471,7 @@ export async function updateDpAndBookingSettings(
             dpMode: after.dpMode,
             dpMinPercent: after.dpMinPercent,
             dpMinAmount: after.dpMinAmount,
+            dpNightMinAmount: after.dpNightMinAmount,
             settlementDeadlineHours: after.settlementDeadlineHours,
             holdMinutes: after.holdMinutes,
             minBookingHours: after.minBookingHours,

@@ -29,7 +29,9 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollReveal, SpotlightCard } from '@/components/home/motion-primitives';
 
-const SIMULATOR_PRESETS = [350_000, 450_000, 525_000, 900_000, 1_050_000];
+const SIMULATOR_PRESETS = [
+  325_000, 350_000, 425_000, 450_000, 525_000, 550_000, 975_000, 1_650_000,
+];
 
 const FIELD_RULES = [
   {
@@ -71,6 +73,7 @@ export interface PolicyInteractiveViewProps {
   dpMode: 'PERCENT' | 'FIXED';
   dpMinPercent: number;
   dpMinAmount: number;
+  dpNightMinAmount?: number;
   holdMinutes: number;
   settlementHours: number;
   minBookingHours: number;
@@ -86,6 +89,7 @@ export function PolicyInteractiveView({
   dpMode,
   dpMinPercent,
   dpMinAmount,
+  dpNightMinAmount,
   holdMinutes,
   settlementHours,
   minBookingHours,
@@ -93,24 +97,39 @@ export function PolicyInteractiveView({
   maxAdvanceDays,
   waHref,
 }: PolicyInteractiveViewProps) {
-  const [simTotal, setSimTotal] = useState<number>(525_000);
+  const effectiveNightDp = dpNightMinAmount ?? dpMinAmount;
+  const hasTieredFixedDp = dpMode === 'FIXED' && effectiveNightDp > dpMinAmount;
+  const [simTotal, setSimTotal] = useState<number>(325_000);
+  const [simSession, setSimSession] = useState<'DAY' | 'NIGHT'>('DAY');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const dpSummaryText =
     dpMode === 'FIXED'
-      ? `uang muka (DP) minimal ${formatIdr(dpMinAmount)}`
+      ? hasTieredFixedDp
+        ? `uang muka (DP) tetap tanpa minimal persentase: ${formatIdr(dpMinAmount)} untuk jam 07:00–17:00 dan ${formatIdr(effectiveNightDp)} untuk jam 17:00–23:00 (sama untuk Weekday & Weekend)`
+        : `uang muka (DP) minimal ${formatIdr(dpMinAmount)}`
       : `uang muka (DP) minimal ${dpMinPercent}% dari total biaya sewa`;
 
-  const dpShortValue = dpMode === 'FIXED' ? formatIdr(dpMinAmount) : `${dpMinPercent}%`;
+  const dpShortValue =
+    dpMode === 'FIXED'
+      ? hasTieredFixedDp
+        ? 'Rp150rb / Rp250rb'
+        : formatIdr(dpMinAmount)
+      : `${dpMinPercent}%`;
 
   const simulatedMinDp = useMemo(
     () =>
-      calculateMinimumDp(Math.max(0, simTotal), {
-        mode: dpMode,
-        minPercent: dpMinPercent,
-        minAmount: dpMinAmount,
-      }),
-    [simTotal, dpMode, dpMinPercent, dpMinAmount],
+      calculateMinimumDp(
+        Math.max(0, simTotal),
+        {
+          mode: dpMode,
+          minPercent: dpMinPercent,
+          minAmount: dpMinAmount,
+          nightMinAmount: effectiveNightDp,
+        },
+        { isNightSession: simSession === 'NIGHT' },
+      ),
+    [simTotal, dpMode, dpMinPercent, dpMinAmount, effectiveNightDp, simSession],
   );
   const simulatedRemaining = Math.max(0, Math.max(0, simTotal) - simulatedMinDp);
 
@@ -134,9 +153,9 @@ export function PolicyInteractiveView({
         answer: `Jam operasional reguler adalah 07:00–23:00 WIB dengan jam mulai booking terakhir pukul 22:00 WIB. Durasi pemesanan antara ${minBookingHours}–${maxBookingHours} jam per transaksi (termasuk apabila memesan pukul 22:00 selama 2 jam hingga 24:00 WIB).`,
       },
       {
-        question: 'Apakah tarif akhir pekan (weekend) dan tanggal merah lebih mahal?',
+        question: 'Apakah tarif akhir pekan (weekend) dan tanggal merah berbeda dengan hari kerja?',
         answer:
-          'Tidak. Tarif sewa lapangan pada hari libur/tanggal merah dan akhir pekan sama persis dengan weekday. Perbedaan tarif hanya berdasarkan sesi bermain: Pagi (07:00–14:00), Sore (14:00–17:00), dan Malam (17:00–23:00 hingga tutup).',
+          'Ya. Untuk hari kerja (Weekday) tarif per jam adalah Rp325.000 (07:00–14:00), Rp425.000 (14:00–17:00), dan Rp525.000 (17:00–23:00). Untuk akhir pekan (Weekend) & Hari Libur tarif per jam adalah Rp350.000 (07:00–14:00), Rp450.000 (14:00–17:00), dan Rp550.000 (17:00–23:00). Sementara minimal DP tetap sama di semua hari.',
       },
       {
         question: 'Apakah pemesanan sudah termasuk wasit dan minuman?',
@@ -161,7 +180,11 @@ export function PolicyInteractiveView({
             <Wallet className="h-4 w-4 text-blue-600" />
           </div>
           <p className="mt-2 text-2xl font-black text-slate-900">{dpShortValue}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Atau bisa langsung bayar lunas</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {hasTieredFixedDp
+              ? `Siang/Sore ${formatIdr(dpMinAmount)} • Malam ${formatIdr(effectiveNightDp)}`
+              : 'Atau bisa langsung bayar lunas'}
+          </p>
         </div>
 
         <div className="rounded-2xl border border-blue-100 bg-white p-4 shadow-sm">
@@ -253,11 +276,11 @@ export function PolicyInteractiveView({
                 jadwal hingga {maxAdvanceDays} hari ke depan.
               </p>
               <p>
-                <strong>Tarif Sama Setiap Hari:</strong> Harga sewa lapangan pada hari kerja
-                (weekday), akhir pekan (weekend), maupun hari libur nasional / tanggal merah berlaku{' '}
-                <strong>sama</strong>. Perbedaan harga hanya didasarkan pada sesi waktu bermain
-                yaitu tarif <strong>Pagi (07:00–14:00)</strong>, <strong>Sore (14:00–17:00)</strong>
-                , dan <strong>Malam (17:00–23:00 hingga tutup)</strong>.
+                <strong>Daftar Tarif &amp; Kategori Hari:</strong> Harga sewa lapangan dibedakan
+                antara hari kerja <strong>Weekday</strong> (Rp325.000 Pagi 07:00–14:00 · Rp425.000
+                Sore 14:00–17:00 · Rp525.000 Malam 17:00–23:00) dengan akhir pekan{' '}
+                <strong>Weekend &amp; Hari Libur</strong> (Rp350.000 Pagi · Rp450.000 Sore ·
+                Rp550.000 Malam).
               </p>
               <p>
                 Setiap pemesanan mewajibkan pembayaran {dpSummaryText}, atau Anda dapat langsung
@@ -336,11 +359,39 @@ export function PolicyInteractiveView({
                     id="dpSimInput"
                     type="number"
                     min={0}
-                    step={50_000}
+                    step={25_000}
                     value={simTotal}
                     onChange={(e) => setSimTotal(Number(e.target.value) || 0)}
                     className="bg-white font-mono font-bold"
                   />
+                  {hasTieredFixedDp ? (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSimSession('DAY')}
+                        className={cn(
+                          'rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors',
+                          simSession === 'DAY'
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
+                        )}
+                      >
+                        07:00–17:00 · DP {formatIdr(dpMinAmount)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSimSession('NIGHT')}
+                        className={cn(
+                          'rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors',
+                          simSession === 'NIGHT'
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
+                        )}
+                      >
+                        17:00–23:00 · DP {formatIdr(effectiveNightDp)}
+                      </button>
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap gap-1.5">
                     {SIMULATOR_PRESETS.map((preset) => (
                       <button

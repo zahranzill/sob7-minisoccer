@@ -266,11 +266,17 @@ export function ScheduleExplorer({
   const totalAmount =
     selectedSlots.reduce((sum, s) => sum + (s.pricePerHour ?? 0), 0) +
     (isExtendTo24Active ? (lateNightExtension?.pricePerHour ?? 0) : 0);
-  const minDpAmount = calculateMinimumDp(totalAmount, {
-    mode: activeSchedule.dpMode,
-    minPercent: activeSchedule.dpMinPercent,
-    minAmount: activeSchedule.dpMinAmount,
-  });
+  const selectedHoursForDp = isExtendTo24Active ? [22, 23] : selectedSlots.map((s) => s.hour);
+  const minDpAmount = calculateMinimumDp(
+    totalAmount,
+    {
+      mode: activeSchedule.dpMode,
+      minPercent: activeSchedule.dpMinPercent,
+      minAmount: activeSchedule.dpMinAmount,
+      nightMinAmount: activeSchedule.dpNightMinAmount,
+    },
+    { selectedHours: selectedHoursForDp },
+  );
 
   const canProceed =
     effectiveHoursCount >= activeSchedule.minBookingHours &&
@@ -332,7 +338,15 @@ export function ScheduleExplorer({
               </div>
               <p className="text-xs text-slate-500">
                 {activeSchedule.isOpen && dayStats.minPrice !== null
-                  ? `Tarif mulai ${formatIdr(dayStats.minPrice)}/jam • Maks ${activeSchedule.maxBookingHours} jam • Tarif sama tiap hari (Pagi, Sore & Malam) • Free wasit & minuman 1 karton`
+                  ? `Tarif mulai ${formatIdr(dayStats.minPrice)}/jam • Maks ${activeSchedule.maxBookingHours} jam • ${
+                      activeSchedule.dpMode === 'FIXED' &&
+                      (activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount) >
+                        activeSchedule.dpMinAmount
+                        ? `DP ${formatIdr(activeSchedule.dpMinAmount)} (07–17) / ${formatIdr(
+                            activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount,
+                          )} (17–23)`
+                        : `DP mulai ${formatIdr(activeSchedule.dpMinAmount)}`
+                    } • Free wasit & minuman 1 karton`
                   : 'Pilih tanggal lain pada kalender untuk melihat ketersediaan'}
               </p>
             </div>

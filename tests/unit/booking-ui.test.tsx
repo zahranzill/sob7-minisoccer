@@ -92,12 +92,15 @@ describe('BookingCheckoutForm', () => {
     expect(screen.getByText(/Free Wasit & Free Minuman per Karton/i)).toBeInTheDocument();
     expect(screen.getByText(/30 menit sebelum jam main dimulai/i)).toBeInTheDocument();
 
-    const dpInput = screen.getByLabelText('Nominal DP yang Dibayarkan (Rp)') as HTMLInputElement;
-    expect(dpInput.value).toBe('400000');
+    expect(screen.queryByLabelText(/Nominal DP yang Dibayarkan/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rentang DP yang diizinkan/i)).not.toBeInTheDocument();
+    expect(screen.getByText('DP Dibayar Sekarang')).toBeInTheDocument();
+    expect(screen.getAllByText('Rp400.000').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Rp800.000')).toBeInTheDocument();
 
-    const presetHalf = screen.getByRole('button', { name: 'Rp600.000' });
-    fireEvent.click(presetHalf);
-    expect(dpInput.value).toBe('600000');
+    fireEvent.click(screen.getByRole('radio', { name: /Bayar Lunas Langsung/i }));
+    expect(screen.getByText('Bayar Lunas Sekarang')).toBeInTheDocument();
+    expect(screen.getByText('Rp0 (Sudah Lunas)')).toBeInTheDocument();
 
     const checkbox = document.querySelector('input[name="acceptNoRefundPolicy"]');
     expect(checkbox).toBeInTheDocument();

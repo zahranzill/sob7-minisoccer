@@ -54,6 +54,7 @@ export async function seedDatabase(
           dp_mode,
           dp_min_percent,
           dp_min_amount,
+          dp_night_min_amount,
           settlement_deadline_hours,
           hold_minutes,
           min_booking_hours,
@@ -77,13 +78,14 @@ export async function seedDatabase(
           '1484817777',                            -- nomor rekening BCA Owner
           'Indra Achdiat',                         -- nama pemilik rekening Owner
           'Asia/Jakarta',
-          'PERCENT',                              -- TODO-RAPAT: mode DP (PERCENT atau FIXED)
-          30,                                     -- minimal DP 30%
-          200000,                                 -- nominal DP minimum (jika mode FIXED)
-          24,                                     -- batas pelunasan (24 jam sebelum main)
-          5,                                      -- hold slot PENDING_PAYMENT (5 menit)
-          1,                                      -- durasi minimum booking (1 jam)
-          2,                                      -- durasi maksimum booking (2 jam)
+          'FIXED',                                 -- mode DP nominal tetap berbasis sesi jam (tanpa minimal persen)
+          30,                                      -- nilai historis kolom dp_min_percent
+          150000,                                  -- nominal DP minimum jam 07:00-17:00
+          250000,                                  -- nominal DP minimum jam 17:00-23:00
+          24,                                      -- batas pelunasan (24 jam sebelum main)
+          5,                                       -- hold slot PENDING_PAYMENT (5 menit)
+          1,                                       -- durasi minimum booking (1 jam)
+          3,                                       -- durasi maksimum booking (3 jam)
           30,                                     -- batas hari booking ke depan (30 hari)
           'v1',
           true
@@ -127,16 +129,16 @@ export async function seedDatabase(
             field_id, day_type, label, is_peak, start_time, end_time, price_per_hour, valid_from, valid_to, is_active
           )
           VALUES
-            -- Tarif sama di semua hari (Weekday, Weekend, Tanggal Merah); dibedakan sesi Pagi, Sore & Malam
-            (1, 'WEEKDAY', 'Pagi', false, '07:00:00', '14:00:00', 350000, '2026-01-01', NULL, true),
-            (1, 'WEEKDAY', 'Sore', false, '14:00:00', '17:00:00', 450000, '2026-01-01', NULL, true),
+            -- Weekday: 325rb / 425rb / 525rb; Weekend & Hari Libur Nasional: 350rb / 450rb / 550rb
+            (1, 'WEEKDAY', 'Pagi', false, '07:00:00', '14:00:00', 325000, '2026-01-01', NULL, true),
+            (1, 'WEEKDAY', 'Sore', false, '14:00:00', '17:00:00', 425000, '2026-01-01', NULL, true),
             (1, 'WEEKDAY', 'Malam', true, '17:00:00', '23:00:00', 525000, '2026-01-01', NULL, true),
             (1, 'WEEKEND', 'Pagi', false, '07:00:00', '14:00:00', 350000, '2026-01-01', NULL, true),
             (1, 'WEEKEND', 'Sore', false, '14:00:00', '17:00:00', 450000, '2026-01-01', NULL, true),
-            (1, 'WEEKEND', 'Malam', true, '17:00:00', '23:00:00', 525000, '2026-01-01', NULL, true),
+            (1, 'WEEKEND', 'Malam', true, '17:00:00', '23:00:00', 550000, '2026-01-01', NULL, true),
             (1, 'HOLIDAY', 'Pagi', false, '07:00:00', '14:00:00', 350000, '2026-01-01', NULL, true),
             (1, 'HOLIDAY', 'Sore', false, '14:00:00', '17:00:00', 450000, '2026-01-01', NULL, true),
-            (1, 'HOLIDAY', 'Malam', true, '17:00:00', '23:00:00', 525000, '2026-01-01', NULL, true);
+            (1, 'HOLIDAY', 'Malam', true, '17:00:00', '23:00:00', 550000, '2026-01-01', NULL, true);
         `);
       }
 

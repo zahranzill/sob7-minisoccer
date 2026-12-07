@@ -87,11 +87,16 @@ async function BookingBaruContent({
     holidays,
   });
 
-  const minDpAmount = calculateMinimumDp(quote.totalAmount, {
-    mode: settings.dpMode,
-    minPercent: settings.dpMinPercent,
-    minAmount: settings.dpMinAmount,
-  });
+  const minDpAmount = calculateMinimumDp(
+    quote.totalAmount,
+    {
+      mode: settings.dpMode,
+      minPercent: settings.dpMinPercent,
+      minAmount: settings.dpMinAmount,
+      nightMinAmount: settings.dpNightMinAmount,
+    },
+    { startAt, endAt },
+  );
 
   return (
     <BookingCheckoutForm

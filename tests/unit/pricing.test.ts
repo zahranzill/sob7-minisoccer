@@ -232,7 +232,7 @@ describe('calculateBookingPrice', () => {
     expect(lateQuote.totalAmount).toBe(1_300_000);
   });
 
-  it('menghitung tarif 3 sesi resmi (07-14 Rp350rb, 14-17 Rp450rb, 17-23 Rp525rb termasuk lintas sesi & s.d. 24:00)', () => {
+  it('menghitung tarif resmi Weekday (325/425/525) & Weekend (350/450/550) termasuk 3 jam, lintas sesi & s.d. 24:00', () => {
     const officialRules: PricingRuleInput[] = [
       {
         dayType: 'WEEKDAY',
@@ -240,7 +240,7 @@ describe('calculateBookingPrice', () => {
         isPeak: false,
         startTime: '07:00:00',
         endTime: '14:00:00',
-        pricePerHour: 350_000,
+        pricePerHour: 325_000,
         validFrom: '2026-01-01',
         validTo: null,
         isActive: true,
@@ -251,7 +251,7 @@ describe('calculateBookingPrice', () => {
         isPeak: false,
         startTime: '14:00:00',
         endTime: '17:00:00',
-        pricePerHour: 450_000,
+        pricePerHour: 425_000,
         validFrom: '2026-01-01',
         validTo: null,
         isActive: true,
@@ -267,37 +267,80 @@ describe('calculateBookingPrice', () => {
         validTo: null,
         isActive: true,
       },
+      {
+        dayType: 'WEEKEND',
+        label: 'Pagi',
+        isPeak: false,
+        startTime: '07:00:00',
+        endTime: '14:00:00',
+        pricePerHour: 350_000,
+        validFrom: '2026-01-01',
+        validTo: null,
+        isActive: true,
+      },
+      {
+        dayType: 'WEEKEND',
+        label: 'Sore',
+        isPeak: false,
+        startTime: '14:00:00',
+        endTime: '17:00:00',
+        pricePerHour: 450_000,
+        validFrom: '2026-01-01',
+        validTo: null,
+        isActive: true,
+      },
+      {
+        dayType: 'WEEKEND',
+        label: 'Malam',
+        isPeak: true,
+        startTime: '17:00:00',
+        endTime: '23:00:00',
+        pricePerHour: 550_000,
+        validFrom: '2026-01-01',
+        validTo: null,
+        isActive: true,
+      },
     ];
 
-    // 13:00 - 15:00 WIB -> Rp350.000 + Rp450.000 = Rp800.000
+    // Weekday (Kamis 2026-12-03) 13:00 - 15:00 WIB -> Rp325.000 + Rp425.000 = Rp750.000
     const crossMorningAfternoon = calculateBookingPrice({
       startAt: new Date('2026-12-03T13:00:00+07:00'),
       endAt: new Date('2026-12-03T15:00:00+07:00'),
       rules: officialRules,
       holidays: [],
     });
-    expect(crossMorningAfternoon.totalAmount).toBe(800_000);
+    expect(crossMorningAfternoon.totalAmount).toBe(750_000);
     expect(crossMorningAfternoon.breakdown.map((b) => b.label)).toEqual(['Pagi', 'Sore']);
 
-    // 16:00 - 18:00 WIB -> Rp450.000 + Rp525.000 = Rp975.000
+    // Weekday 3 jam (16:00 - 19:00 WIB) -> Rp425.000 + Rp525.000 + Rp525.000 = Rp1.475.000
     const crossAfternoonNight = calculateBookingPrice({
       startAt: new Date('2026-12-03T16:00:00+07:00'),
-      endAt: new Date('2026-12-03T18:00:00+07:00'),
+      endAt: new Date('2026-12-03T19:00:00+07:00'),
       rules: officialRules,
       holidays: [],
     });
-    expect(crossAfternoonNight.totalAmount).toBe(975_000);
-    expect(crossAfternoonNight.breakdown.map((b) => b.isPeak)).toEqual([false, true]);
+    expect(crossAfternoonNight.hours).toBe(3);
+    expect(crossAfternoonNight.totalAmount).toBe(1_475_000);
+    expect(crossAfternoonNight.breakdown.map((b) => b.isPeak)).toEqual([false, true, true]);
 
-    // 22:00 - 24:00 WIB -> Rp525.000 x 2 = Rp1.050.000
-    const lateCloseBooking = calculateBookingPrice({
-      startAt: new Date('2026-12-03T22:00:00+07:00'),
-      endAt: new Date('2026-12-04T00:00:00+07:00'),
+    // Weekend (Sabtu 2026-12-05) 3 jam Pagi-Sore (12:00 - 15:00) -> 350rb + 350rb + 450rb = Rp1.150.000
+    const weekendThreeHours = calculateBookingPrice({
+      startAt: new Date('2026-12-05T12:00:00+07:00'),
+      endAt: new Date('2026-12-05T15:00:00+07:00'),
       rules: officialRules,
       holidays: [],
     });
-    expect(lateCloseBooking.totalAmount).toBe(1_050_000);
-    expect(lateCloseBooking.breakdown.map((b) => b.pricePerHour)).toEqual([525_000, 525_000]);
+    expect(weekendThreeHours.totalAmount).toBe(1_150_000);
+
+    // Weekend 22:00 - 24:00 WIB -> Rp550.000 x 2 = Rp1.100.000
+    const lateCloseWeekend = calculateBookingPrice({
+      startAt: new Date('2026-12-05T22:00:00+07:00'),
+      endAt: new Date('2026-12-06T00:00:00+07:00'),
+      rules: officialRules,
+      holidays: [],
+    });
+    expect(lateCloseWeekend.totalAmount).toBe(1_100_000);
+    expect(lateCloseWeekend.breakdown.map((b) => b.pricePerHour)).toEqual([550_000, 550_000]);
   });
 
   it('rejects non-whole-hour boundaries', () => {
@@ -340,5 +383,52 @@ describe('calculateMinimumDp', () => {
     expect(
       calculateMinimumDp(500_000, { mode: 'FIXED', minPercent: 50, minAmount: 199_999.2 }),
     ).toBe(200_000);
+  });
+
+  it('menghitung DP tetap berbasis jam bermain: Rp150.000 (07:00-17:00) dan Rp250.000 (17:00-23:00) tanpa persentase', () => {
+    const tieredPolicy = {
+      mode: 'FIXED' as const,
+      minPercent: 30,
+      minAmount: 150_000,
+      nightMinAmount: 250_000,
+    };
+
+    // 08:00 - 11:00 WIB (3 jam pagi Weekday = Rp975.000) -> DP tetap Rp150.000
+    expect(
+      calculateMinimumDp(975_000, tieredPolicy, {
+        startAt: new Date('2026-12-03T08:00:00+07:00'),
+        endAt: new Date('2026-12-03T11:00:00+07:00'),
+      }),
+    ).toBe(150_000);
+
+    // 14:00 - 17:00 WIB (3 jam sore Weekend = Rp1.350.000, selesai pas 17:00) -> DP tetap Rp150.000
+    expect(
+      calculateMinimumDp(1_350_000, tieredPolicy, {
+        selectedHours: [14, 15, 16],
+      }),
+    ).toBe(150_000);
+
+    // 16:00 - 18:00 WIB (lintas 17:00) -> DP Rp250.000
+    expect(
+      calculateMinimumDp(950_000, tieredPolicy, {
+        startHour: 16,
+        hours: 2,
+      }),
+    ).toBe(250_000);
+
+    // 17:00 - 20:00 WIB (3 jam malam = Rp1.575.000) -> DP tetap Rp250.000
+    expect(
+      calculateMinimumDp(1_575_000, tieredPolicy, {
+        startAt: new Date('2026-12-03T17:00:00+07:00'),
+        endAt: new Date('2026-12-03T20:00:00+07:00'),
+      }),
+    ).toBe(250_000);
+
+    // 22:00 - 24:00 WIB -> DP tetap Rp250.000
+    expect(
+      calculateMinimumDp(1_100_000, tieredPolicy, {
+        selectedHours: [22, 23],
+      }),
+    ).toBe(250_000);
   });
 });

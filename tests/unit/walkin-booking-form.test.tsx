@@ -9,11 +9,12 @@ function buildSchedule(date: string): DayScheduleResponse {
     date,
     isOpen: true,
     minBookingHours: 1,
-    maxBookingHours: 2,
+    maxBookingHours: 3,
     maxAdvanceDays: 30,
-    dpMode: 'PERCENT',
+    dpMode: 'FIXED',
     dpMinPercent: 30,
-    dpMinAmount: 100_000,
+    dpMinAmount: 150_000,
+    dpNightMinAmount: 250_000,
     holdMinutes: 15,
     slots: [
       {
@@ -32,7 +33,7 @@ function buildSchedule(date: string): DayScheduleResponse {
         endIso: `${date}T13:00:00Z`,
         label: '19:00–20:00',
         status: 'AVAILABLE',
-        pricePerHour: 450_000,
+        pricePerHour: 525_000,
         isPeak: true,
       },
       {
@@ -41,7 +42,16 @@ function buildSchedule(date: string): DayScheduleResponse {
         endIso: `${date}T14:00:00Z`,
         label: '20:00–21:00',
         status: 'AVAILABLE',
-        pricePerHour: 450_000,
+        pricePerHour: 525_000,
+        isPeak: true,
+      },
+      {
+        hour: 21,
+        startIso: `${date}T14:00:00Z`,
+        endIso: `${date}T15:00:00Z`,
+        label: '21:00–22:00',
+        status: 'AVAILABLE',
+        pricePerHour: 525_000,
         isPeak: true,
       },
     ],
@@ -99,7 +109,7 @@ describe('WalkinBookingForm (Booking di Tempat Kasir)', () => {
     );
 
     // Indikator & status slot awal
-    expect(screen.getByText('2 Slot Kosong')).toBeInTheDocument();
+    expect(screen.getByText('3 Slot Kosong')).toBeInTheDocument();
     expect(screen.getByText('1 Terisi / Tutup')).toBeInTheDocument();
     expect(screen.getByText('Ringkasan Kasir')).toBeInTheDocument();
 
@@ -120,11 +130,12 @@ describe('WalkinBookingForm (Booking di Tempat Kasir)', () => {
       'Garuda Muda FC',
     );
 
-    // Pilih 2 jam berurutan (19:00 & 20:00)
+    // Pilih 3 jam berurutan (19:00–22:00)
     fireEvent.click(screen.getByRole('button', { name: /19:00–20:00/i }));
     fireEvent.click(screen.getByRole('button', { name: /20:00–21:00/i }));
+    fireEvent.click(screen.getByRole('button', { name: /21:00–22:00/i }));
     expect(screen.getByText('Rincian Tarif')).toBeInTheDocument();
-    expect(screen.getByText(/19:00–21:00 \(2j\)/)).toBeInTheDocument();
+    expect(screen.getByText(/19:00–22:00 \(3j\)/)).toBeInTheDocument();
 
     // Pilih metode Transfer Bank Manual -> tampil info rekening Owner
     fireEvent.click(screen.getByRole('button', { name: /Transfer Bank Manual/i }));
@@ -133,14 +144,14 @@ describe('WalkinBookingForm (Booking di Tempat Kasir)', () => {
     expect(screen.getByText('Indra Achdiat')).toBeInTheDocument();
     expect(submitBtn).not.toBeDisabled();
 
-    // Pilih skema Bayar DP & klik preset 50%
+    // Pilih skema Bayar DP -> DP tetap jam malam = Rp250.000, lalu klik preset 50%
     fireEvent.click(screen.getByRole('button', { name: /Bayar DP/i }));
     const cashInput = document.querySelector('#walkinCashAmount') as HTMLInputElement;
     expect(cashInput).toBeInTheDocument();
-    expect(cashInput.value).toBe('270000'); // 30% dari 900.000
+    expect(cashInput.value).toBe('250000');
 
     fireEvent.click(screen.getByRole('button', { name: /50%/i }));
-    expect(cashInput.value).toBe('450000');
+    expect(cashInput.value).toBe('788000');
     expect(screen.getByText('Sisa Pelunasan Nanti')).toBeInTheDocument();
 
     // Uji tombol cepat Besok

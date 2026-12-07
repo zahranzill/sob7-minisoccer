@@ -111,7 +111,7 @@ export function WalkinBookingForm({
   });
 
   const sortedHours = useMemo(() => [...selectedHours].sort((a, b) => a - b), [selectedHours]);
-  const maxBookingHours = schedule?.maxBookingHours ?? 2;
+  const maxBookingHours = schedule?.maxBookingHours ?? 3;
   const isLateNight22Selected =
     sortedHours.length === 1 && sortedHours[0] === 22 && maxBookingHours >= 2;
   const lateNightExtension = schedule?.lateNightExtension;
@@ -147,12 +147,17 @@ export function WalkinBookingForm({
 
   const minDpAmount = useMemo(() => {
     if (!schedule || totalAmount <= 0) return 0;
-    return calculateMinimumDp(totalAmount, {
-      mode: schedule.dpMode,
-      minPercent: schedule.dpMinPercent,
-      minAmount: schedule.dpMinAmount,
-    });
-  }, [schedule, totalAmount]);
+    return calculateMinimumDp(
+      totalAmount,
+      {
+        mode: schedule.dpMode,
+        minPercent: schedule.dpMinPercent,
+        minAmount: schedule.dpMinAmount,
+        nightMinAmount: schedule.dpNightMinAmount,
+      },
+      { selectedHours: selectedSlotItems.map((s) => s.hour) },
+    );
+  }, [schedule, totalAmount, selectedSlotItems]);
 
   const halfAmount = useMemo(
     () => (totalAmount > 0 ? Math.round(totalAmount / 2 / 1000) * 1000 : 0),
@@ -476,8 +481,7 @@ export function WalkinBookingForm({
                     Pilih Tanggal &amp; Jam Bermain
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Pilih 1 jam atau 2 jam bersebelahan (maksimal {maxBookingHours} jam per
-                    transaksi).
+                    Pilih minimal 1 jam hingga {maxBookingHours} jam bersebelahan per transaksi.
                   </p>
                 </div>
               </div>
@@ -666,7 +670,7 @@ export function WalkinBookingForm({
                         {hoursCount} jam)
                       </strong>
                       {sortedHours.length < maxBookingHours && !isLateNight22Selected
-                        ? ' · Klik 1 jam bersebelahan lagi jika ingin 2 jam.'
+                        ? ` · Klik jam bersebelahan lagi jika ingin menambah durasi (maks ${maxBookingHours} jam).`
                         : ''}
                     </span>
                   </div>

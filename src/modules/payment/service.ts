@@ -174,11 +174,16 @@ export async function getBookingPaymentOverview(
       ]);
 
       const bounds = parseTstzrangeBounds(row.time_range);
-      const minDpAmount = calculateMinimumDp(row.total_amount, {
-        mode: settings.dpMode,
-        minPercent: settings.dpMinPercent,
-        minAmount: settings.dpMinAmount,
-      });
+      const minDpAmount = calculateMinimumDp(
+        row.total_amount,
+        {
+          mode: settings.dpMode,
+          minPercent: settings.dpMinPercent,
+          minAmount: settings.dpMinAmount,
+          nightMinAmount: settings.dpNightMinAmount,
+        },
+        bounds ?? undefined,
+      );
 
       const payments: PaymentRecordItem[] = paymentsRes.rows.map((p) => ({
         id: p.id,
@@ -270,6 +275,7 @@ export async function createOrGetPaymentCharge(
         id: string;
         code: string;
         status: BookingStatus;
+        time_range?: string;
         total_amount: number;
         paid_amount: number;
         planned_pay_amount: number | null;
@@ -278,7 +284,7 @@ export async function createOrGetPaymentCharge(
         customer_phone: string;
       }>(
         `SELECT
-           id, code, status, total_amount, paid_amount, planned_pay_amount,
+           id, code, status, time_range::text, total_amount, paid_amount, planned_pay_amount,
            expires_at, customer_name, customer_phone
          FROM bookings
          WHERE upper(code) = upper($1)
@@ -309,11 +315,17 @@ export async function createOrGetPaymentCharge(
       }
 
       const settings = await getVenueSettings(client);
-      const minDp = calculateMinimumDp(booking.total_amount, {
-        mode: settings.dpMode,
-        minPercent: settings.dpMinPercent,
-        minAmount: settings.dpMinAmount,
-      });
+      const bounds = booking.time_range ? parseTstzrangeBounds(booking.time_range) : null;
+      const minDp = calculateMinimumDp(
+        booking.total_amount,
+        {
+          mode: settings.dpMode,
+          minPercent: settings.dpMinPercent,
+          minAmount: settings.dpMinAmount,
+          nightMinAmount: settings.dpNightMinAmount,
+        },
+        bounds ?? undefined,
+      );
       const remaining = Math.max(0, booking.total_amount - booking.paid_amount);
 
       if (remaining <= 0) {
@@ -552,6 +564,7 @@ export async function submitManualTransferProof(
         id: string;
         code: string;
         status: BookingStatus;
+        time_range?: string;
         total_amount: number;
         paid_amount: number;
         planned_pay_amount: number | null;
@@ -560,7 +573,7 @@ export async function submitManualTransferProof(
         expires_at: Date | null;
       }>(
         `SELECT
-           id, code, status, total_amount, paid_amount, planned_pay_amount,
+           id, code, status, time_range::text, total_amount, paid_amount, planned_pay_amount,
            customer_name, customer_phone, expires_at
          FROM bookings
          WHERE upper(code) = upper($1)
@@ -663,11 +676,17 @@ export async function submitManualTransferProof(
         }
 
         const settings = await getVenueSettings(client);
-        const minDp = calculateMinimumDp(booking.total_amount, {
-          mode: settings.dpMode,
-          minPercent: settings.dpMinPercent,
-          minAmount: settings.dpMinAmount,
-        });
+        const bounds = booking.time_range ? parseTstzrangeBounds(booking.time_range) : null;
+        const minDp = calculateMinimumDp(
+          booking.total_amount,
+          {
+            mode: settings.dpMode,
+            minPercent: settings.dpMinPercent,
+            minAmount: settings.dpMinAmount,
+            nightMinAmount: settings.dpNightMinAmount,
+          },
+          bounds ?? undefined,
+        );
         const newType: PaymentType = booking.status === 'PENDING_PAYMENT' ? 'DP' : 'PELUNASAN';
         const planned = booking.planned_pay_amount ?? minDp;
         const newAmount =

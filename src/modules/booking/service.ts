@@ -148,11 +148,16 @@ export async function createCustomerBooking(
           holidays,
         });
 
-        const minDpAmount = calculateMinimumDp(priceQuote.totalAmount, {
-          mode: settings.dpMode,
-          minPercent: settings.dpMinPercent,
-          minAmount: settings.dpMinAmount,
-        });
+        const minDpAmount = calculateMinimumDp(
+          priceQuote.totalAmount,
+          {
+            mode: settings.dpMode,
+            minPercent: settings.dpMinPercent,
+            minAmount: settings.dpMinAmount,
+            nightMinAmount: settings.dpNightMinAmount,
+          },
+          { startAt, endAt },
+        );
 
         const plannedPayAmount =
           paymentChoice === 'FULL' ? priceQuote.totalAmount : (dpAmount ?? minDpAmount);

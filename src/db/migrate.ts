@@ -5,16 +5,47 @@ import { createPool } from './pool';
 
 const MIGRATIONS_DIR = path.resolve(process.cwd(), 'src/db/migrations');
 
-function loadLocalEnv(): void {
-  const envPath = path.resolve(process.cwd(), '.env');
-  if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(envPath);
+function readEnvVarsFromFile(fileName: string): Record<string, string> {
+  const filePath = path.resolve(process.cwd(), fileName);
+  if (!fs.existsSync(filePath)) return {};
+
+  const out: Record<string, string> = {};
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    out[key] = val;
   }
+  return out;
 }
 
 export function getMigrationConnectionString(): string {
-  loadLocalEnv();
-  const url = process.env.DATABASE_MIGRATION_URL || process.env.DATABASE_URL;
+  if (process.env.DATABASE_MIGRATION_URL) {
+    return process.env.DATABASE_MIGRATION_URL;
+  }
+
+  // Samakan prioritas environment dengan Next.js: .env.local menimpa .env agar target DB konsisten
+  const envLocal = readEnvVarsFromFile('.env.local');
+  const envLocalDb =
+    envLocal.DATABASE_MIGRATION_URL || envLocal.DATABASE_URL_UNPOOLED || envLocal.DATABASE_URL;
+  if (envLocalDb) {
+    return envLocalDb;
+  }
+
+  if (process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL) {
+    return process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL!;
+  }
+
+  const envBase = readEnvVarsFromFile('.env');
+  const url =
+    envBase.DATABASE_MIGRATION_URL || envBase.DATABASE_URL_UNPOOLED || envBase.DATABASE_URL;
   if (!url) {
     throw new Error(
       'DATABASE_MIGRATION_URL atau DATABASE_URL harus diisi untuk menjalankan migrasi',

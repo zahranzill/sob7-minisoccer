@@ -5,6 +5,7 @@ import type { BookingStatus, PaymentRecordStatus, PaymentStatus } from '@/db/typ
 import { writeAuditLog } from '@/lib/audit';
 import { logger } from '@/lib/logger';
 import { calculateMinimumDp } from '@/modules/booking/pricing';
+import { parseTstzrangeBounds } from '@/modules/booking/schedule';
 import { deductBookingWaterInTx } from '@/modules/inventory/service';
 import { getVenueSettings } from '@/modules/venue/service';
 import type { PaymentProvider } from './provider';
@@ -334,11 +335,17 @@ export async function processPaymentWebhook(
       }
 
       const settings = await getVenueSettings(client);
-      const minDp = calculateMinimumDp(booking.total_amount, {
-        mode: settings.dpMode,
-        minPercent: settings.dpMinPercent,
-        minAmount: settings.dpMinAmount,
-      });
+      const bounds = booking.time_range ? parseTstzrangeBounds(booking.time_range) : null;
+      const minDp = calculateMinimumDp(
+        booking.total_amount,
+        {
+          mode: settings.dpMode,
+          minPercent: settings.dpMinPercent,
+          minAmount: settings.dpMinAmount,
+          nightMinAmount: settings.dpNightMinAmount,
+        },
+        bounds ?? undefined,
+      );
 
       let nextBookingStatus: BookingStatus = booking.status;
 

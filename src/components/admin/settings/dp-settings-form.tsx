@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState } from 'react';
 import { motion } from 'framer-motion';
 import { Banknote, CalendarClock, Clock, Save } from 'lucide-react';
 import { updateDpSettingsAction } from '@/modules/venue/actions';
@@ -11,7 +11,6 @@ import { Input } from '@/components/ui/input';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 
 export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) {
-  const [dpMode, setDpMode] = useState<'PERCENT' | 'FIXED'>(settings.dpMode);
   const [state, formAction, isPending] = useActionState<ActionState | undefined, FormData>(
     updateDpSettingsAction,
     undefined,
@@ -48,47 +47,25 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
             </span>
             <div>
               <h2 className="text-base font-bold text-slate-900">Aturan Uang Muka (DP)</h2>
-              <p className="text-xs text-slate-500">Besar DP minimum yang wajib dibayar di awal</p>
+              <p className="text-xs text-slate-500">
+                Tanpa minimal DP persenan — DP ditentukan nominal tetap berdasarkan sesi jam bermain
+                (sama untuk Weekday &amp; Weekend)
+              </p>
             </div>
           </div>
 
+          <input type="hidden" name="dpMode" value="FIXED" />
+          <input type="hidden" name="dpMinPercent" value={settings.dpMinPercent || 30} />
+
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="dpMode">Metode Perhitungan DP Minimum</FieldLabel>
-              <select
-                id="dpMode"
-                name="dpMode"
-                value={dpMode}
-                onChange={(e) => setDpMode(e.target.value as 'PERCENT' | 'FIXED')}
-                className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-              >
-                <option value="PERCENT">Persentase dari Total (%)</option>
-                <option value="FIXED">Nominal Tetap (Rp)</option>
-              </select>
-            </Field>
+            <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs font-medium text-blue-900">
+              Sistem menerapkan <strong>DP Nominal Tetap</strong> berdasarkan jam bermain (tidak ada
+              minimal DP persenan).
+            </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="dpMinPercent">DP Minimum Persen (%)</FieldLabel>
-                <Input
-                  id="dpMinPercent"
-                  name="dpMinPercent"
-                  type="number"
-                  min={1}
-                  max={100}
-                  required
-                  defaultValue={settings.dpMinPercent}
-                />
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Dipakai jika metode perhitungan memilih Persentase (%).
-                </p>
-                {state?.fieldErrors?.dpMinPercent?.[0] && (
-                  <FieldError>{state.fieldErrors.dpMinPercent[0]}</FieldError>
-                )}
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="dpMinAmount">DP Minimum Nominal (Rp)</FieldLabel>
+                <FieldLabel htmlFor="dpMinAmount">DP Jam 07:00 – 17:00 (Rp)</FieldLabel>
                 <Input
                   id="dpMinAmount"
                   name="dpMinAmount"
@@ -99,10 +76,29 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
                   defaultValue={settings.dpMinAmount}
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Dipakai jika metode perhitungan memilih Nominal Tetap (Rp).
+                  Berlaku untuk Weekday maupun Weekend pada sesi Pagi &amp; Sore.
                 </p>
                 {state?.fieldErrors?.dpMinAmount?.[0] && (
                   <FieldError>{state.fieldErrors.dpMinAmount[0]}</FieldError>
+                )}
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="dpNightMinAmount">DP Jam 17:00 – 23:00 (Rp)</FieldLabel>
+                <Input
+                  id="dpNightMinAmount"
+                  name="dpNightMinAmount"
+                  type="number"
+                  min={1000}
+                  step={1000}
+                  required
+                  defaultValue={settings.dpNightMinAmount ?? 250000}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Berlaku untuk Weekday maupun Weekend pada sesi Malam hingga tutup.
+                </p>
+                {state?.fieldErrors?.dpNightMinAmount?.[0] && (
+                  <FieldError>{state.fieldErrors.dpNightMinAmount[0]}</FieldError>
                 )}
               </Field>
             </div>

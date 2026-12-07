@@ -16,8 +16,6 @@ import {
 import { createBookingAction, type CreateBookingActionState } from '@/modules/booking/actions';
 import type { HourlyPriceSegment } from '@/modules/booking/pricing';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Field, FieldLabel } from '@/components/ui/field';
 
 function formatReadableDate(isoDate: string): string {
   const parsed = new Date(`${isoDate}T00:00:00+07:00`);
@@ -51,27 +49,13 @@ export function BookingCheckoutForm({
   breakdown: HourlyPriceSegment[];
 }) {
   const [paymentChoice, setPaymentChoice] = useState<'DP' | 'FULL'>('DP');
-  const [dpAmount, setDpAmount] = useState<number>(minDpAmount);
   const [state, formAction, isPending] = useActionState<
     CreateBookingActionState | undefined,
     FormData
   >(createBookingAction, undefined);
 
-  const clampedDp = Math.min(Math.max(dpAmount || minDpAmount, minDpAmount), totalAmount);
-  const payNowAmount = paymentChoice === 'FULL' ? totalAmount : clampedDp;
+  const payNowAmount = paymentChoice === 'FULL' ? totalAmount : minDpAmount;
   const remainingLaterAmount = Math.max(0, totalAmount - payNowAmount);
-
-  const dp75 = Math.min(
-    totalAmount,
-    Math.max(minDpAmount, Math.round((totalAmount * 0.75) / 1000) * 1000),
-  );
-  const dpHalf = Math.min(
-    totalAmount,
-    Math.max(minDpAmount, Math.round((totalAmount * 0.5) / 1000) * 1000),
-  );
-  const presetOptions = Array.from(new Set([minDpAmount, dpHalf, dp75]))
-    .filter((v) => v >= minDpAmount && v < totalAmount)
-    .sort((a, b) => a - b);
 
   return (
     <div className="grid gap-6 lg:grid-cols-3 lg:gap-8">
@@ -162,8 +146,9 @@ export function BookingCheckoutForm({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Tarif berlaku sama setiap hari (hari kerja, akhir pekan, dan tanggal merah —
-                dibedakan berdasarkan sesi Pagi, Sore &amp; Malam).
+                Tarif dibedakan antara Weekday (Senin–Jumat) dan Weekend/Hari Libur (Sabtu–Minggu)
+                serta sesi Pagi (07:00–14:00), Sore (14:00–17:00), dan Malam (17:00–23:00). DP tetap
+                sama di semua hari (Rp150.000 jam 07:00–17:00 · Rp250.000 jam 17:00–23:00).
               </p>
               <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-900">
                 <Sparkles className="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -253,7 +238,7 @@ export function BookingCheckoutForm({
                     <p className="font-bold text-slate-900">Bayar DP (Uang Muka)</p>
                   </div>
                   <p className="text-xs text-slate-600">
-                    Mulai dari{' '}
+                    Bayar DP tetap sebesar{' '}
                     <strong className="text-blue-700">
                       Rp{minDpAmount.toLocaleString('id-ID')}
                     </strong>
@@ -294,52 +279,6 @@ export function BookingCheckoutForm({
                 </div>
               </label>
             </div>
-
-            {paymentChoice === 'DP' && (
-              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-                <Field>
-                  <FieldLabel htmlFor="dpAmount">Nominal DP yang Dibayarkan (Rp)</FieldLabel>
-                  <Input
-                    id="dpAmount"
-                    name="dpAmount"
-                    type="number"
-                    min={minDpAmount}
-                    max={totalAmount}
-                    step={1000}
-                    value={dpAmount}
-                    onChange={(e) => setDpAmount(Number(e.target.value))}
-                    className="bg-white font-semibold"
-                    required
-                  />
-                </Field>
-
-                {presetOptions.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium text-slate-500">Pilih cepat:</span>
-                    {presetOptions.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setDpAmount(preset)}
-                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                          dpAmount === preset
-                            ? 'border-blue-600 bg-blue-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
-                        }`}
-                      >
-                        {preset === minDpAmount ? 'Minimal DP: ' : ''}
-                        Rp{preset.toLocaleString('id-ID')}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-
-                <p className="text-xs text-slate-500">
-                  Rentang DP yang diizinkan: Rp{minDpAmount.toLocaleString('id-ID')} s/d Rp
-                  {totalAmount.toLocaleString('id-ID')}.
-                </p>
-              </div>
-            )}
           </div>
 
           <div className="rounded-2xl border border-amber-200 bg-amber-50/75 p-4 space-y-3">

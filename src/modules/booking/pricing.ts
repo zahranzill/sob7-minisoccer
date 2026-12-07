@@ -26,6 +26,16 @@ export interface DpPolicyInput {
   mode: 'PERCENT' | 'FIXED';
   minPercent: number;
   minAmount: number;
+  nightMinAmount?: number;
+}
+
+export interface DpTimeContext {
+  startAt?: Date;
+  endAt?: Date;
+  selectedHours?: number[];
+  startHour?: number;
+  hours?: number;
+  isNightSession?: boolean;
 }
 
 export interface HourlyPriceSegment {
@@ -241,10 +251,47 @@ export function calculateBookingPrice(params: {
   };
 }
 
+export function bookingTouchesNightDpWindow(context?: DpTimeContext): boolean {
+  if (!context) return false;
+  if (context.isNightSession !== undefined) {
+    return context.isNightSession;
+  }
+  if (context.selectedHours && context.selectedHours.length > 0) {
+    return context.selectedHours.some((h) => h >= 17);
+  }
+  if (typeof context.startHour === 'number') {
+    const count = Math.max(1, Math.trunc(context.hours ?? 1));
+    for (let i = 0; i < count; i += 1) {
+      if (context.startHour + i >= 17) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (context.startAt && context.endAt) {
+    for (
+      let cursorMs = context.startAt.getTime();
+      cursorMs < context.endAt.getTime();
+      cursorMs += ONE_HOUR_MS
+    ) {
+      const parts = getJakartaParts(new Date(cursorMs));
+      if (parts.hour >= 17) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Menghitung DP minimum (dibulatkan ke atas ke rupiah penuh).
+ * Untuk mode FIXED, mendukung nominal khusus sesi malam (mulai pukul 17:00 WIB).
  */
-export function calculateMinimumDp(totalAmount: number, dpPolicy: DpPolicyInput): number {
+export function calculateMinimumDp(
+  totalAmount: number,
+  dpPolicy: DpPolicyInput,
+  context?: DpTimeContext,
+): number {
   if (totalAmount <= 0) {
     return 0;
   }
@@ -254,5 +301,9 @@ export function calculateMinimumDp(totalAmount: number, dpPolicy: DpPolicyInput)
     return Math.min(totalAmount, Math.ceil(raw));
   }
 
-  return Math.min(totalAmount, Math.ceil(dpPolicy.minAmount));
+  const baseDp = dpPolicy.minAmount;
+  const nightDp = dpPolicy.nightMinAmount ?? baseDp;
+  const targetDp = bookingTouchesNightDpWindow(context) ? Math.max(baseDp, nightDp) : baseDp;
+
+  return Math.min(totalAmount, Math.ceil(targetDp));
 }

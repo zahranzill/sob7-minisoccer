@@ -25,7 +25,7 @@ async function AdminStokAirContent() {
       <AdminPageBanner
         eyebrow="Fasilitas Minuman Pelanggan Booking"
         title="Pengelolaan Stok Air per Dus"
-        description="Kelola stok dus air minum gratis pelanggan booking. Otomatis berkurang 1 dus untuk 1 jam dan 2 dus untuk 2 jam saat pelunasan atau check-in."
+        description="Kelola stok dus air minum gratis pelanggan booking. Otomatis berkurang 1 dus per jam bermain (1–3 dus) saat pelunasan atau check-in."
       />
 
       <WaterStockPanel overview={res.data} />

@@ -24,6 +24,7 @@ export interface VenueSettingsRecord {
   dpMode: 'PERCENT' | 'FIXED';
   dpMinPercent: number;
   dpMinAmount: number;
+  dpNightMinAmount?: number;
   settlementDeadlineHours: number;
   holdMinutes: number;
   minBookingHours: number;

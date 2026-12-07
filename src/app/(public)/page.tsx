@@ -35,9 +35,11 @@ async function HomeContent() {
           timezone="Asia/Jakarta"
           startingPrice={null}
           sampleMinDp={null}
-          dpSummaryLabel="DP Fleksibel"
+          dpSummaryLabel="DP Rp150rb / Rp250rb"
+          dpDayAmount={150_000}
+          dpNightAmount={250_000}
           minBookingHours={1}
-          maxBookingHours={2}
+          maxBookingHours={3}
           holdMinutes={5}
           todayHoursLabel="07:00 – 23:00"
           todayIsOpen={null}
@@ -53,11 +55,11 @@ async function HomeContent() {
         <AthleticTicker
           items={[
             '1 Booking Free Wasit & Minuman 1 Karton',
-            'Tarif Sama Setiap Hari (Pagi, Sore & Malam)',
+            'Tarif Weekday Mulai Rp325rb • Weekend Mulai Rp350rb',
+            'DP Tetap Rp150rb (07–17) & Rp250rb (17–23)',
+            'Maksimal Booking 3 Jam',
             'Booking Real-Time',
             'Anti Bentrok Jadwal',
-            'Rumput Sintetis Pro',
-            'Lampu Malam Stadion',
           ]}
         />
 
@@ -117,15 +119,23 @@ async function HomeContent() {
       ? `${todayOperating.openTime.slice(0, 5)} – ${todayOperating.closeTime.slice(0, 5)}`
       : 'Tutup';
 
+  const dayDp = settings.dpMinAmount;
+  const nightDp = settings.dpNightMinAmount ?? settings.dpMinAmount;
   const dpSummaryLabel =
     settings.dpMode === 'FIXED'
-      ? `Min ${formatIdr(settings.dpMinAmount)}`
+      ? nightDp > dayDp
+        ? `DP ${formatIdr(dayDp)} / ${formatIdr(nightDp)}`
+        : `Min ${formatIdr(dayDp)}`
       : `Min ${settings.dpMinPercent}%`;
 
   const tickerItems = [
     ...settings.facilities,
     '1 Booking Free Wasit & Minuman 1 Karton',
-    'Tarif Sama Weekday, Weekend & Tanggal Merah',
+    'Tarif Khusus Weekday & Weekend / Libur',
+    settings.dpMode === 'FIXED' && nightDp > dayDp
+      ? `DP Tetap ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (17–23)`
+      : `DP Tetap ${formatIdr(dayDp)}`,
+    `Maksimal Booking ${settings.maxBookingHours} Jam`,
     'Booking Slot Real-Time',
     'Anti Bentrok Jadwal',
     `Hold Pembayaran ${settings.holdMinutes} Menit`,
@@ -145,6 +155,8 @@ async function HomeContent() {
         startingPrice={startingPrice}
         sampleMinDp={sampleMinDp}
         dpSummaryLabel={dpSummaryLabel}
+        dpDayAmount={settings.dpMode === 'FIXED' ? dayDp : null}
+        dpNightAmount={settings.dpMode === 'FIXED' ? nightDp : null}
         minBookingHours={settings.minBookingHours}
         maxBookingHours={settings.maxBookingHours}
         holdMinutes={settings.holdMinutes}
@@ -191,6 +203,7 @@ async function HomeContent() {
         dpMode={settings.dpMode}
         dpMinPercent={settings.dpMinPercent}
         dpMinAmount={settings.dpMinAmount}
+        dpNightMinAmount={settings.dpNightMinAmount}
       />
 
       <FacilitiesSection facilities={settings.facilities} />
@@ -203,6 +216,7 @@ async function HomeContent() {
         dpMode={settings.dpMode}
         dpMinPercent={settings.dpMinPercent}
         dpMinAmount={settings.dpMinAmount}
+        dpNightMinAmount={settings.dpNightMinAmount}
         settlementDeadlineHours={settings.settlementDeadlineHours}
         holdMinutes={settings.holdMinutes}
       />

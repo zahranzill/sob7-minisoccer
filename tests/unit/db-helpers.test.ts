@@ -1,8 +1,18 @@
-import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
 import { BOOKING_CODE_ALPHABET, generateBookingCode, isValidBookingCode } from '@/lib/booking-code';
 import { withDbContext } from '@/db/context';
+import { getMigrationConnectionString } from '@/db/migrate';
 import { resolvePoolConfig } from '@/db/pool';
+import { getVenueSettings } from '@/modules/venue/service';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe('booking code generator', () => {
   it('generates 6-8 character codes without ambiguous characters O/0 or I/1', () => {
@@ -115,5 +125,74 @@ describe('resolvePoolConfig cloud/serverless SSL & timeout', () => {
     expect(cfg.max).toBe(5);
     expect(cfg.idleTimeoutMillis).toBe(10_000);
     vi.unstubAllEnvs();
+  });
+});
+
+describe('getMigrationConnectionString & getVenueSettings resilience', () => {
+  it('prefers .env.local DB URL over .env DATABASE_MIGRATION_URL to stay aligned with Next.js', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sob7-env-'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDir, '.env'),
+        'DATABASE_MIGRATION_URL=postgresql://local:pass@localhost:5432/sob7_mini_soccer\nDATABASE_URL=postgresql://app:pass@localhost:5432/sob7_mini_soccer\n',
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, '.env.local'),
+        'DATABASE_URL=postgresql://cloud:pass@ep-pooler.neon.tech/neondb\nDATABASE_URL_UNPOOLED=postgresql://cloud:pass@ep-direct.neon.tech/neondb\n',
+      );
+      vi.stubEnv('DATABASE_MIGRATION_URL', '');
+      vi.stubEnv('DATABASE_URL', '');
+      vi.stubEnv('DATABASE_URL_UNPOOLED', '');
+      vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+
+      expect(getMigrationConnectionString()).toBe(
+        'postgresql://cloud:pass@ep-direct.neon.tech/neondb',
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back cleanly in getVenueSettings if dp_night_min_amount column is not yet migrated', async () => {
+    const legacyRow = {
+      id: 1,
+      name: 'SOB.7 Mini Soccer',
+      address: 'Jl. Contoh',
+      description: null,
+      lat: null,
+      lng: null,
+      map_url: null,
+      photos: [],
+      facilities: [],
+      whatsapp_number: '6285284661686',
+      timezone: 'Asia/Jakarta',
+      dp_mode: 'FIXED',
+      dp_min_percent: 30,
+      dp_min_amount: 150_000,
+      settlement_deadline_hours: 24,
+      hold_minutes: 5,
+      min_booking_hours: 1,
+      max_booking_hours: 3,
+      max_advance_days: 30,
+      policy_version: 'v1',
+      is_active: true,
+      updated_at: new Date('2026-12-06T00:00:00Z'),
+    };
+
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('dp_night_min_amount')) {
+        const err = new Error('column "dp_night_min_amount" does not exist') as Error & {
+          code?: string;
+        };
+        err.code = '42703';
+        throw err;
+      }
+      return { rows: [legacyRow] };
+    });
+
+    const settings = await getVenueSettings({ query } as unknown as Pool);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(settings.dpMinAmount).toBe(150_000);
+    expect(settings.dpNightMinAmount).toBe(150_000);
   });
 });

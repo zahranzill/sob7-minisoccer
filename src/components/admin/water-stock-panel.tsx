@@ -162,10 +162,10 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
         <div>
           <p className="font-bold">Aturan Otomatis Air Minum per Dus untuk Pelanggan Booking</p>
           <p className="mt-0.5 text-sky-900/90">
-            <strong>1 Jam Booking = 1 Dus Air</strong> (jika pelanggan membooking{' '}
-            <strong>2 jam = 2 dus</strong>). Stok air otomatis berkurang <strong>1 kali</strong> per
-            booking saat pelanggan <strong>melunasi pembayaran</strong> atau{' '}
-            <strong>melakukan check-in</strong> di loket.
+            <strong>1 Jam Booking = 1 Dus Air</strong> (misalnya booking{' '}
+            <strong>2 jam = 2 dus</strong>, <strong>3 jam = 3 dus</strong>). Stok air otomatis
+            berkurang <strong>1 kali</strong> per booking saat pelanggan{' '}
+            <strong>melunasi pembayaran</strong> atau <strong>melakukan check-in</strong> di loket.
           </p>
         </div>
       </div>
@@ -351,8 +351,8 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
               Pemakaian Air per Booking Pelanggan
             </h2>
             <p className="text-xs text-slate-500">
-              Otomatis berkurang 1 dus untuk booking 1 jam, atau 2 dus untuk booking 2 jam saat
-              pelunasan / check-in.
+              Otomatis berkurang 1 dus per jam bermain (1–3 dus per booking) saat pelunasan /
+              check-in.
             </p>
           </div>
           <Badge variant="outline" className="border-slate-200 bg-slate-50">

@@ -58,6 +58,7 @@ export interface DayScheduleResponse {
   dpMode: 'PERCENT' | 'FIXED';
   dpMinPercent: number;
   dpMinAmount: number;
+  dpNightMinAmount?: number;
   holdMinutes: number;
   slots: ScheduleSlotItem[];
   lateNightExtension?: LateNightExtensionInfo;
@@ -413,6 +414,7 @@ export async function getDayScheduleFromDb(
     dpMode: settings.dpMode,
     dpMinPercent: settings.dpMinPercent,
     dpMinAmount: settings.dpMinAmount,
+    dpNightMinAmount: settings.dpNightMinAmount ?? settings.dpMinAmount,
     holdMinutes: settings.holdMinutes,
     slots,
     lateNightExtension,
@@ -474,11 +476,16 @@ export async function getHomeOverviewFromDb(
 
   const sampleMinDp =
     startingPrice !== null
-      ? calculateMinimumDp(startingPrice, {
-          mode: settings.dpMode,
-          minPercent: settings.dpMinPercent,
-          minAmount: settings.dpMinAmount,
-        })
+      ? calculateMinimumDp(
+          startingPrice,
+          {
+            mode: settings.dpMode,
+            minPercent: settings.dpMinPercent,
+            minAmount: settings.dpMinAmount,
+            nightMinAmount: settings.dpNightMinAmount,
+          },
+          { isNightSession: false },
+        )
       : null;
 
   return {

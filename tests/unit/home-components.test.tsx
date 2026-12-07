@@ -81,9 +81,46 @@ describe('Homepage UI components', () => {
     ).toBe(true);
     expect(
       imgs.some((img) =>
-        decodeURIComponent(img.getAttribute('src') ?? '').includes('lapangan-sob7-arena.jpg'),
+        decodeURIComponent(img.getAttribute('src') ?? '').includes('lapangan-sob7-arena2.jpeg'),
       ),
     ).toBe(true);
+    expect(screen.getByText('Min 30%')).toBeInTheDocument();
+  });
+
+  it('renders tiered fixed DP cleanly inside the HeroShowcase scoreboard strip without wrapping', () => {
+    render(
+      <HeroShowcase
+        venueName="SOB.7 Mini Soccer"
+        description="Lapangan mini soccer standar terbaik."
+        address="Jl. Contoh No. 7"
+        timezone="Asia/Jakarta"
+        startingPrice={325_000}
+        sampleMinDp={150_000}
+        dpSummaryLabel="DP Rp 150.000 / Rp 250.000"
+        dpDayAmount={150_000}
+        dpNightAmount={250_000}
+        minBookingHours={1}
+        maxBookingHours={3}
+        holdMinutes={5}
+        todayHoursLabel="07:00 – 23:00"
+        todayIsOpen={true}
+        todayAvailableCount={10}
+        tomorrowAvailableCount={16}
+        todayDate="2026-12-06"
+        tomorrowDate="2026-12-07"
+        waHref="https://wa.me/6281100000002"
+        mapHref="https://maps.google.com/?q=-6.2,106.8"
+        hasLiveDb={true}
+      />,
+    );
+
+    const tieredBox = screen.getByTestId('hero-dp-tiered');
+    expect(tieredBox).toBeInTheDocument();
+    expect(tieredBox).toHaveTextContent('Jam 07–17');
+    expect(tieredBox).toHaveTextContent('Rp150rb');
+    expect(tieredBox).toHaveTextContent('Jam 17–23');
+    expect(tieredBox).toHaveTextContent('Rp250rb');
+    expect(screen.queryByText(/DP Rp 150\.000 \/ Rp 250\.000/)).not.toBeInTheDocument();
   });
 
   it('switches day tabs and filters peak slots in LiveAvailabilityTabs', () => {
@@ -129,7 +166,7 @@ describe('Homepage UI components', () => {
     expect(screen.queryByText('10:00')).not.toBeInTheDocument();
   });
 
-  it('displays unified 3-tier daily pricing (Pagi, Sore & Malam) and highlights today operating hour', () => {
+  it('displays Weekday (325/425/525) & Weekend (350/450/550) pricing with fixed DP tiers and highlights today operating hour', () => {
     const rules: PricingRuleRecord[] = [
       {
         id: '1',
@@ -139,7 +176,7 @@ describe('Homepage UI components', () => {
         isPeak: false,
         startTime: '07:00:00',
         endTime: '14:00:00',
-        pricePerHour: 350_000,
+        pricePerHour: 325_000,
         validFrom: '2026-01-01',
         validTo: null,
         isActive: true,
@@ -152,7 +189,7 @@ describe('Homepage UI components', () => {
         isPeak: false,
         startTime: '14:00:00',
         endTime: '17:00:00',
-        pricePerHour: 450_000,
+        pricePerHour: 425_000,
         validFrom: '2026-01-01',
         validTo: null,
         isActive: true,
@@ -170,6 +207,45 @@ describe('Homepage UI components', () => {
         validTo: null,
         isActive: true,
       },
+      {
+        id: '4',
+        fieldId: 1,
+        dayType: 'WEEKEND',
+        label: 'Pagi',
+        isPeak: false,
+        startTime: '07:00:00',
+        endTime: '14:00:00',
+        pricePerHour: 350_000,
+        validFrom: '2026-01-01',
+        validTo: null,
+        isActive: true,
+      },
+      {
+        id: '5',
+        fieldId: 1,
+        dayType: 'WEEKEND',
+        label: 'Sore',
+        isPeak: false,
+        startTime: '14:00:00',
+        endTime: '17:00:00',
+        pricePerHour: 450_000,
+        validFrom: '2026-01-01',
+        validTo: null,
+        isActive: true,
+      },
+      {
+        id: '6',
+        fieldId: 1,
+        dayType: 'WEEKEND',
+        label: 'Malam',
+        isPeak: true,
+        startTime: '17:00:00',
+        endTime: '23:00:00',
+        pricePerHour: 550_000,
+        validFrom: '2026-01-01',
+        validTo: null,
+        isActive: true,
+      },
     ];
 
     const hours: OperatingHourRecord[] = [
@@ -182,18 +258,24 @@ describe('Homepage UI components', () => {
         pricingRules={rules}
         operatingHours={hours}
         todayDayOfWeek={1}
-        dpMode="PERCENT"
+        dpMode="FIXED"
         dpMinPercent={30}
-        dpMinAmount={200_000}
+        dpMinAmount={150_000}
+        dpNightMinAmount={250_000}
       />,
     );
 
-    expect(screen.getByText('Sama Setiap Hari')).toBeInTheDocument();
+    expect(screen.getByText('Weekday & Weekend')).toBeInTheDocument();
     expect(screen.getByText('Sesi Pagi')).toBeInTheDocument();
     expect(screen.getByText('Sesi Sore')).toBeInTheDocument();
+    expect(screen.getByText(/Rp\s*325\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Rp\s*425\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Rp\s*525\.000/)).toBeInTheDocument();
     expect(screen.getByText(/Rp\s*350\.000/)).toBeInTheDocument();
     expect(screen.getByText(/Rp\s*450\.000/)).toBeInTheDocument();
-    expect(screen.getByText(/Rp\s*525\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Rp\s*550\.000/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Rp\s*150\.000/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/Rp\s*250\.000/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Hari Ini')).toBeInTheDocument();
 
     const peakLabel = screen.getByText('Sesi Malam · Hingga Tutup');

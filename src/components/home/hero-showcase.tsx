@@ -16,7 +16,23 @@ import {
   Zap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { formatJakartaDate } from '@/lib/format';
 import { AnimatedNumber } from './motion-primitives';
+
+function formatCompactRupiah(amount: number): string {
+  if (amount >= 1_000 && amount % 1_000 === 0) {
+    return `Rp${(amount / 1_000).toLocaleString('id-ID')}rb`;
+  }
+  return `Rp${amount.toLocaleString('id-ID')}`;
+}
+
+function formatScoreboardDate(dateStr: string | null): string | null {
+  if (!dateStr) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return formatJakartaDate(`${dateStr}T12:00:00+07:00`);
+  }
+  return dateStr;
+}
 
 export interface HeroShowcaseProps {
   venueName: string;
@@ -26,6 +42,8 @@ export interface HeroShowcaseProps {
   startingPrice: number | null;
   sampleMinDp: number | null;
   dpSummaryLabel: string;
+  dpDayAmount?: number | null;
+  dpNightAmount?: number | null;
   minBookingHours: number;
   maxBookingHours: number;
   holdMinutes: number;
@@ -47,6 +65,8 @@ export function HeroShowcase({
   startingPrice,
   sampleMinDp,
   dpSummaryLabel,
+  dpDayAmount = null,
+  dpNightAmount = null,
   minBookingHours,
   maxBookingHours,
   holdMinutes,
@@ -60,6 +80,10 @@ export function HeroShowcase({
   mapHref,
   hasLiveDb,
 }: HeroShowcaseProps) {
+  const hasTieredDp = dpDayAmount !== null && dpNightAmount !== null && dpNightAmount > dpDayAmount;
+  const todayDateLabel = formatScoreboardDate(todayDate);
+  const tomorrowDateLabel = formatScoreboardDate(tomorrowDate);
+
   return (
     <section
       data-testid="hero-showcase-section"
@@ -249,7 +273,7 @@ export function HeroShowcase({
 
               <div className="relative aspect-[16/10] overflow-hidden rounded-2xl">
                 <Image
-                  src="/images/lapangan-sob7-arena.jpg"
+                  src="/images/lapangan-sob7-arena2.jpeg"
                   alt={`Suasana lapangan ${venueName}`}
                   fill
                   className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
@@ -305,74 +329,102 @@ export function HeroShowcase({
 
         {/* Bottom 4 Scoreboard Metrics Strip */}
         <div
-          className="animate-sob7-fade-up mt-7 grid grid-cols-2 gap-2.5 sm:mt-10 sm:gap-3 lg:grid-cols-4 lg:gap-4"
+          data-testid="hero-scoreboard-strip"
+          className="animate-sob7-fade-up mt-7 grid grid-cols-2 items-stretch gap-2.5 sm:mt-10 sm:gap-3 lg:grid-cols-4 lg:gap-4"
           style={{ animationDelay: '320ms' }}
         >
-          <div className="rounded-2xl border border-white/15 border-t-2 border-t-sky-400 bg-black/45 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/60 sm:p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-200/90 sm:text-xs">
-              Kosong Hari Ini
-            </p>
-            <p className="mt-1 font-display text-xl font-black text-white sm:text-3xl">
+          <div className="flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-white/15 border-t-2 border-t-sky-400 bg-black/50 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/65 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-200/90 sm:text-xs">
+                Kosong Hari Ini
+              </p>
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-sky-300/80" aria-hidden="true" />
+            </div>
+            <p className="font-display text-2xl font-black leading-none tracking-tight text-white sm:text-3xl">
               {todayAvailableCount !== null ? (
                 <>
                   <AnimatedNumber value={todayAvailableCount} />{' '}
                   <span className="font-sans text-xs font-medium text-zinc-300">slot</span>
                 </>
               ) : (
-                <span className="text-sm font-semibold sm:text-base">Real-Time</span>
+                <span className="font-sans text-sm font-semibold sm:text-base">Real-Time</span>
               )}
             </p>
-            {todayDate && (
-              <p className="mt-0.5 font-mono text-[10px] text-zinc-300/90 sm:text-[11px]">
-                {todayDate}
-              </p>
-            )}
+            <p className="text-[11px] font-medium text-zinc-300/90">
+              {todayDateLabel ?? 'Update slot langsung'}
+            </p>
           </div>
 
-          <div className="rounded-2xl border border-white/15 border-t-2 border-t-emerald-400 bg-black/45 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/60 sm:p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200/90 sm:text-xs">
-              Kosong Besok
-            </p>
-            <p className="mt-1 font-display text-xl font-black text-white sm:text-3xl">
+          <div className="flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-white/15 border-t-2 border-t-emerald-400 bg-black/50 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/65 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200/90 sm:text-xs">
+                Kosong Besok
+              </p>
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" aria-hidden="true" />
+            </div>
+            <p className="font-display text-2xl font-black leading-none tracking-tight text-white sm:text-3xl">
               {tomorrowAvailableCount !== null ? (
                 <>
                   <AnimatedNumber value={tomorrowAvailableCount} />{' '}
                   <span className="font-sans text-xs font-medium text-zinc-300">slot</span>
                 </>
               ) : (
-                <span className="text-sm font-semibold sm:text-base">Up to 30 Hari</span>
+                <span className="font-sans text-sm font-semibold sm:text-base">Hingga 30 Hari</span>
               )}
             </p>
-            {tomorrowDate && (
-              <p className="mt-0.5 font-mono text-[10px] text-zinc-300/90 sm:text-[11px]">
-                {tomorrowDate}
-              </p>
-            )}
+            <p className="text-[11px] font-medium text-zinc-300/90">
+              {tomorrowDateLabel ?? 'Booking cepat anti bentrok'}
+            </p>
           </div>
 
-          <div className="rounded-2xl border border-white/15 border-t-2 border-t-white/75 bg-black/45 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/60 sm:p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-200 sm:text-xs">
-              Jam Main Hari Ini
-            </p>
-            <p className="mt-1.5 font-mono text-sm font-extrabold text-white sm:text-xl">
+          <div className="flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-white/15 border-t-2 border-t-white/75 bg-black/50 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/65 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-200 sm:text-xs">
+                Jam Main Hari Ini
+              </p>
+              <Clock className="h-3.5 w-3.5 shrink-0 text-zinc-300/80" aria-hidden="true" />
+            </div>
+            <p className="font-display text-base font-black leading-none tracking-tight tabular-nums text-white sm:text-2xl">
               {todayHoursLabel}
             </p>
-            <p className="mt-1 text-[10px] font-medium text-emerald-300 sm:text-[11px]">
-              Tersedia Per Sesi 1 Jam
-            </p>
+            <p className="text-[11px] font-medium text-emerald-300">Tersedia Per Sesi 1 Jam</p>
           </div>
 
-          <div className="rounded-2xl border border-white/15 border-t-2 border-t-amber-400 bg-black/45 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/60 sm:p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-200 sm:text-xs">
-              Ketentuan DP
-            </p>
-            <p className="mt-1.5 flex items-center gap-1.5 font-display text-base font-black text-white sm:text-2xl">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300 sm:h-5 sm:w-5" />
-              <span>{dpSummaryLabel}</span>
-            </p>
-            <p className="mt-1 text-[10px] text-zinc-300/90 sm:text-[11px]">
-              Bayar DP atau langsung Lunas
-            </p>
+          <div className="flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-white/15 border-t-2 border-t-amber-400 bg-black/50 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/65 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-200 sm:text-xs">
+                Ketentuan DP
+              </p>
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-amber-300/90" aria-hidden="true" />
+            </div>
+            {hasTieredDp ? (
+              <div
+                data-testid="hero-dp-tiered"
+                className="grid grid-cols-2 divide-x divide-white/15"
+              >
+                <div className="pr-2">
+                  <p className="text-[10px] font-semibold text-zinc-300/90 sm:text-[11px]">
+                    Jam 07–17
+                  </p>
+                  <p className="mt-0.5 font-display text-base font-black leading-none tracking-tight tabular-nums text-white sm:text-xl">
+                    {formatCompactRupiah(dpDayAmount)}
+                  </p>
+                </div>
+                <div className="pl-2.5">
+                  <p className="text-[10px] font-semibold text-amber-200/90 sm:text-[11px]">
+                    Jam 17–23
+                  </p>
+                  <p className="mt-0.5 font-display text-base font-black leading-none tracking-tight tabular-nums text-amber-300 sm:text-xl">
+                    {formatCompactRupiah(dpNightAmount)}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="font-display text-xl font-black leading-none tracking-tight text-white sm:text-2xl">
+                {dpSummaryLabel}
+              </p>
+            )}
+            <p className="text-[11px] font-medium text-zinc-300/90">Bayar DP atau langsung Lunas</p>
           </div>
         </div>
       </div>
