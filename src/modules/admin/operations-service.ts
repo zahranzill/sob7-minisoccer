@@ -5,6 +5,7 @@ import { getAppPool } from '@/db/pool';
 import type { BookingStatus } from '@/db/types';
 import { writeAuditLog } from '@/lib/audit';
 import { addIsoDays } from '@/lib/format';
+import { isNoRefereeValue, NO_REFEREE_VALUE } from '@/lib/labels';
 import type { AuthUser } from '@/modules/auth/session';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { jakartaDateHourToDate, parseTstzrangeBounds } from '@/modules/booking/schedule';
@@ -187,10 +188,14 @@ function assertStaffActor(actor: AuthUser): OperationsServiceResult<never> | nul
   return null;
 }
 
+export { isNoRefereeValue, NO_REFEREE_VALUE };
+
 export function normalizeRefereeName(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
   const collapsed = String(raw).trim().replace(/\s+/g, ' ');
-  return collapsed.length > 0 ? collapsed : null;
+  if (collapsed.length === 0) return null;
+  if (isNoRefereeValue(collapsed)) return NO_REFEREE_VALUE;
+  return collapsed;
 }
 
 export function validateOptionalRefereeName(
@@ -453,7 +458,12 @@ export function computeRefereeWorkload(params: {
     const endMs = bounds.endAt.getTime();
     if (endMs <= startMs) continue;
 
-    if (normalizedName && booking.status !== 'CANCELLED' && booking.status !== 'EXPIRED') {
+    if (
+      normalizedName &&
+      !isNoRefereeValue(normalizedName) &&
+      booking.status !== 'CANCELLED' &&
+      booking.status !== 'EXPIRED'
+    ) {
       const key = normalizedName.toLowerCase();
       const existing = knownNameMap.get(key);
       if (!existing) {
@@ -471,6 +481,10 @@ export function computeRefereeWorkload(params: {
     if (!isOfficiated) continue;
 
     const hours = roundHours((endMs - startMs) / 3_600_000);
+
+    if (isNoRefereeValue(normalizedName)) {
+      continue;
+    }
 
     if (!normalizedName) {
       unassignedBookings.push({
@@ -765,7 +779,7 @@ export async function getKnownRefereeNames(
       const seen = new Map<string, string>();
       for (const row of res.rows) {
         const clean = normalizeRefereeName(row.referee_name);
-        if (clean) {
+        if (clean && !isNoRefereeValue(clean)) {
           seen.set(clean.toLowerCase(), clean);
         }
       }

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
+import { NO_REFEREE_VALUE } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import { updateBookingRefereeAction, type AdminActionState } from '@/modules/admin/actions';
 import { recordFieldMaintenanceAction } from '@/modules/admin/operations-actions';
@@ -360,11 +361,7 @@ function UnassignedBookingAssignRow({
   }, [state, onAssigned]);
 
   return (
-    <form
-      action={action}
-      className="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-white p-3 sm:flex-row sm:items-end sm:justify-between"
-    >
-      <input type="hidden" name="bookingCode" value={item.bookingCode} />
+    <div className="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-white p-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="space-y-0.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono font-bold text-slate-900">{item.bookingCode}</span>
@@ -377,29 +374,39 @@ function UnassignedBookingAssignRow({
         <p className="text-slate-500">{formatJakartaSchedule(item.startAt, item.endAt)}</p>
       </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="w-full sm:w-56">
-          <Input
-            name="refereeName"
-            list={`unassigned-ref-${item.bookingId}`}
-            placeholder="Ketik nama wasit..."
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-          {suggestions.length > 0 ? (
-            <datalist id={`unassigned-ref-${item.bookingId}`}>
-              {suggestions.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          ) : null}
-        </div>
-        <Button type="submit" size="sm" disabled={pending || name.trim().length < 2}>
-          {pending ? 'Menyimpan...' : 'Simpan Wasit'}
-        </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <form action={action} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <input type="hidden" name="bookingCode" value={item.bookingCode} />
+          <div className="w-full sm:w-52">
+            <Input
+              name="refereeName"
+              list={`unassigned-ref-${item.bookingId}`}
+              placeholder="Ketik nama wasit..."
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+            {suggestions.length > 0 ? (
+              <datalist id={`unassigned-ref-${item.bookingId}`}>
+                {suggestions.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            ) : null}
+          </div>
+          <Button type="submit" size="sm" disabled={pending || name.trim().length < 2}>
+            {pending ? 'Menyimpan...' : 'Simpan Wasit'}
+          </Button>
+        </form>
+        <form action={action}>
+          <input type="hidden" name="bookingCode" value={item.bookingCode} />
+          <input type="hidden" name="refereeName" value={NO_REFEREE_VALUE} />
+          <Button type="submit" size="sm" variant="outline" disabled={pending}>
+            Tidak Pakai Wasit
+          </Button>
+        </form>
       </div>
-    </form>
+    </div>
   );
 }
 

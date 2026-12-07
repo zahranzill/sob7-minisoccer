@@ -12,7 +12,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatIdr, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
-import { getBookingSourceLabel, getPaymentTypeLabel } from '@/lib/labels';
+import {
+  formatRefereeDisplayLabel,
+  getBookingSourceLabel,
+  getPaymentTypeLabel,
+  isNoRefereeValue,
+} from '@/lib/labels';
 import { filterReportBookings, type ReportBookingFilter } from '@/modules/report/config';
 import type { OperationalReportData, ReportPeriodMode } from '@/modules/report/service';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -342,8 +347,12 @@ export function OperationalReportPanel({
                         <p className="font-medium text-slate-900">{b.customerName}</p>
                         <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
                         {b.refereeName ? (
-                          <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
-                            Wasit: {b.refereeName}
+                          <p
+                            className={`mt-0.5 text-[11px] font-semibold ${
+                              isNoRefereeValue(b.refereeName) ? 'text-slate-500' : 'text-blue-700'
+                            }`}
+                          >
+                            {formatRefereeDisplayLabel(b.refereeName)}
                           </p>
                         ) : null}
                       </TableCell>

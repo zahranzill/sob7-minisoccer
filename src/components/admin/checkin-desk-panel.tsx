@@ -22,7 +22,7 @@ import {
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { formatIdr, formatJakartaSchedule, formatJakartaTimeRange } from '@/lib/format';
-import { getBookingSourceLabel } from '@/lib/labels';
+import { formatRefereeDisplayLabel, getBookingSourceLabel, isNoRefereeValue } from '@/lib/labels';
 import {
   checkInBookingAction,
   recordCashPaymentAction,
@@ -550,8 +550,15 @@ export function CheckinDeskPanel({
                   <p className="text-xs text-slate-500">
                     {formatJakartaSchedule(b.startAt, b.endAt)} · {getBookingSourceLabel(b.source)}
                     {b.refereeName ? (
-                      <span className="ml-2 inline-block rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
-                        Wasit: {b.refereeName}
+                      <span
+                        className={cn(
+                          'ml-2 inline-block rounded-full px-2 py-0.5 font-semibold',
+                          isNoRefereeValue(b.refereeName)
+                            ? 'bg-slate-100 text-slate-700'
+                            : 'bg-blue-50 text-blue-700',
+                        )}
+                      >
+                        {formatRefereeDisplayLabel(b.refereeName)}
                       </span>
                     ) : null}
                   </p>

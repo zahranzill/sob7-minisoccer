@@ -153,3 +153,21 @@ export function getUserStatusMeta(status: UserStatus): StatusBadgeMeta {
       };
   }
 }
+
+export const NO_REFEREE_VALUE = 'Tanpa Wasit';
+export const NO_REFEREE_DISPLAY_LABEL = 'Tidak pakai wasit';
+
+/** Cek apakah nilai wasit merepresentasikan pilihan eksplisit tidak memakai wasit. */
+export function isNoRefereeValue(raw: unknown): boolean {
+  if (raw === null || raw === undefined) return false;
+  const clean = String(raw).trim().replace(/\s+/g, ' ').toLowerCase();
+  return clean === 'tanpa wasit' || clean === 'tidak pakai wasit';
+}
+
+/** Format label ringkas wasit untuk badge booking di halaman Admin/Owner. */
+export function formatRefereeDisplayLabel(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const clean = raw.trim().replace(/\s+/g, ' ');
+  if (!clean) return null;
+  return isNoRefereeValue(clean) ? NO_REFEREE_VALUE : `Wasit: ${clean}`;
+}

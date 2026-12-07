@@ -20,7 +20,12 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatIdr, formatJakartaDateTime } from '@/lib/format';
-import { getBookingStatusMeta, getPaymentTypeLabel } from '@/lib/labels';
+import {
+  formatRefereeDisplayLabel,
+  getBookingStatusMeta,
+  getPaymentTypeLabel,
+  isNoRefereeValue,
+} from '@/lib/labels';
 import { REJECT_PROOF_REASON_PRESETS } from '@/lib/payment-proof-status';
 import { buildWhatsAppUrl } from '@/lib/whatsapp';
 import {
@@ -424,8 +429,15 @@ export function AdminBookingDetailPanel({
 
             <div className="flex flex-wrap items-center gap-2">
               {booking.refereeName ? (
-                <span className="rounded-full border border-sky-300/60 bg-sky-400/20 px-3 py-1 text-xs font-bold text-sky-100">
-                  Wasit: {booking.refereeName}
+                <span
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-bold',
+                    isNoRefereeValue(booking.refereeName)
+                      ? 'border-slate-300/60 bg-white/15 text-slate-100'
+                      : 'border-sky-300/60 bg-sky-400/20 text-sky-100',
+                  )}
+                >
+                  {formatRefereeDisplayLabel(booking.refereeName)}
                 </span>
               ) : null}
               <BookingStatusBadge status={booking.status} />

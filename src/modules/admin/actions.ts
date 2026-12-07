@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getRequestMetadata } from '@/lib/request-meta';
+import { isNoRefereeValue } from '@/lib/labels';
 import { isAuthError, requireRole } from '@/modules/auth/guards';
 import type { SuggestedSlot } from '@/modules/booking/schedule';
 import {
@@ -235,7 +236,9 @@ export async function checkInBookingAction(
       bookingCode: result.data.code,
       updatedBooking: result.data,
       message: result.data.refereeName
-        ? `Booking ${result.data.code} berhasil check-in (Wasit: ${result.data.refereeName}).`
+        ? isNoRefereeValue(result.data.refereeName)
+          ? `Booking ${result.data.code} berhasil check-in (Tanpa Wasit).`
+          : `Booking ${result.data.code} berhasil check-in (Wasit: ${result.data.refereeName}).`
         : `Booking ${result.data.code} berhasil check-in.`,
     };
   } catch (error) {
@@ -280,7 +283,9 @@ export async function settleAndCheckInAction(
       bookingCode: result.data.code,
       updatedBooking: result.data,
       message: result.data.refereeName
-        ? `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in (Wasit: ${result.data.refereeName}).`
+        ? isNoRefereeValue(result.data.refereeName)
+          ? `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in (Tanpa Wasit).`
+          : `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in (Wasit: ${result.data.refereeName}).`
         : `Pelunasan ${methodText} dicatat dan booking ${result.data.code} berhasil check-in.`,
     };
   } catch (error) {
@@ -316,7 +321,9 @@ export async function updateBookingRefereeAction(
       bookingCode: result.data.code,
       updatedBooking: result.data,
       message: result.data.refereeName
-        ? `Wasit pertandingan ${result.data.code} diperbarui menjadi ${result.data.refereeName}.`
+        ? isNoRefereeValue(result.data.refereeName)
+          ? `Booking ${result.data.code} dicatat tidak memakai wasit.`
+          : `Wasit pertandingan ${result.data.code} diperbarui menjadi ${result.data.refereeName}.`
         : `Nama wasit untuk booking ${result.data.code} dikosongkan.`,
     };
   } catch (error) {

@@ -21,6 +21,7 @@ import {
   computeRefereeWorkload,
   evaluateMaintenanceStatus,
   getFieldAndRefereeOverview,
+  NO_REFEREE_VALUE,
   recordFieldMaintenance,
   type FieldAndRefereeOverview,
   type OperationsBookingInput,
@@ -258,6 +259,15 @@ describe('Pemakaian Lapangan & Pemeliharaan (75-100 Jam)', () => {
         refereeName: null,
         refereeAssignedAt: null,
       },
+      {
+        id: 'b6',
+        code: 'REF006',
+        status: 'COMPLETED', // eksplisit pilih tidak pakai wasit
+        customerName: 'Tim Tanpa Wasit',
+        timeRange: '[2026-12-04T10:00:00Z, 2026-12-04T12:00:00Z)',
+        refereeName: 'Tidak pakai wasit',
+        refereeAssignedAt: '2026-12-04T09:55:00Z',
+      },
     ];
 
     const result = computeRefereeWorkload({
@@ -271,7 +281,9 @@ describe('Pemakaian Lapangan & Pemeliharaan (75-100 Jam)', () => {
     expect(result.summary.todayHours).toBe(4);
     expect(result.summary.totalHoursAllTime).toBe(5);
     expect(result.summary.unassignedCount).toBe(1);
-    expect(result.unassignedBookings[0]?.bookingCode).toBe('REF005');
+    expect(result.unassignedBookings.map((u) => u.bookingCode)).toEqual(['REF005']);
+    expect(result.knownReferees).not.toContain(NO_REFEREE_VALUE);
+    expect(result.knownReferees).not.toContain('Tidak pakai wasit');
 
     const budi = result.referees.find((r) => r.key === 'pak budi');
     expect(budi).toMatchObject({
@@ -819,6 +831,24 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
       expect(updateRefSpy).toHaveBeenCalledTimes(1);
     });
     expect(updateRefSpy.mock.calls[0]?.[1].get('refereeName')).toBe('Pak Budi');
+
+    // Pilihan Tidak pakai wasit dari tombol cepat di form input wasit
+    updateRefSpy.mockResolvedValueOnce({
+      ok: true,
+      bookingCode: 'CHK900',
+      updatedBooking: { ...sampleBooking, refereeName: NO_REFEREE_VALUE },
+      message: 'Booking CHK900 dicatat tidak memakai wasit.',
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Tidak pakai wasit/i }));
+    expect(
+      screen.getByText(/booking tetap diproses tanpa mencatat jam kerja wasit/i),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Wasit' }));
+
+    await waitFor(() => {
+      expect(updateRefSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(updateRefSpy.mock.calls[1]?.[1].get('refereeName')).toBe(NO_REFEREE_VALUE);
   });
 
   it('menampilkan widget pemakaian lapangan & wasit di dashboard Admin serta Owner, dan halaman pemeliharaan', async () => {
@@ -955,6 +985,49 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Lihat Laga' }));
     expect(screen.getByText('MTC001')).toBeInTheDocument();
+  });
+
+  it('menyediakan tombol Tidak Pakai Wasit di daftar booking belum diisi wasit pada panel Wasit', async () => {
+    const updateRefSpy = vi.spyOn(adminActions, 'updateBookingRefereeAction').mockResolvedValue({
+      ok: true,
+      bookingCode: 'NOWST01',
+      updatedBooking: undefined,
+      message: 'Booking NOWST01 dicatat tidak memakai wasit.',
+    });
+
+    const overviewWithUnassigned: FieldAndRefereeOverview = {
+      ...sampleOverview,
+      refereeSummary: {
+        ...sampleOverview.refereeSummary,
+        unassignedCount: 1,
+      },
+      unassignedBookings: [
+        {
+          bookingId: 'b-nowst-1',
+          bookingCode: 'NOWST01',
+          customerName: 'Tim Bawa Wasit Sendiri',
+          startAt: '2026-12-04T02:00:00Z',
+          endAt: '2026-12-04T04:00:00Z',
+          hours: 2,
+          status: 'CHECKED_IN',
+        },
+      ],
+    };
+
+    render(
+      <RefereeWorkloadPanel
+        overview={overviewWithUnassigned}
+        fromDate="2026-12-01"
+        toDate="2026-12-04"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tidak Pakai Wasit' }));
+    await waitFor(() => {
+      expect(updateRefSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(updateRefSpy.mock.calls[0]?.[1].get('bookingCode')).toBe('NOWST01');
+    expect(updateRefSpy.mock.calls[0]?.[1].get('refereeName')).toBe(NO_REFEREE_VALUE);
   });
 
   it('menghasilkan ekspor PDF Pemeliharaan Lapangan dan Jam Kerja Wasit dengan xref valid & tata letak rapi', () => {

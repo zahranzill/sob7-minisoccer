@@ -22,7 +22,7 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatIdr, formatJakartaDateTime, formatJakartaTimeRange } from '@/lib/format';
-import { getBookingSourceLabel } from '@/lib/labels';
+import { formatRefereeDisplayLabel, getBookingSourceLabel, isNoRefereeValue } from '@/lib/labels';
 import {
   checkInBookingAction,
   recordCashPaymentAction,
@@ -826,8 +826,13 @@ export function AdminDashboardPanel({
                         <p className="font-semibold text-slate-900">{b.customerName}</p>
                         <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
                         {b.refereeName ? (
-                          <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
-                            Wasit: {b.refereeName}
+                          <p
+                            className={cn(
+                              'mt-0.5 text-[11px] font-semibold',
+                              isNoRefereeValue(b.refereeName) ? 'text-slate-500' : 'text-blue-700',
+                            )}
+                          >
+                            {formatRefereeDisplayLabel(b.refereeName)}
                           </p>
                         ) : null}
                       </TableCell>
@@ -972,8 +977,13 @@ export function AdminDashboardPanel({
                       <p className="font-bold text-slate-900">{b.customerName}</p>
                       <p className="font-mono text-slate-500">{b.customerPhone}</p>
                       {b.refereeName ? (
-                        <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
-                          Wasit: {b.refereeName}
+                        <p
+                          className={cn(
+                            'mt-0.5 text-[11px] font-semibold',
+                            isNoRefereeValue(b.refereeName) ? 'text-slate-500' : 'text-blue-700',
+                          )}
+                        >
+                          {formatRefereeDisplayLabel(b.refereeName)}
                         </p>
                       ) : null}
                     </div>

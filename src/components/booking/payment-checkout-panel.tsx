@@ -14,10 +14,12 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  ImagePlus,
   Landmark,
   MessageCircle,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
@@ -58,6 +60,12 @@ function formatJakartaSchedule(startIso: string, endIso: string): string {
   return `${datePart} · ${timeFmt.format(start)}–${timeFmt.format(end)} WIB`;
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function formatCountdown(remainingMs: number): string {
   if (remainingMs <= 0) {
     return '00:00';
@@ -92,11 +100,14 @@ export function PaymentCheckoutPanel({
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [senderName, setSenderName] = useState('');
   const [notes, setNotes] = useState('');
   const [uploading, setUploading] = useState(false);
   const [showReuploadForm, setShowReuploadForm] = useState(false);
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -262,12 +273,25 @@ export function PaymentCheckoutPanel({
     setTimeout(() => onDone(false), 2000);
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
+  function clearSelectedFile() {
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
     }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setFileError(null);
+  }
+
+  function processProofFile(file: File | null, inputEl?: HTMLInputElement | null) {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setFileError(null);
 
     if (!file) {
       setSelectedFile(null);
@@ -276,8 +300,11 @@ export function PaymentCheckoutPanel({
     }
 
     if (file.size > 5 * 1024 * 1024) {
+      const msg = `Ukuran file (${formatFileSize(file.size)}) melebihi batas maksimal 5 MB.`;
+      setFileError(msg);
       toast.error('Ukuran file bukti transfer maksimal 5 MB.');
-      e.target.value = '';
+      if (inputEl) inputEl.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setSelectedFile(null);
       setPreviewUrl(null);
       return;
@@ -287,8 +314,11 @@ export function PaymentCheckoutPanel({
     const isAllowedMime = mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/jpg';
     const hasAllowedExt = /\.(png|jpe?g)$/i.test(file.name);
     if ((mime && !isAllowedMime) || (!mime && !hasAllowedExt)) {
+      const msg = `Format file "${file.name}" tidak didukung. Pilih gambar JPG atau PNG.`;
+      setFileError(msg);
       toast.error('Format bukti transfer hanya mendukung gambar JPG, PNG, atau screenshot.');
-      e.target.value = '';
+      if (inputEl) inputEl.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setSelectedFile(null);
       setPreviewUrl(null);
       return;
@@ -302,6 +332,18 @@ export function PaymentCheckoutPanel({
     } else {
       setPreviewUrl(null);
     }
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    processProofFile(e.target.files?.[0] ?? null, e.target);
+  }
+
+  function handleDropFile(e: React.DragEvent<HTMLLabelElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFile(false);
+    const dropped = e.dataTransfer.files?.[0] ?? null;
+    processProofFile(dropped);
   }
 
   async function handleSubmitProof(e: React.FormEvent) {
@@ -845,18 +887,28 @@ export function PaymentCheckoutPanel({
               className={
                 rejectedProofPayment
                   ? 'space-y-4 rounded-2xl border-2 border-rose-300 bg-rose-50/40 p-4 sm:p-5'
-                  : 'space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5'
+                  : 'space-y-4 rounded-2xl border border-blue-200/80 bg-slate-50/80 p-4 sm:p-5'
               }
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-sm font-extrabold text-slate-900">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <span
+                    className={
+                      rejectedProofPayment
+                        ? 'inline-flex items-center rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-800'
+                        : 'inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-bold text-blue-800'
+                    }
+                  >
+                    {rejectedProofPayment ? 'Langkah Perbaikan Bukti' : 'Langkah 2 · Upload Bukti'}
+                  </span>
+                  <h4 className="text-base font-extrabold text-slate-900">
                     {rejectedProofPayment
                       ? 'Upload Ulang Bukti Transfer *'
                       : 'Upload Bukti Transfer *'}
                   </h4>
-                  <p className="text-xs text-slate-600">
-                    Unggah foto atau screenshot bukti transfer (hanya JPG atau PNG, maks 5 MB).
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    Sudah transfer ke rekening di atas? Pilih foto struk atau screenshot bukti
+                    transfer Anda (hanya JPG atau PNG, maks 5 MB).
                   </p>
                 </div>
                 {showReuploadForm ? (
@@ -869,6 +921,26 @@ export function PaymentCheckoutPanel({
                     Batal Ganti
                   </Button>
                 ) : null}
+              </div>
+
+              <div className="grid gap-2 rounded-xl border border-blue-200/80 bg-white p-3 text-xs sm:grid-cols-2">
+                <div>
+                  <p className="font-semibold text-slate-500">Nominal yang Ditransfer</p>
+                  <p className="mt-0.5 font-display text-sm font-black text-blue-900">
+                    {formatIdr(displayPayAmount)}{' '}
+                    <span className="font-sans text-[11px] font-semibold text-blue-700">
+                      ({displayPayType === 'PELUNASAN' ? 'Pelunasan' : 'DP / Awal'})
+                    </span>
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-slate-500">Rekening Penerima</p>
+                  <p className="mt-0.5 font-bold text-slate-900">
+                    {bankAccountNumber
+                      ? `${bankName} ${bankAccountNumber} · a.n. ${bankAccountHolder}`
+                      : `Hubungi Admin via WhatsApp`}
+                  </p>
+                </div>
               </div>
 
               {rejectedProofPayment ? (
@@ -887,62 +959,164 @@ export function PaymentCheckoutPanel({
                 </div>
               ) : null}
 
-              <Field>
-                <FieldLabel htmlFor="proofFile">File Bukti Transfer *</FieldLabel>
-                <Input
+              <Field className="gap-2">
+                <FieldLabel htmlFor="proofFile" className="text-xs font-bold text-slate-800">
+                  File Bukti Transfer *
+                </FieldLabel>
+                <input
+                  ref={fileInputRef}
                   id="proofFile"
                   name="proofFile"
                   type="file"
                   accept="image/png,image/jpeg,.jpg,.jpeg,.png"
                   required
                   onChange={handleFileChange}
-                  className="cursor-pointer bg-white file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-blue-700"
+                  className="sr-only"
                 />
+
+                {!selectedFile ? (
+                  <label
+                    htmlFor="proofFile"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingFile(true);
+                    }}
+                    onDragLeave={() => setIsDraggingFile(false)}
+                    onDrop={handleDropFile}
+                    className={
+                      isDraggingFile
+                        ? 'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-600 bg-blue-50/80 px-4 py-6 text-center transition'
+                        : 'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 bg-white px-4 py-6 text-center transition hover:border-blue-500 hover:bg-blue-50/40'
+                    }
+                  >
+                    <span className="inline-flex size-11 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                      <ImagePlus className="size-5" />
+                    </span>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-bold text-slate-900">
+                        Ketuk untuk memilih foto atau screenshot bukti transfer
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Atau seret file gambar ke kotak ini · Format JPG / PNG · Maks. 5 MB
+                      </p>
+                    </div>
+                    <span className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs">
+                      <Upload className="size-3.5" />
+                      Pilih Gambar dari Perangkat
+                    </span>
+                  </label>
+                ) : (
+                  <div className="space-y-3 rounded-2xl border border-emerald-200 bg-white p-3.5 shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                          <CheckCircle2 className="size-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-slate-900">
+                            {selectedFile.name}
+                          </p>
+                          <p className="text-[11px] font-medium text-emerald-700">
+                            {formatFileSize(selectedFile.size)} · Siap dikirim ke Admin
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="h-8 rounded-lg text-xs font-semibold"
+                        >
+                          <Upload className="mr-1 size-3.5" />
+                          Ganti Foto
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={clearSelectedFile}
+                          className="h-8 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          <Trash2 className="mr-1 size-3.5" />
+                          Hapus
+                        </Button>
+                      </div>
+                    </div>
+
+                    {previewUrl ? (
+                      <div className="overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={previewUrl}
+                          alt="Pratinjau bukti transfer"
+                          className="mx-auto max-h-60 rounded-lg object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                        <FileText className="size-4 text-blue-600" />
+                        <span className="truncate font-medium">{selectedFile.name}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {fileError ? (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
+                  >
+                    {fileError}
+                  </p>
+                ) : null}
               </Field>
 
-              {previewUrl ? (
-                <div className="overflow-hidden rounded-xl border border-blue-100 bg-white p-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewUrl}
-                    alt="Pratinjau bukti transfer"
-                    className="mx-auto max-h-60 rounded-lg object-contain"
-                  />
-                </div>
-              ) : selectedFile ? (
-                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-                  <FileText className="size-4 text-blue-600" />
-                  <span className="truncate font-medium">{selectedFile.name}</span>
-                </div>
-              ) : null}
+              <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Informasi Tambahan (Opsional — boleh dikosongkan)
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="senderName">
+                      Nama Pengirim / Bank Asal (opsional)
+                    </FieldLabel>
+                    <Input
+                      id="senderName"
+                      name="senderName"
+                      placeholder="Contoh: Budi Santoso - BCA"
+                      value={senderName}
+                      onChange={(e) => setSenderName(e.target.value)}
+                      className="bg-white"
+                      maxLength={120}
+                    />
+                  </Field>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="senderName">Nama Pengirim / Bank Asal (opsional)</FieldLabel>
-                  <Input
-                    id="senderName"
-                    name="senderName"
-                    placeholder="Contoh: Budi Santoso - BRI"
-                    value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
-                    className="bg-white"
-                    maxLength={120}
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="proofNotes">Catatan Tambahan (opsional)</FieldLabel>
-                  <Input
-                    id="proofNotes"
-                    name="notes"
-                    placeholder="Contoh: Transfer ulang sesuai nominal"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="bg-white"
-                    maxLength={240}
-                  />
-                </Field>
+                  <Field>
+                    <FieldLabel htmlFor="proofNotes">Catatan Tambahan (opsional)</FieldLabel>
+                    <Input
+                      id="proofNotes"
+                      name="notes"
+                      placeholder="Contoh: Transfer via m-banking"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      className="bg-white"
+                      maxLength={240}
+                    />
+                  </Field>
+                </div>
               </div>
+
+              {!selectedFile ? (
+                <p className="text-xs font-medium text-amber-800">
+                  Pilih foto atau screenshot bukti transfer di atas terlebih dahulu agar tombol{' '}
+                  <strong>
+                    {rejectedProofPayment ? 'Kirim Ulang Bukti Transfer' : 'Kirim Bukti Transfer'}
+                  </strong>{' '}
+                  bisa diklik.
+                </p>
+              ) : null}
 
               <div className="flex flex-wrap items-center gap-3">
                 <Button

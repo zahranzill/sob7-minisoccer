@@ -10,6 +10,7 @@ import type {
   PaymentType,
 } from '@/db/types';
 import { addIsoDays } from '@/lib/format';
+import { isNoRefereeValue } from '@/lib/labels';
 import type { AuthUser } from '@/modules/auth/session';
 import { getJakartaParts, normalizeTimeString } from '@/modules/booking/pricing';
 import { jakartaDateHourToDate, parseTstzrangeBounds } from '@/modules/booking/schedule';
@@ -465,7 +466,7 @@ export async function getOperationalReport(
 
   const refereeAcc = new Map<string, { refereeName: string; matches: number; hours: number }>();
   for (const row of bookingRows) {
-    if (!row.refereeName) continue;
+    if (!row.refereeName || isNoRefereeValue(row.refereeName)) continue;
     if (row.status !== 'CHECKED_IN' && row.status !== 'COMPLETED') continue;
     const key = row.refereeName.toLowerCase();
     const cur = refereeAcc.get(key) ?? { refereeName: row.refereeName, matches: 0, hours: 0 };

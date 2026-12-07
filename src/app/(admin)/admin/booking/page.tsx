@@ -3,7 +3,13 @@ import Link from 'next/link';
 import { Plus, Search } from 'lucide-react';
 import type { BookingStatus, PaymentStatus } from '@/db/types';
 import { formatIdr, formatJakartaSchedule } from '@/lib/format';
-import { getBookingSourceLabel, getBookingStatusMeta, getPaymentStatusMeta } from '@/lib/labels';
+import {
+  formatRefereeDisplayLabel,
+  getBookingSourceLabel,
+  getBookingStatusMeta,
+  getPaymentStatusMeta,
+  isNoRefereeValue,
+} from '@/lib/labels';
 import { requirePageRole } from '@/modules/auth/guards';
 import { listAdminBookings } from '@/modules/admin/booking-service';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
@@ -165,8 +171,12 @@ async function AdminBookingListContent({
                     <p className="font-semibold text-slate-900">{b.customerName}</p>
                     <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
                     {b.refereeName ? (
-                      <p className="mt-0.5 text-[11px] font-semibold text-blue-700">
-                        Wasit: {b.refereeName}
+                      <p
+                        className={`mt-0.5 text-[11px] font-semibold ${
+                          isNoRefereeValue(b.refereeName) ? 'text-slate-500' : 'text-blue-700'
+                        }`}
+                      >
+                        {formatRefereeDisplayLabel(b.refereeName)}
                       </p>
                     ) : null}
                   </TableCell>

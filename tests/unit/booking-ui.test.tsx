@@ -313,6 +313,12 @@ describe('PaymentCheckoutPanel', () => {
     expect(screen.getByRole('button', { name: /Salin Rekening/i })).toBeInTheDocument();
     expect(screen.getByText('Upload Bukti Transfer *')).toBeInTheDocument();
     expect(screen.getByText(/hanya JPG atau PNG, maks 5 MB/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Ketuk untuk memilih foto atau screenshot bukti transfer/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Pilih foto atau screenshot bukti transfer di atas terlebih dahulu/i),
+    ).toBeInTheDocument();
     const fileInput = screen.getByLabelText('File Bukti Transfer *');
     expect(fileInput).toHaveAttribute('accept', 'image/png,image/jpeg,.jpg,.jpeg,.png');
     expect(screen.getByRole('button', { name: /Kirim Bukti Transfer/i })).toBeInTheDocument();
@@ -322,8 +328,21 @@ describe('PaymentCheckoutPanel', () => {
 
     const pdfFile = new File(['%PDF-1.4'], 'bukti.pdf', { type: 'application/pdf' });
     fireEvent.change(fileInput, { target: { files: [pdfFile] } });
-    expect(screen.queryByText('bukti.pdf')).not.toBeInTheDocument();
+    expect(screen.getByText(/Format file "bukti.pdf" tidak didukung/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Kirim Bukti Transfer/i })).toBeDisabled();
+
+    const jpgFile = new File(['jpg-bytes'], 'struk-transfer.jpg', { type: 'image/jpeg' });
+    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview-1');
+    const revokeObjectUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    fireEvent.change(fileInput, { target: { files: [jpgFile] } });
+    expect(screen.getByText('struk-transfer.jpg')).toBeInTheDocument();
+    expect(screen.getByText(/Siap dikirim ke Admin/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Kirim Bukti Transfer/i })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /Hapus/i }));
+    expect(screen.queryByText('struk-transfer.jpg')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Kirim Bukti Transfer/i })).toBeDisabled();
+    createObjectUrlSpy.mockRestore();
+    revokeObjectUrlSpy.mockRestore();
   });
 
   it('menggunakan rekening default BCA 1484817777 a.n. Indra Achdiat jika bankTransferAccount kosong', () => {
