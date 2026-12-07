@@ -113,7 +113,7 @@ export function PolicyInteractiveView({
   const dpShortValue =
     dpMode === 'FIXED'
       ? hasTieredFixedDp
-        ? 'Rp150rb / Rp250rb'
+        ? 'Rp100rb / Rp150rb'
         : formatIdr(dpMinAmount)
       : `${dpMinPercent}%`;
 
