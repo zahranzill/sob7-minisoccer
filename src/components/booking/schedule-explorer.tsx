@@ -355,10 +355,10 @@ export function ScheduleExplorer({
                       activeSchedule.dpMode === 'FIXED' &&
                       (activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount) >
                         activeSchedule.dpMinAmount
-                        ? `DP ${formatIdr(activeSchedule.dpMinAmount)} (07–17) / ${formatIdr(
+                        ? `DP ${formatIdr(activeSchedule.dpMinAmount)}/jam (07–17) / ${formatIdr(
                             activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount,
-                          )} (Malam)`
-                        : `DP mulai ${formatIdr(activeSchedule.dpMinAmount)}`
+                          )}/jam (17+)`
+                        : `DP mulai ${formatIdr(activeSchedule.dpMinAmount)}/jam`
                     } • Free wasit & minuman 1 karton`
                   : 'Pilih tanggal lain pada kalender untuk melihat ketersediaan'}
               </p>

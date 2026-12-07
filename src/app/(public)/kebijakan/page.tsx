@@ -16,8 +16,8 @@ async function KebijakanContent() {
   const timezone = settings?.timezone ?? 'Asia/Jakarta';
   const dpMode = settings?.dpMode ?? 'FIXED';
   const dpMinPercent = settings?.dpMinPercent ?? 30;
-  const dpMinAmount = settings?.dpMinAmount ?? 150_000;
-  const dpNightMinAmount = settings?.dpNightMinAmount ?? 250_000;
+  const dpMinAmount = settings?.dpMinAmount ?? 100_000;
+  const dpNightMinAmount = settings?.dpNightMinAmount ?? 150_000;
   const holdMinutes = settings?.holdMinutes ?? 5;
   const settlementHours = settings?.settlementDeadlineHours ?? 24;
   const minBookingHours = settings?.minBookingHours ?? 1;

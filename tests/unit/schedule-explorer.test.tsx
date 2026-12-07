@@ -38,8 +38,8 @@ function renderSchedule(options: { isAuthenticated?: boolean; maxBookingHours?: 
     maxAdvanceDays: 14,
     dpMode: 'FIXED',
     dpMinPercent: 30,
-    dpMinAmount: 150_000,
-    dpNightMinAmount: 250_000,
+    dpMinAmount: 100_000,
+    dpNightMinAmount: 150_000,
     holdMinutes: 5,
     slots: [
       makeSlot(8, 'AVAILABLE', 325_000, false),
@@ -130,17 +130,17 @@ describe('ScheduleExplorer component', () => {
     expect(screen.queryByRole('link', { name: 'Lanjutkan' })).not.toBeInTheDocument();
   });
 
-  it('supports up to 3 consecutive hours and shows tiered DP (Rp150rb daytime vs Rp250rb night)', () => {
+  it('supports up to 3 consecutive hours and calculates per-hour DP (Rp100rb/jam daytime vs Rp150rb/jam night)', () => {
     renderSchedule({ isAuthenticated: true, maxBookingHours: 3 });
 
     fireEvent.click(screen.getByRole('button', { name: /08:00 - 09:00/i }));
-    expect(screen.getByText(/DP Min:/).closest('p')).toHaveTextContent(/Rp\s*150\.000/);
+    expect(screen.getByText(/DP Min:/).closest('p')).toHaveTextContent(/Rp\s*100\.000/);
 
     fireEvent.click(screen.getByRole('button', { name: /19:00 - 20:00/i }));
     fireEvent.click(screen.getByRole('button', { name: /20:00 - 21:00/i }));
     fireEvent.click(screen.getByRole('button', { name: /21:00 - 22:00/i }));
 
-    expect(screen.getByText(/DP Min:/).closest('p')).toHaveTextContent(/Rp\s*250\.000/);
+    expect(screen.getByText(/DP Min:/).closest('p')).toHaveTextContent(/Rp\s*450\.000/);
     expect(screen.getByRole('link', { name: 'Lanjutkan' })).toHaveAttribute(
       'href',
       '/booking/baru?date=2026-12-01&startHour=19&hours=3',

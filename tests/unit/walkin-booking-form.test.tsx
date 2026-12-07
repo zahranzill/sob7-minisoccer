@@ -13,8 +13,8 @@ function buildSchedule(date: string): DayScheduleResponse {
     maxAdvanceDays: 30,
     dpMode: 'FIXED',
     dpMinPercent: 30,
-    dpMinAmount: 150_000,
-    dpNightMinAmount: 250_000,
+    dpMinAmount: 100_000,
+    dpNightMinAmount: 150_000,
     holdMinutes: 15,
     slots: [
       {
@@ -144,11 +144,11 @@ describe('WalkinBookingForm (Booking di Tempat Kasir)', () => {
     expect(screen.getByText('Indra Achdiat')).toBeInTheDocument();
     expect(submitBtn).not.toBeDisabled();
 
-    // Pilih skema Bayar DP -> DP tetap jam malam = Rp250.000, lalu klik preset 50%
+    // Pilih skema Bayar DP -> DP per jam malam 3 jam = 3 x Rp150.000 = Rp450.000, lalu klik preset 50%
     fireEvent.click(screen.getByRole('button', { name: /Bayar DP/i }));
     const cashInput = document.querySelector('#walkinCashAmount') as HTMLInputElement;
     expect(cashInput).toBeInTheDocument();
-    expect(cashInput.value).toBe('250000');
+    expect(cashInput.value).toBe('450000');
 
     fireEvent.click(screen.getByRole('button', { name: /50%/i }));
     expect(cashInput.value).toBe('788000');

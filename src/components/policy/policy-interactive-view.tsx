@@ -101,13 +101,14 @@ export function PolicyInteractiveView({
   const hasTieredFixedDp = dpMode === 'FIXED' && effectiveNightDp > dpMinAmount;
   const [simTotal, setSimTotal] = useState<number>(325_000);
   const [simSession, setSimSession] = useState<'DAY' | 'NIGHT'>('DAY');
+  const [simHours, setSimHours] = useState<1 | 2 | 3>(1);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const dpSummaryText =
     dpMode === 'FIXED'
       ? hasTieredFixedDp
-        ? `uang muka (DP) tetap tanpa minimal persentase: ${formatIdr(dpMinAmount)} untuk jam 07:00–17:00 dan ${formatIdr(effectiveNightDp)} untuk sesi malam mulai pukul 17:00 (sama untuk Weekday & Weekend)`
-        : `uang muka (DP) minimal ${formatIdr(dpMinAmount)}`
+        ? `uang muka (DP) per jam tanpa minimal persentase: ${formatIdr(dpMinAmount)}/jam untuk jam 07:00–17:00 dan ${formatIdr(effectiveNightDp)}/jam mulai pukul 17:00 (otomatis dijumlahkan untuk pemesanan 2 jam atau lebih, sama untuk Weekday & Weekend)`
+        : `uang muka (DP) minimal ${formatIdr(dpMinAmount)} per jam`
       : `uang muka (DP) minimal ${dpMinPercent}% dari total biaya sewa`;
 
   const formatShortDp = (amount: number) =>
@@ -132,9 +133,9 @@ export function PolicyInteractiveView({
           minAmount: dpMinAmount,
           nightMinAmount: effectiveNightDp,
         },
-        { isNightSession: simSession === 'NIGHT' },
+        { isNightSession: simSession === 'NIGHT', hours: simHours },
       ),
-    [simTotal, dpMode, dpMinPercent, dpMinAmount, effectiveNightDp, simSession],
+    [simTotal, dpMode, dpMinPercent, dpMinAmount, effectiveNightDp, simSession, simHours],
   );
   const simulatedRemaining = Math.max(0, Math.max(0, simTotal) - simulatedMinDp);
 
@@ -160,7 +161,7 @@ export function PolicyInteractiveView({
       {
         question: 'Apakah tarif akhir pekan (weekend) dan tanggal merah berbeda dengan hari kerja?',
         answer:
-          'Ya. Untuk hari kerja (Weekday) tarif per jam adalah Rp325.000 (07:00–14:00), Rp425.000 (14:00–17:00), dan Rp525.000 (sesi malam mulai 17:00). Untuk akhir pekan (Weekend) & Hari Libur tarif per jam adalah Rp350.000 (07:00–14:00), Rp450.000 (14:00–17:00), dan Rp550.000 (sesi malam mulai 17:00). Sementara minimal DP tetap sama di semua hari.',
+          'Ya. Untuk hari kerja (Weekday) tarif per jam adalah Rp325.000 (07:00–14:00), Rp425.000 (14:00–17:00), dan Rp525.000 (sesi malam mulai 17:00). Untuk akhir pekan (Weekend) & Hari Libur tarif per jam adalah Rp350.000 (07:00–14:00), Rp450.000 (14:00–17:00), dan Rp550.000 (sesi malam mulai 17:00). Sementara tarif DP dihitung per jam dan berlaku sama di semua hari.',
       },
       {
         question: 'Apakah pemesanan sudah termasuk wasit dan minuman?',
@@ -187,7 +188,7 @@ export function PolicyInteractiveView({
           <p className="mt-2 text-2xl font-black text-slate-900">{dpShortValue}</p>
           <p className="mt-0.5 text-xs text-slate-500">
             {hasTieredFixedDp
-              ? `Siang/Sore ${formatIdr(dpMinAmount)} • Malam ${formatIdr(effectiveNightDp)}`
+              ? `Per jam: 07–17 ${formatIdr(dpMinAmount)} • 17+ ${formatIdr(effectiveNightDp)}`
               : 'Atau bisa langsung bayar lunas'}
           </p>
         </div>
@@ -371,31 +372,51 @@ export function PolicyInteractiveView({
                     className="bg-white font-mono font-bold"
                   />
                   {hasTieredFixedDp ? (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSimSession('DAY')}
-                        className={cn(
-                          'rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors',
-                          simSession === 'DAY'
-                            ? 'border-blue-600 bg-blue-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
-                        )}
-                      >
-                        07:00–17:00 · DP {formatIdr(dpMinAmount)}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSimSession('NIGHT')}
-                        className={cn(
-                          'rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors',
-                          simSession === 'NIGHT'
-                            ? 'border-blue-600 bg-blue-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
-                        )}
-                      >
-                        Mulai 17:00 · DP {formatIdr(effectiveNightDp)}
-                      </button>
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSimSession('DAY')}
+                          className={cn(
+                            'rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors',
+                            simSession === 'DAY'
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
+                          )}
+                        >
+                          07:00–17:00 · {formatIdr(dpMinAmount)}/jam
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSimSession('NIGHT')}
+                          className={cn(
+                            'rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors',
+                            simSession === 'NIGHT'
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
+                          )}
+                        >
+                          Mulai 17:00 · {formatIdr(effectiveNightDp)}/jam
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([1, 2, 3] as const).map((dur) => (
+                          <button
+                            key={dur}
+                            type="button"
+                            onClick={() => setSimHours(dur)}
+                            className={cn(
+                              'rounded-lg border px-2 py-1 text-center text-[11px] font-semibold transition-colors',
+                              simHours === dur
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300',
+                            )}
+                          >
+                            {dur} Jam
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-1.5">

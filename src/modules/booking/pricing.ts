@@ -251,19 +251,23 @@ export function calculateBookingPrice(params: {
   };
 }
 
+function isNightDpHour(hour: number): boolean {
+  const normalized = ((Math.trunc(hour) % 24) + 24) % 24;
+  return normalized >= 17 || normalized < 7;
+}
+
 export function bookingTouchesNightDpWindow(context?: DpTimeContext): boolean {
   if (!context) return false;
   if (context.isNightSession !== undefined) {
     return context.isNightSession;
   }
   if (context.selectedHours && context.selectedHours.length > 0) {
-    return context.selectedHours.some((h) => h >= 17 || h < 7);
+    return context.selectedHours.some(isNightDpHour);
   }
   if (typeof context.startHour === 'number') {
     const count = Math.max(1, Math.trunc(context.hours ?? 1));
     for (let i = 0; i < count; i += 1) {
-      const hourMod = (context.startHour + i) % 24;
-      if (hourMod >= 17 || hourMod < 7) {
+      if (isNightDpHour(context.startHour + i)) {
         return true;
       }
     }
@@ -276,7 +280,7 @@ export function bookingTouchesNightDpWindow(context?: DpTimeContext): boolean {
       cursorMs += ONE_HOUR_MS
     ) {
       const parts = getJakartaParts(new Date(cursorMs));
-      if (parts.hour >= 17 || parts.hour < 7) {
+      if (isNightDpHour(parts.hour)) {
         return true;
       }
     }
@@ -286,7 +290,8 @@ export function bookingTouchesNightDpWindow(context?: DpTimeContext): boolean {
 
 /**
  * Menghitung DP minimum (dibulatkan ke atas ke rupiah penuh).
- * Untuk mode FIXED, mendukung nominal khusus sesi malam (mulai pukul 17:00 WIB).
+ * Untuk mode FIXED, tarif DP dihitung PER JAM (Rp100.000/jam pukul 07:00–17:00 WIB
+ * dan Rp150.000/jam mulai 17:00 WIB) lalu dijumlahkan untuk setiap jam yang dipesan.
  */
 export function calculateMinimumDp(
   totalAmount: number,
@@ -303,8 +308,35 @@ export function calculateMinimumDp(
   }
 
   const baseDp = dpPolicy.minAmount;
-  const nightDp = dpPolicy.nightMinAmount ?? baseDp;
-  const targetDp = bookingTouchesNightDpWindow(context) ? Math.max(baseDp, nightDp) : baseDp;
+  const nightDp = Math.max(baseDp, dpPolicy.nightMinAmount ?? baseDp);
+  const perHourDp = (hour: number): number => (isNightDpHour(hour) ? nightDp : baseDp);
+
+  let targetDp = baseDp;
+
+  if (context?.selectedHours && context.selectedHours.length > 0) {
+    targetDp = context.selectedHours.reduce((sum, hour) => sum + perHourDp(hour), 0);
+  } else if (context?.startAt && context?.endAt) {
+    const startMs = context.startAt.getTime();
+    const endMs = context.endAt.getTime();
+    if (endMs > startMs) {
+      let sum = 0;
+      for (let cursorMs = startMs; cursorMs < endMs; cursorMs += ONE_HOUR_MS) {
+        const parts = getJakartaParts(new Date(cursorMs));
+        sum += perHourDp(parts.hour);
+      }
+      targetDp = sum;
+    }
+  } else if (typeof context?.startHour === 'number') {
+    const count = Math.max(1, Math.trunc(context.hours ?? 1));
+    let sum = 0;
+    for (let i = 0; i < count; i += 1) {
+      sum += perHourDp(context.startHour + i);
+    }
+    targetDp = sum;
+  } else {
+    const count = Math.max(1, Math.trunc(context?.hours ?? 1));
+    targetDp = (context?.isNightSession ? nightDp : baseDp) * count;
+  }
 
   return Math.min(totalAmount, Math.ceil(targetDp));
 }

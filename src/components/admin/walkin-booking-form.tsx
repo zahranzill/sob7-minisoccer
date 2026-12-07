@@ -236,11 +236,13 @@ export function WalkinBookingForm({
     setDate(nextDate);
     setSelectedHours([]);
     setLateNightHours(1);
+    setCustomDp('');
     setDurationWarning(null);
   }
 
   function handleToggleHour(hour: number) {
     setLateNightHours(1);
+    setCustomDp('');
     setDurationWarning(null);
     setSelectedHours((prev) => {
       if (prev.includes(hour)) {
@@ -736,7 +738,10 @@ export function WalkinBookingForm({
                       type="button"
                       size="sm"
                       variant={effectiveLateNightHours === 1 ? 'default' : 'outline'}
-                      onClick={() => setLateNightHours(1)}
+                      onClick={() => {
+                        setLateNightHours(1);
+                        setCustomDp('');
+                      }}
                       className="rounded-lg text-xs"
                     >
                       1 Jam (22:00–23:00)
@@ -746,7 +751,10 @@ export function WalkinBookingForm({
                       size="sm"
                       variant={effectiveLateNightHours === 2 ? 'default' : 'outline'}
                       disabled={!canBookLate2}
-                      onClick={() => setLateNightHours(2)}
+                      onClick={() => {
+                        setLateNightHours(2);
+                        setCustomDp('');
+                      }}
                       className="rounded-lg text-xs"
                     >
                       {canBookLate2 && lateNightExtension?.pricePerHour !== null
@@ -759,7 +767,10 @@ export function WalkinBookingForm({
                         size="sm"
                         variant={effectiveLateNightHours === 3 ? 'default' : 'outline'}
                         disabled={!canBookLate3}
-                        onClick={() => setLateNightHours(3)}
+                        onClick={() => {
+                          setLateNightHours(3);
+                          setCustomDp('');
+                        }}
                         className="rounded-lg text-xs"
                       >
                         {canBookLate3 &&

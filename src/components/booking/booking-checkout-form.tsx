@@ -147,8 +147,9 @@ export function BookingCheckoutForm({
               <p className="text-[11px] text-slate-500">
                 Jam operasional 07:00–22:00 WIB (Close Order). Tarif dibedakan antara Weekday
                 (Senin–Jumat) dan Weekend/Hari Libur (Sabtu–Minggu) untuk sesi Pagi (07:00–14:00),
-                Sore (14:00–17:00), dan Malam (17:00–selesai). DP tetap sama di semua hari
-                (Rp150.000 jam 07:00–17:00 · Rp250.000 sesi malam mulai 17:00).
+                Sore (14:00–17:00), dan Malam (17:00–selesai). DP dihitung per jam dan sama di semua
+                hari (Rp100.000/jam pukul 07:00–17:00 · Rp150.000/jam mulai 17:00, otomatis
+                dikalikan jumlah jam yang dipilih).
               </p>
               <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-900">
                 <Sparkles className="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -238,7 +239,7 @@ export function BookingCheckoutForm({
                     <p className="font-bold text-slate-900">Bayar DP (Uang Muka)</p>
                   </div>
                   <p className="text-xs text-slate-600">
-                    Bayar DP tetap sebesar{' '}
+                    Bayar DP ({hours} jam) sebesar{' '}
                     <strong className="text-blue-700">
                       Rp{minDpAmount.toLocaleString('id-ID')}
                     </strong>

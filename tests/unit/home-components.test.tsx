@@ -95,14 +95,14 @@ describe('Homepage UI components', () => {
         address="Jl. Contoh No. 7"
         timezone="Asia/Jakarta"
         startingPrice={325_000}
-        sampleMinDp={150_000}
-        dpSummaryLabel="DP Rp 150.000 / Rp 250.000"
-        dpDayAmount={150_000}
-        dpNightAmount={250_000}
+        sampleMinDp={100_000}
+        dpSummaryLabel="DP Rp 100.000 / Rp 150.000 per jam"
+        dpDayAmount={100_000}
+        dpNightAmount={150_000}
         minBookingHours={1}
         maxBookingHours={3}
         holdMinutes={5}
-        todayHoursLabel="07:00 – 23:00"
+        todayHoursLabel="07:00 – 22:00"
         todayIsOpen={true}
         todayAvailableCount={10}
         tomorrowAvailableCount={16}
@@ -117,10 +117,10 @@ describe('Homepage UI components', () => {
     const tieredBox = screen.getByTestId('hero-dp-tiered');
     expect(tieredBox).toBeInTheDocument();
     expect(tieredBox).toHaveTextContent('Jam 07–17');
-    expect(tieredBox).toHaveTextContent('Rp150rb');
-    expect(tieredBox).toHaveTextContent('Jam 17–23');
-    expect(tieredBox).toHaveTextContent('Rp250rb');
-    expect(screen.queryByText(/DP Rp 150\.000 \/ Rp 250\.000/)).not.toBeInTheDocument();
+    expect(tieredBox).toHaveTextContent('Rp100rb/jam');
+    expect(tieredBox).toHaveTextContent('Jam 17–22+');
+    expect(tieredBox).toHaveTextContent('Rp150rb/jam');
+    expect(screen.queryByText(/DP Rp 100\.000 \/ Rp 150\.000/)).not.toBeInTheDocument();
   });
 
   it('switches day tabs and filters peak slots in LiveAvailabilityTabs', () => {
@@ -260,8 +260,8 @@ describe('Homepage UI components', () => {
         todayDayOfWeek={1}
         dpMode="FIXED"
         dpMinPercent={30}
-        dpMinAmount={150_000}
-        dpNightMinAmount={250_000}
+        dpMinAmount={100_000}
+        dpNightMinAmount={150_000}
       />,
     );
 
@@ -274,8 +274,8 @@ describe('Homepage UI components', () => {
     expect(screen.getByText(/Rp\s*350\.000/)).toBeInTheDocument();
     expect(screen.getByText(/Rp\s*450\.000/)).toBeInTheDocument();
     expect(screen.getByText(/Rp\s*550\.000/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Rp\s*150\.000/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/Rp\s*250\.000/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Rp\s*100\.000\/jam/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/Rp\s*150\.000\/jam/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Hari Ini')).toBeInTheDocument();
     expect(screen.getAllByText('07:00 – 22:00 WIB (Close Order)').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/3 jam \(s\.d\. 01:00 WIB\)/i)).toBeInTheDocument();

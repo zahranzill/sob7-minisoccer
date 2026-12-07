@@ -78,10 +78,10 @@ export async function seedDatabase(
           '1484817777',                            -- nomor rekening BCA Owner
           'Indra Achdiat',                         -- nama pemilik rekening Owner
           'Asia/Jakarta',
-          'FIXED',                                 -- mode DP nominal tetap berbasis sesi jam (tanpa minimal persen)
+          'FIXED',                                 -- mode DP nominal per jam (tanpa minimal persen)
           30,                                      -- nilai historis kolom dp_min_percent
-          150000,                                  -- nominal DP minimum jam 07:00-17:00
-          250000,                                  -- nominal DP minimum jam 17:00-23:00
+          100000,                                  -- nominal DP per jam 07:00-17:00 WIB
+          150000,                                  -- nominal DP per jam 17:00-22:00+ WIB
           24,                                      -- batas pelunasan (24 jam sebelum main)
           5,                                       -- hold slot PENDING_PAYMENT (5 menit)
           1,                                       -- durasi minimum booking (1 jam)

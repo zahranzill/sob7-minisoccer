@@ -85,8 +85,8 @@ export function PricingAndHoursSection({
                   </h2>
                   <p className="text-xs text-slate-600 sm:text-sm">
                     Tarif dibedakan antara <strong>Weekday</strong> (Senin–Jumat) dan{' '}
-                    <strong>Weekend &amp; Hari Libur</strong> (Sabtu–Minggu). DP tetap berlaku sama
-                    di semua hari.
+                    <strong>Weekend &amp; Hari Libur</strong> (Sabtu–Minggu). DP dihitung per jam
+                    dan berlaku sama di semua hari.
                   </p>
                 </div>
 
@@ -187,8 +187,8 @@ export function PricingAndHoursSection({
                                 session.isPeak ? 'text-sky-200' : 'text-emerald-700',
                               )}
                             >
-                              DP Tetap (Weekday &amp; Weekend):{' '}
-                              <span className="font-bold">{formatIdr(minDp)}</span>
+                              DP Per Jam (Weekday &amp; Weekend):{' '}
+                              <span className="font-bold">{formatIdr(minDp)}/jam</span>
                             </p>
                           </div>
 
@@ -269,10 +269,12 @@ export function PricingAndHoursSection({
             </div>
 
             <p className="mt-4 text-xs leading-relaxed text-slate-500">
-              Catatan: Tidak ada minimal DP persenan — DP tetap Rp150.000 (jam 07:00–17:00) dan
-              Rp250.000 (sesi malam mulai 17:00 WIB) untuk Weekday maupun Weekend. Maksimal durasi
-              pemesanan adalah 3 jam berurutan, sudah termasuk free wasit &amp; minuman 1 karton per
-              booking.
+              Catatan: Tidak ada minimal DP persenan — DP dihitung per jam sebesar{' '}
+              {formatIdr(dpMinAmount)}/jam (jam 07:00–17:00) dan{' '}
+              {formatIdr(dpNightMinAmount ?? dpMinAmount)}/jam (jam 17:00–22:00+) untuk Weekday
+              maupun Weekend. Booking 2 jam atau lebih otomatis menjumlahkan DP tiap jamnya.
+              Maksimal durasi pemesanan adalah 3 jam berurutan, sudah termasuk free wasit &amp;
+              minuman 1 karton per booking.
             </p>
           </SpotlightCard>
         </ScrollReveal>

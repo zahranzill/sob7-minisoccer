@@ -398,30 +398,38 @@ describe('calculateMinimumDp', () => {
     ).toBe(200_000);
   });
 
-  it('menghitung DP tetap berbasis jam bermain: Rp150.000 (07:00-17:00) dan Rp250.000 (17:00-23:00) tanpa persentase', () => {
+  it('menghitung DP per jam: Rp100.000/jam (07:00-17:00) dan Rp150.000/jam (17:00-22:00+) otomatis dikalikan durasi', () => {
     const tieredPolicy = {
       mode: 'FIXED' as const,
       minPercent: 30,
-      minAmount: 150_000,
-      nightMinAmount: 250_000,
+      minAmount: 100_000,
+      nightMinAmount: 150_000,
     };
 
-    // 08:00 - 11:00 WIB (3 jam pagi Weekday = Rp975.000) -> DP tetap Rp150.000
+    // 08:00 - 09:00 WIB (1 jam pagi = Rp325.000) -> DP Rp100.000
+    expect(
+      calculateMinimumDp(325_000, tieredPolicy, {
+        startAt: new Date('2026-12-03T08:00:00+07:00'),
+        endAt: new Date('2026-12-03T09:00:00+07:00'),
+      }),
+    ).toBe(100_000);
+
+    // 08:00 - 11:00 WIB (3 jam pagi Weekday = Rp975.000) -> DP 3 x Rp100.000 = Rp300.000
     expect(
       calculateMinimumDp(975_000, tieredPolicy, {
         startAt: new Date('2026-12-03T08:00:00+07:00'),
         endAt: new Date('2026-12-03T11:00:00+07:00'),
       }),
-    ).toBe(150_000);
+    ).toBe(300_000);
 
-    // 14:00 - 17:00 WIB (3 jam sore Weekend = Rp1.350.000, selesai pas 17:00) -> DP tetap Rp150.000
+    // 14:00 - 17:00 WIB (3 jam sore Weekend = Rp1.350.000, selesai pas 17:00) -> DP 3 x Rp100.000 = Rp300.000
     expect(
       calculateMinimumDp(1_350_000, tieredPolicy, {
         selectedHours: [14, 15, 16],
       }),
-    ).toBe(150_000);
+    ).toBe(300_000);
 
-    // 16:00 - 18:00 WIB (lintas 17:00) -> DP Rp250.000
+    // 16:00 - 18:00 WIB (2 jam lintas 17:00) -> DP Rp100.000 + Rp150.000 = Rp250.000
     expect(
       calculateMinimumDp(950_000, tieredPolicy, {
         startHour: 16,
@@ -429,19 +437,34 @@ describe('calculateMinimumDp', () => {
       }),
     ).toBe(250_000);
 
-    // 17:00 - 20:00 WIB (3 jam malam = Rp1.575.000) -> DP tetap Rp250.000
+    // 15:00 - 18:00 WIB (3 jam lintas 17:00) -> DP Rp100.000 + Rp100.000 + Rp150.000 = Rp350.000
+    expect(
+      calculateMinimumDp(1_375_000, tieredPolicy, {
+        selectedHours: [15, 16, 17],
+      }),
+    ).toBe(350_000);
+
+    // 17:00 - 20:00 WIB (3 jam malam = Rp1.575.000) -> DP 3 x Rp150.000 = Rp450.000
     expect(
       calculateMinimumDp(1_575_000, tieredPolicy, {
         startAt: new Date('2026-12-03T17:00:00+07:00'),
         endAt: new Date('2026-12-03T20:00:00+07:00'),
       }),
-    ).toBe(250_000);
+    ).toBe(450_000);
 
-    // 22:00 - 24:00 WIB -> DP tetap Rp250.000
+    // 22:00 - 24:00 WIB (2 jam close order) -> DP 2 x Rp150.000 = Rp300.000
     expect(
       calculateMinimumDp(1_100_000, tieredPolicy, {
         selectedHours: [22, 23],
       }),
-    ).toBe(250_000);
+    ).toBe(300_000);
+
+    // 22:00 - 01:00 WIB (3 jam lintas tengah malam) -> DP 3 x Rp150.000 = Rp450.000
+    expect(
+      calculateMinimumDp(1_575_000, tieredPolicy, {
+        startAt: new Date('2026-12-03T22:00:00+07:00'),
+        endAt: new Date('2026-12-04T01:00:00+07:00'),
+      }),
+    ).toBe(450_000);
   });
 });

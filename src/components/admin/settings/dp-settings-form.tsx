@@ -48,8 +48,9 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
             <div>
               <h2 className="text-base font-bold text-slate-900">Aturan Uang Muka (DP)</h2>
               <p className="text-xs text-slate-500">
-                Tanpa minimal DP persenan — DP ditentukan nominal tetap berdasarkan sesi jam bermain
-                (sama untuk Weekday &amp; Weekend)
+                Tanpa minimal DP persenan — DP dihitung per jam berdasarkan sesi jam bermain
+                (otomatis dikalikan durasi untuk booking 2 jam atau lebih, sama untuk Weekday &amp;
+                Weekend)
               </p>
             </div>
           </div>
@@ -59,13 +60,13 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
 
           <FieldGroup>
             <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs font-medium text-blue-900">
-              Sistem menerapkan <strong>DP Nominal Tetap</strong> berdasarkan jam bermain (tidak ada
-              minimal DP persenan).
+              Sistem menerapkan <strong>DP Per Jam</strong> berdasarkan sesi bermain (otomatis
+              dikalikan jumlah jam jika memesan 2 jam atau lebih, tanpa minimal persentase).
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="dpMinAmount">DP Jam 07:00 – 17:00 (Rp)</FieldLabel>
+                <FieldLabel htmlFor="dpMinAmount">DP Per Jam 07:00 – 17:00 (Rp)</FieldLabel>
                 <Input
                   id="dpMinAmount"
                   name="dpMinAmount"
@@ -76,7 +77,7 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
                   defaultValue={settings.dpMinAmount}
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Berlaku untuk Weekday maupun Weekend pada sesi Pagi &amp; Sore.
+                  Nominal per jam untuk Weekday maupun Weekend pada sesi Pagi &amp; Sore.
                 </p>
                 {state?.fieldErrors?.dpMinAmount?.[0] && (
                   <FieldError>{state.fieldErrors.dpMinAmount[0]}</FieldError>
@@ -84,7 +85,7 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="dpNightMinAmount">DP Sesi Malam (17:00+) (Rp)</FieldLabel>
+                <FieldLabel htmlFor="dpNightMinAmount">DP Per Jam Mulai 17:00 (Rp)</FieldLabel>
                 <Input
                   id="dpNightMinAmount"
                   name="dpNightMinAmount"
@@ -92,10 +93,10 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
                   min={1000}
                   step={1000}
                   required
-                  defaultValue={settings.dpNightMinAmount ?? 250000}
+                  defaultValue={settings.dpNightMinAmount ?? 150000}
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Berlaku untuk Weekday maupun Weekend pada sesi Malam mulai 17:00 (termasuk
+                  Nominal per jam untuk Weekday maupun Weekend mulai pukul 17:00 (termasuk
                   lanjutan close order 22:00 hingga 01:00).
                 </p>
                 {state?.fieldErrors?.dpNightMinAmount?.[0] && (

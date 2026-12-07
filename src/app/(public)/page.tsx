@@ -35,9 +35,9 @@ async function HomeContent() {
           timezone="Asia/Jakarta"
           startingPrice={null}
           sampleMinDp={null}
-          dpSummaryLabel="DP Rp150rb / Rp250rb"
-          dpDayAmount={150_000}
-          dpNightAmount={250_000}
+          dpSummaryLabel="DP Rp100rb / Rp150rb per jam"
+          dpDayAmount={100_000}
+          dpNightAmount={150_000}
           minBookingHours={1}
           maxBookingHours={3}
           holdMinutes={5}
@@ -58,7 +58,7 @@ async function HomeContent() {
             '1 Booking Free Wasit & Minuman 1 Karton',
             'Jam Operasional 07:00–22:00 WIB (Close Order)',
             'Tarif Weekday Mulai Rp325rb • Weekend Mulai Rp350rb',
-            'DP Tetap Rp150rb (07–17) & Rp250rb (Sesi Malam)',
+            'DP Rp100rb/jam (07–17) & Rp150rb/jam (17–22+)',
             'Maksimal Booking 3 Jam',
             'Booking Real-Time',
             'Anti Bentrok Jadwal',
@@ -130,8 +130,8 @@ async function HomeContent() {
   const dpSummaryLabel =
     settings.dpMode === 'FIXED'
       ? nightDp > dayDp
-        ? `DP ${formatIdr(dayDp)} / ${formatIdr(nightDp)}`
-        : `Min ${formatIdr(dayDp)}`
+        ? `DP ${formatIdr(dayDp)} / ${formatIdr(nightDp)} per jam`
+        : `Min ${formatIdr(dayDp)}/jam`
       : `Min ${settings.dpMinPercent}%`;
 
   const tickerItems = [
@@ -139,8 +139,8 @@ async function HomeContent() {
     '1 Booking Free Wasit & Minuman 1 Karton',
     'Tarif Khusus Weekday & Weekend / Libur',
     settings.dpMode === 'FIXED' && nightDp > dayDp
-      ? `DP Tetap ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (Sesi Malam)`
-      : `DP Tetap ${formatIdr(dayDp)}`,
+      ? `DP Per Jam ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (17–22+)`
+      : `DP Per Jam ${formatIdr(dayDp)}`,
     'Jam Operasional 07:00–22:00 WIB (Close Order)',
     `Maksimal Booking ${settings.maxBookingHours} Jam`,
     'Booking Slot Real-Time',

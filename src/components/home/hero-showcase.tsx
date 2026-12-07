@@ -179,10 +179,10 @@ export function HeroShowcase({
                 {sampleMinDp !== null && (
                   <div className="border-l border-white/20 pl-4 text-right sm:pl-5 sm:text-left">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 sm:text-[11px]">
-                      DP Fleksibel
+                      DP Per Jam
                     </p>
                     <p className="text-xs font-bold text-emerald-300 sm:text-sm">
-                      Mulai Rp{sampleMinDp.toLocaleString('id-ID')}
+                      Mulai Rp{sampleMinDp.toLocaleString('id-ID')}/jam
                     </p>
                   </div>
                 )}
@@ -410,14 +410,20 @@ export function HeroShowcase({
                   </p>
                   <p className="mt-0.5 font-display text-base font-black leading-none tracking-tight tabular-nums text-white sm:text-xl">
                     {formatCompactRupiah(dpDayAmount)}
+                    <span className="ml-0.5 font-sans text-[10px] font-semibold text-zinc-300 sm:text-[11px]">
+                      /jam
+                    </span>
                   </p>
                 </div>
                 <div className="pl-2.5">
                   <p className="text-[10px] font-semibold text-amber-200/90 sm:text-[11px]">
-                    Jam 17–23
+                    Jam 17–22+
                   </p>
                   <p className="mt-0.5 font-display text-base font-black leading-none tracking-tight tabular-nums text-amber-300 sm:text-xl">
                     {formatCompactRupiah(dpNightAmount)}
+                    <span className="ml-0.5 font-sans text-[10px] font-semibold text-amber-200/90 sm:text-[11px]">
+                      /jam
+                    </span>
                   </p>
                 </div>
               </div>
@@ -426,7 +432,11 @@ export function HeroShowcase({
                 {dpSummaryLabel}
               </p>
             )}
-            <p className="text-[11px] font-medium text-zinc-300/90">Bayar DP atau langsung Lunas</p>
+            <p className="text-[11px] font-medium text-zinc-300/90">
+              {hasTieredDp
+                ? 'Otomatis × jumlah jam (maks 3 jam)'
+                : 'Bayar DP atau langsung Lunas'}
+            </p>
           </div>
         </div>
       </div>
