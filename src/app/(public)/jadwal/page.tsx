@@ -155,9 +155,10 @@ export default function JadwalPage({
           <div className="space-y-0.5 text-xs sm:text-sm">
             <p className="font-bold text-slate-900">Catatan Bermain &amp; Kedatangan Pemain</p>
             <p className="text-slate-600">
-              Jam operasional <strong>07:00–23:00 WIB</strong> dengan durasi pemesanan{' '}
-              <strong>1–3 jam berurutan</strong> (khusus mulai pukul <strong>22:00 WIB</strong>,
-              durasi maks 2 jam hingga 24:00 WIB). Setiap{' '}
+              Jam operasional <strong>07:00–22:00 WIB (Close Order)</strong> dengan durasi pemesanan{' '}
+              <strong>1–3 jam berurutan</strong> (khusus mulai pukul <strong>22:00 WIB</strong>{' '}
+              tetap dapat memesan 1 jam s.d. 23:00, 2 jam s.d. 24:00, atau 3 jam s.d. 01:00 WIB).
+              Setiap{' '}
               <strong className="text-emerald-700">
                 1 booking sudah free wasit &amp; free minuman per karton
               </strong>

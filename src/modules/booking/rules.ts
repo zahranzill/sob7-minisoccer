@@ -116,10 +116,35 @@ export function validateBookingRules(params: {
     };
   }
 
+  const startParts = getJakartaParts(startAt);
+  const startOpHour = operatingHours.find((o) => o.dayOfWeek === startParts.dayOfWeek);
+  const startClose = startOpHour ? normalizeTimeString(startOpHour.closeTime) : null;
+  const nextDateFromStart = addDaysToIsoDate(startDateJakarta, 1);
+
   for (let cursorMs = startAt.getTime(); cursorMs < endAt.getTime(); cursorMs += ONE_HOUR_MS) {
     const segParts = getJakartaParts(new Date(cursorMs));
     const opHour = operatingHours.find((o) => o.dayOfWeek === segParts.dayOfWeek);
-    if (!opHour || !opHour.isOpen) {
+    const open = opHour ? normalizeTimeString(opHour.openTime) : '';
+    const close = opHour ? normalizeTimeString(opHour.closeTime) : '';
+
+    const isLateNight23 =
+      cursorMs > startAt.getTime() &&
+      Boolean(startOpHour?.isOpen) &&
+      startClose === '23:00:00' &&
+      segParts.localDate === startDateJakarta &&
+      segParts.hour === 23;
+
+    const isLateNightAfterMidnight =
+      cursorMs > startAt.getTime() &&
+      Boolean(startOpHour?.isOpen) &&
+      startClose === '23:00:00' &&
+      startParts.hour === 22 &&
+      segParts.localDate === nextDateFromStart &&
+      segParts.hour === 0;
+
+    const isLateNightContinuation = isLateNight23 || isLateNightAfterMidnight;
+
+    if (!isLateNightContinuation && (!opHour || !opHour.isOpen)) {
       return {
         valid: false,
         code: 'OUTSIDE_OPERATING_HOURS',
@@ -129,14 +154,6 @@ export function validateBookingRules(params: {
 
     const hourStart = segParts.timeStr;
     const hourEnd = `${String(segParts.hour + 1).padStart(2, '0')}:00:00`;
-    const open = normalizeTimeString(opHour.openTime);
-    const close = normalizeTimeString(opHour.closeTime);
-
-    const isLateNightContinuation =
-      cursorMs > startAt.getTime() &&
-      segParts.localDate === startDateJakarta &&
-      segParts.hour === 23 &&
-      close === '23:00:00';
 
     if (!isLateNightContinuation && (hourStart < open || hourEnd > close)) {
       return {

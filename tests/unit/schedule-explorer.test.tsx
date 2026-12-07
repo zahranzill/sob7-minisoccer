@@ -52,6 +52,8 @@ function renderSchedule(options: { isAuthenticated?: boolean; maxBookingHours?: 
     lateNightExtension: {
       available: true,
       pricePerHour: 525_000,
+      thirdHourAvailable: true,
+      thirdHourPricePerHour: 525_000,
     },
   };
 
@@ -90,6 +92,20 @@ describe('ScheduleExplorer component', () => {
     expect(screen.getByRole('link', { name: 'Lanjutkan' })).toHaveAttribute(
       'href',
       '/booking/baru?date=2026-12-01&startHour=22&hours=2',
+    );
+  });
+
+  it('supports close-order 22:00 start for 3 hours up to 01:00 WIB when maxBookingHours is 3', () => {
+    renderSchedule({ isAuthenticated: true, maxBookingHours: 3 });
+
+    fireEvent.click(screen.getByRole('button', { name: /22:00 - 23:00/i }));
+    const extend3Btn = screen.getByRole('button', { name: /3 Jam \(22:00 – 01:00\)/i });
+    fireEvent.click(extend3Btn);
+
+    expect(screen.getByText(/22:00 – 01:00 WIB \(3 jam\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lanjutkan' })).toHaveAttribute(
+      'href',
+      '/booking/baru?date=2026-12-01&startHour=22&hours=3',
     );
   });
 

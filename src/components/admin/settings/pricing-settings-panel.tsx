@@ -408,8 +408,9 @@ export function PricingSettingsPanel({
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Jam Operasional Mingguan</h2>
             <p className="text-sm text-slate-500">
-              Gunakan format jam bulat (contoh 07:00 hingga 23:00; booking terakhir pukul 22:00
-              untuk durasi 2 jam hingga 24:00 diperbolehkan).
+              Gunakan format jam bulat. Nilai batas slot akhir <strong>23:00</strong> berarti{' '}
+              <strong>Close Order 22:00 WIB</strong> (slot mulai 07:00–22:00; pemesanan mulai 22:00
+              tetap bisa 1 jam s.d. 23:00, 2 jam s.d. 24:00, hingga 3 jam s.d. 01:00).
             </p>
           </div>
 

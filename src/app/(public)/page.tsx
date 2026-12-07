@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { Calendar } from 'lucide-react';
-import { formatIdr, formatJakartaDate } from '@/lib/format';
+import { formatIdr, formatJakartaDate, getOperatingHoursRangeInfo } from '@/lib/format';
 import { buildWhatsAppUrl } from '@/lib/whatsapp';
 import { getHomeOverviewFromDb } from '@/modules/booking/schedule';
 import {
@@ -41,7 +41,8 @@ async function HomeContent() {
           minBookingHours={1}
           maxBookingHours={3}
           holdMinutes={5}
-          todayHoursLabel="07:00 – 23:00"
+          todayHoursLabel="07:00 – 22:00"
+          todayHoursCaption="Close Order 22:00 WIB"
           todayIsOpen={null}
           todayAvailableCount={null}
           tomorrowAvailableCount={null}
@@ -55,8 +56,9 @@ async function HomeContent() {
         <AthleticTicker
           items={[
             '1 Booking Free Wasit & Minuman 1 Karton',
+            'Jam Operasional 07:00–22:00 WIB (Close Order)',
             'Tarif Weekday Mulai Rp325rb • Weekend Mulai Rp350rb',
-            'DP Tetap Rp150rb (07–17) & Rp250rb (17–23)',
+            'DP Tetap Rp150rb (07–17) & Rp250rb (Sesi Malam)',
             'Maksimal Booking 3 Jam',
             'Booking Real-Time',
             'Anti Bentrok Jadwal',
@@ -114,10 +116,14 @@ async function HomeContent() {
   const tomorrowAvailable = tomorrow.slots.filter((s) => s.status === 'AVAILABLE');
 
   const todayOperating = operatingHours.find((oh) => oh.dayOfWeek === todayDayOfWeek);
-  const todayHoursLabel =
+  const todayHoursInfo =
     todayOperating && todayOperating.isOpen
-      ? `${todayOperating.openTime.slice(0, 5)} – ${todayOperating.closeTime.slice(0, 5)}`
-      : 'Tutup';
+      ? getOperatingHoursRangeInfo(todayOperating.openTime, todayOperating.closeTime)
+      : null;
+  const todayHoursLabel = todayHoursInfo ? todayHoursInfo.compactRange : 'Tutup';
+  const todayHoursCaption = todayHoursInfo
+    ? `Close Order ${todayHoursInfo.closeOrderLabel} WIB`
+    : 'Hari ini tidak beroperasi';
 
   const dayDp = settings.dpMinAmount;
   const nightDp = settings.dpNightMinAmount ?? settings.dpMinAmount;
@@ -133,8 +139,9 @@ async function HomeContent() {
     '1 Booking Free Wasit & Minuman 1 Karton',
     'Tarif Khusus Weekday & Weekend / Libur',
     settings.dpMode === 'FIXED' && nightDp > dayDp
-      ? `DP Tetap ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (17–23)`
+      ? `DP Tetap ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (Sesi Malam)`
       : `DP Tetap ${formatIdr(dayDp)}`,
+    'Jam Operasional 07:00–22:00 WIB (Close Order)',
     `Maksimal Booking ${settings.maxBookingHours} Jam`,
     'Booking Slot Real-Time',
     'Anti Bentrok Jadwal',
@@ -161,6 +168,7 @@ async function HomeContent() {
         maxBookingHours={settings.maxBookingHours}
         holdMinutes={settings.holdMinutes}
         todayHoursLabel={todayHoursLabel}
+        todayHoursCaption={todayHoursCaption}
         todayIsOpen={today.isOpen}
         todayAvailableCount={todayAvailable.length}
         tomorrowAvailableCount={tomorrowAvailable.length}

@@ -48,6 +48,7 @@ export interface HeroShowcaseProps {
   maxBookingHours: number;
   holdMinutes: number;
   todayHoursLabel: string;
+  todayHoursCaption?: string;
   todayIsOpen: boolean | null;
   todayAvailableCount: number | null;
   tomorrowAvailableCount: number | null;
@@ -71,6 +72,7 @@ export function HeroShowcase({
   maxBookingHours,
   holdMinutes,
   todayHoursLabel,
+  todayHoursCaption = 'Close Order 22:00 WIB',
   todayIsOpen,
   todayAvailableCount,
   tomorrowAvailableCount,
@@ -387,7 +389,7 @@ export function HeroShowcase({
             <p className="font-display text-base font-black leading-none tracking-tight tabular-nums text-white sm:text-2xl">
               {todayHoursLabel}
             </p>
-            <p className="text-[11px] font-medium text-emerald-300">Tersedia Per Sesi 1 Jam</p>
+            <p className="text-[11px] font-medium text-emerald-300">{todayHoursCaption}</p>
           </div>
 
           <div className="flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-white/15 border-t-2 border-t-amber-400 bg-black/50 p-3.5 shadow-lg shadow-black/35 backdrop-blur-md transition-colors hover:bg-black/65 sm:p-4">

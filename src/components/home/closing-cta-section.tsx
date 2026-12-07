@@ -33,7 +33,7 @@ export function ClosingCtaSection({
   const dpLabel =
     dpMode === 'FIXED'
       ? effectiveNightDp > dpMinAmount
-        ? `DP ${formatIdr(dpMinAmount)} (07–17) / ${formatIdr(effectiveNightDp)} (17–23)`
+        ? `DP ${formatIdr(dpMinAmount)} (07–17) / ${formatIdr(effectiveNightDp)} (Malam 17+)`
         : `DP min ${formatIdr(dpMinAmount)}`
       : `DP min ${dpMinPercent}%`;
 

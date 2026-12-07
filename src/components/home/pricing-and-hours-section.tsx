@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { Clock, Flame, Sparkles, Tag } from 'lucide-react';
 import { cn } from 'cn';
-import { formatIdr } from '@/lib/format';
+import { formatIdr, getOperatingHoursRangeInfo } from '@/lib/format';
 import { calculateMinimumDp } from '@/modules/booking/pricing';
 import type { OperatingHourRecord, PricingRuleRecord } from '@/modules/venue/types';
 import { Badge } from '@/components/ui/badge';
@@ -166,7 +166,9 @@ export function PricingAndHoursSection({
                                   session.isPeak ? 'text-blue-100' : 'text-slate-600',
                                 )}
                               >
-                                {session.startTime.slice(0, 5)} – {session.endTime.slice(0, 5)} WIB
+                                {session.endTime.startsWith('23:')
+                                  ? 'Mulai 17:00 WIB (Close Order 22:00)'
+                                  : `${session.startTime.slice(0, 5)} – ${session.endTime.slice(0, 5)} WIB`}
                               </span>
                             </div>
 
@@ -268,8 +270,9 @@ export function PricingAndHoursSection({
 
             <p className="mt-4 text-xs leading-relaxed text-slate-500">
               Catatan: Tidak ada minimal DP persenan — DP tetap Rp150.000 (jam 07:00–17:00) dan
-              Rp250.000 (jam 17:00–23:00) untuk Weekday maupun Weekend. Maksimal durasi pemesanan
-              adalah 3 jam berurutan, sudah termasuk free wasit &amp; minuman 1 karton per jam.
+              Rp250.000 (sesi malam mulai 17:00 WIB) untuk Weekday maupun Weekend. Maksimal durasi
+              pemesanan adalah 3 jam berurutan, sudah termasuk free wasit &amp; minuman 1 karton per
+              booking.
             </p>
           </SpotlightCard>
         </ScrollReveal>
@@ -319,7 +322,7 @@ export function PricingAndHoursSection({
                     </div>
                     <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold sm:text-xs">
                       {oh.isOpen
-                        ? `${oh.openTime.slice(0, 5)} – ${oh.closeTime.slice(0, 5)} WIB`
+                        ? getOperatingHoursRangeInfo(oh.openTime, oh.closeTime).fullLabel
                         : 'Tutup'}
                     </span>
                   </li>
@@ -328,8 +331,9 @@ export function PricingAndHoursSection({
             </ul>
 
             <p className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
-              Booking terakhir mulai pukul <strong>22:00 WIB</strong> (durasi 2 jam hingga 24:00 WIB
-              diperbolehkan).
+              Jam operasional <strong>07:00 – 22:00 WIB (Close Order)</strong>. Booking mulai pukul{' '}
+              <strong>22:00 WIB</strong> dapat dipesan <strong>1 jam (s.d. 23:00)</strong>,{' '}
+              <strong>2 jam (s.d. 24:00)</strong>, hingga <strong>3 jam (s.d. 01:00 WIB)</strong>.
             </p>
           </SpotlightCard>
         </ScrollReveal>

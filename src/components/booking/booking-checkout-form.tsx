@@ -14,6 +14,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { createBookingAction, type CreateBookingActionState } from '@/modules/booking/actions';
+import { formatClockRange } from '@/lib/format';
 import type { HourlyPriceSegment } from '@/modules/booking/pricing';
 import { Button } from '@/components/ui/button';
 
@@ -100,9 +101,7 @@ export function BookingCheckoutForm({
               <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-4 py-3">
                 <p className="text-xs text-slate-500">Rentang Jam Main</p>
                 <p className="mt-0.5 font-mono text-sm font-bold text-blue-700">
-                  {String(startHour).padStart(2, '0')}:00 –{' '}
-                  {String(startHour + hours).padStart(2, '0')}
-                  :00 WIB ({hours} jam)
+                  {formatClockRange(startHour, hours)} WIB ({hours} jam)
                 </p>
               </div>
             </div>
@@ -146,9 +145,10 @@ export function BookingCheckoutForm({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Tarif dibedakan antara Weekday (Senin–Jumat) dan Weekend/Hari Libur (Sabtu–Minggu)
-                serta sesi Pagi (07:00–14:00), Sore (14:00–17:00), dan Malam (17:00–23:00). DP tetap
-                sama di semua hari (Rp150.000 jam 07:00–17:00 · Rp250.000 jam 17:00–23:00).
+                Jam operasional 07:00–22:00 WIB (Close Order). Tarif dibedakan antara Weekday
+                (Senin–Jumat) dan Weekend/Hari Libur (Sabtu–Minggu) untuk sesi Pagi (07:00–14:00),
+                Sore (14:00–17:00), dan Malam (17:00–selesai). DP tetap sama di semua hari
+                (Rp150.000 jam 07:00–17:00 · Rp250.000 sesi malam mulai 17:00).
               </p>
               <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-900">
                 <Sparkles className="mt-0.5 size-4 shrink-0 text-emerald-600" />

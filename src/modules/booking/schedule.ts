@@ -47,6 +47,9 @@ export interface LateNightExtensionInfo {
   available: boolean;
   pricePerHour: number | null;
   reason?: string;
+  thirdHourAvailable?: boolean;
+  thirdHourPricePerHour?: number | null;
+  thirdHourReason?: string;
 }
 
 export interface DayScheduleResponse {
@@ -249,6 +252,64 @@ export function buildDayScheduleSlots(params: {
         pricePerHour: extPricePerHour,
       };
     }
+
+    if (settings.maxBookingHours >= 3) {
+      const nextDateIso = addIsoDays(date, 1);
+      const ext3StartAt = extEndAt;
+      const ext3EndAt = jakartaDateHourToDate(nextDateIso, 1);
+
+      let ext3PricePerHour: number | null = null;
+      try {
+        const ext3Quoted = calculateBookingPrice({
+          startAt: ext3StartAt,
+          endAt: ext3EndAt,
+          rules: pricingRules,
+          holidays,
+        });
+        ext3PricePerHour = ext3Quoted.totalAmount;
+      } catch {
+        ext3PricePerHour = null;
+      }
+
+      const ext3RuleCheck = validateBookingRules({
+        startAt: twoHourStartAt,
+        endAt: ext3EndAt,
+        now,
+        settings: { ...settings, minBookingHours: 1 },
+        operatingHours,
+        blackouts,
+      });
+
+      const ext3OverlappingOcc = occupancies.find(
+        (occ) =>
+          ext3StartAt.getTime() < occ.endAt.getTime() &&
+          ext3EndAt.getTime() > occ.startAt.getTime(),
+      );
+
+      if (!lateNightExtension.available) {
+        lateNightExtension.thirdHourAvailable = false;
+        lateNightExtension.thirdHourPricePerHour = ext3PricePerHour;
+        lateNightExtension.thirdHourReason = lateNightExtension.reason;
+      } else if (!ext3RuleCheck.valid) {
+        lateNightExtension.thirdHourAvailable = false;
+        lateNightExtension.thirdHourPricePerHour = ext3PricePerHour;
+        lateNightExtension.thirdHourReason = ext3RuleCheck.message;
+      } else if (ext3OverlappingOcc) {
+        lateNightExtension.thirdHourAvailable = false;
+        lateNightExtension.thirdHourPricePerHour = ext3PricePerHour;
+        lateNightExtension.thirdHourReason =
+          ext3OverlappingOcc.status === 'HOLD'
+            ? 'Slot 00:00–01:00 sedang ditahan pelanggan lain'
+            : 'Slot 00:00–01:00 sudah dipesan';
+      } else if (ext3PricePerHour === null) {
+        lateNightExtension.thirdHourAvailable = false;
+        lateNightExtension.thirdHourPricePerHour = null;
+        lateNightExtension.thirdHourReason = 'Tarif 00:00–01:00 belum dikonfigurasi';
+      } else {
+        lateNightExtension.thirdHourAvailable = true;
+        lateNightExtension.thirdHourPricePerHour = ext3PricePerHour;
+      }
+    }
   }
 
   return { isOpen: true, slots, lateNightExtension };
@@ -310,7 +371,8 @@ export function findNearestAvailableSlots(params: {
     if (!contiguous) continue;
 
     const totalAmount = slice.reduce((acc, s) => acc + (s.pricePerHour ?? 0), 0);
-    const endHour = first.hour + desiredHours;
+    const rawEnd = first.hour + desiredHours;
+    const endHour = rawEnd === 24 ? 24 : rawEnd % 24;
     candidates.push({
       slot: {
         date,
@@ -339,6 +401,33 @@ export function findNearestAvailableSlots(params: {
           hours: 2,
           label: '22:00 - 24:00',
           totalAmount: (slot22.pricePerHour ?? 0) + lateNightExtension.pricePerHour,
+        },
+        distance: excludeStartHour !== undefined ? Math.abs(22 - excludeStartHour) : 22,
+      });
+    }
+  }
+
+  if (desiredHours === 3 && excludeStartHour !== 22) {
+    const slot22 = slots.find((s) => s.hour === 22);
+    if (
+      slot22 &&
+      slot22.status === 'AVAILABLE' &&
+      lateNightExtension?.available &&
+      lateNightExtension.pricePerHour !== null &&
+      lateNightExtension.thirdHourAvailable &&
+      lateNightExtension.thirdHourPricePerHour !== null &&
+      lateNightExtension.thirdHourPricePerHour !== undefined
+    ) {
+      candidates.push({
+        slot: {
+          date,
+          startHour: 22,
+          hours: 3,
+          label: '22:00 - 01:00',
+          totalAmount:
+            (slot22.pricePerHour ?? 0) +
+            lateNightExtension.pricePerHour +
+            lateNightExtension.thirdHourPricePerHour,
         },
         distance: excludeStartHour !== undefined ? Math.abs(22 - excludeStartHour) : 22,
       });
@@ -381,7 +470,7 @@ export async function getDayScheduleFromDb(
   now: Date = new Date(),
 ): Promise<DayScheduleResponse> {
   const dayStart = jakartaDateHourToDate(dateIso, 0);
-  const dayEnd = jakartaDateHourToDate(dateIso, 24);
+  const dayEnd = jakartaDateHourToDate(addIsoDays(dateIso, 1), 1);
 
   const [{ settings, operatingHours, pricingRules, holidays, blackouts }, occupancies] =
     await Promise.all([
@@ -431,7 +520,7 @@ export async function getHomeOverviewFromDb(
   const tomorrow = addIsoDays(today, 1);
 
   const rangeStart = jakartaDateHourToDate(today, 0);
-  const rangeEnd = jakartaDateHourToDate(tomorrow, 24);
+  const rangeEnd = jakartaDateHourToDate(addIsoDays(tomorrow, 1), 1);
 
   const [{ settings, operatingHours, pricingRules, holidays, blackouts }, occupancies] =
     await Promise.all([

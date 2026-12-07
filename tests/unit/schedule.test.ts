@@ -168,6 +168,46 @@ describe('WhatsApp helper and schedule slot builder', () => {
     });
     expect(occupiedRes.lateNightExtension?.available).toBe(false);
   });
+
+  it('exposes 3-hour 22:00-01:00 availability and detects 00:00-01:00 next-day occupancy', () => {
+    const now = new Date('2026-12-01T08:00:00+07:00');
+    const available3h = buildDayScheduleSlots({
+      date: '2026-12-02',
+      now,
+      settings: { minBookingHours: 1, maxBookingHours: 3, maxAdvanceDays: 30 },
+      operatingHours: opHours,
+      pricingRules: rules,
+      holidays,
+      blackouts: [],
+      occupancies: [],
+    });
+
+    expect(available3h.lateNightExtension).toEqual({
+      available: true,
+      pricePerHour: 650_000,
+      thirdHourAvailable: true,
+      thirdHourPricePerHour: 650_000,
+    });
+
+    const occupiedAfterMidnight = buildDayScheduleSlots({
+      date: '2026-12-02',
+      now,
+      settings: { minBookingHours: 1, maxBookingHours: 3, maxAdvanceDays: 30 },
+      operatingHours: opHours,
+      pricingRules: rules,
+      holidays,
+      blackouts: [],
+      occupancies: [
+        {
+          startAt: new Date('2026-12-03T00:00:00+07:00'),
+          endAt: new Date('2026-12-03T01:00:00+07:00'),
+          status: 'BOOKED',
+        },
+      ],
+    });
+    expect(occupiedAfterMidnight.lateNightExtension?.available).toBe(true);
+    expect(occupiedAfterMidnight.lateNightExtension?.thirdHourAvailable).toBe(false);
+  });
 });
 
 describe('createCustomerBooking service', () => {

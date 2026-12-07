@@ -207,7 +207,7 @@ export function calculateBookingPrice(params: {
       .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
 
     const fallbackLateRules =
-      matchingRules.length === 0 && parts.hour === 23
+      matchingRules.length === 0 && (parts.hour === 23 || parts.hour === 0)
         ? rules
             .filter((r) => {
               if (!r.isActive || r.dayType !== dayType) return false;
@@ -257,12 +257,13 @@ export function bookingTouchesNightDpWindow(context?: DpTimeContext): boolean {
     return context.isNightSession;
   }
   if (context.selectedHours && context.selectedHours.length > 0) {
-    return context.selectedHours.some((h) => h >= 17);
+    return context.selectedHours.some((h) => h >= 17 || h < 7);
   }
   if (typeof context.startHour === 'number') {
     const count = Math.max(1, Math.trunc(context.hours ?? 1));
     for (let i = 0; i < count; i += 1) {
-      if (context.startHour + i >= 17) {
+      const hourMod = (context.startHour + i) % 24;
+      if (hourMod >= 17 || hourMod < 7) {
         return true;
       }
     }
@@ -275,7 +276,7 @@ export function bookingTouchesNightDpWindow(context?: DpTimeContext): boolean {
       cursorMs += ONE_HOUR_MS
     ) {
       const parts = getJakartaParts(new Date(cursorMs));
-      if (parts.hour >= 17) {
+      if (parts.hour >= 17 || parts.hour < 7) {
         return true;
       }
     }

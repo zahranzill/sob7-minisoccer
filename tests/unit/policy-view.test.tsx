@@ -41,7 +41,8 @@ describe('PolicyInteractiveView', () => {
     expect(
       screen.getByText(/1 Booking Free Wasit dan Free Minuman per Karton/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/07:00 – 23:00 WIB/i)).toBeInTheDocument();
+    expect(screen.getByText(/07:00 – 22:00 WIB \(Close Order\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/3 jam \(s\.d\. 01:00 WIB\)/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(/PENDING_PAYMENT/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/non-refundable/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Argon2id/i)).not.toBeInTheDocument();
@@ -53,7 +54,7 @@ describe('PolicyInteractiveView', () => {
     expect(screen.getByText('Rp150rb / Rp250rb')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*150\.000/).length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /17:00–23:00 · DP/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Mulai 17:00 · DP/i }));
     fireEvent.click(screen.getByRole('button', { name: /Rp\s*525\.000/ }));
     expect(screen.getAllByText(/Rp\s*250\.000/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Rp\s*275\.000/)).toBeInTheDocument();

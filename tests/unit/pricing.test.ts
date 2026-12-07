@@ -341,6 +341,19 @@ describe('calculateBookingPrice', () => {
     });
     expect(lateCloseWeekend.totalAmount).toBe(1_100_000);
     expect(lateCloseWeekend.breakdown.map((b) => b.pricePerHour)).toEqual([550_000, 550_000]);
+
+    // Close order 22:00 selama 3 jam hingga 01:00 WIB (Weekday Rabu malam -> Kamis dini hari)
+    const lateClose3hWeekday = calculateBookingPrice({
+      startAt: new Date('2026-12-02T22:00:00+07:00'),
+      endAt: new Date('2026-12-03T01:00:00+07:00'),
+      rules: officialRules,
+      holidays: [],
+    });
+    expect(lateClose3hWeekday.hours).toBe(3);
+    expect(lateClose3hWeekday.totalAmount).toBe(1_575_000);
+    expect(lateClose3hWeekday.breakdown.map((b) => b.pricePerHour)).toEqual([
+      525_000, 525_000, 525_000,
+    ]);
   });
 
   it('rejects non-whole-hour boundaries', () => {

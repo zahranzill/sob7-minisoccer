@@ -167,6 +167,53 @@ describe('validateBookingRules', () => {
     });
     expect(rejected3h).toMatchObject({ valid: false, code: 'DURATION_TOO_LONG' });
   });
+
+  it('allows 22:00 close-order bookings for 1, 2, or 3 hours (up to 01:00) while blocking 23:00/00:00 starts', () => {
+    const officialSettings: BookingRuleSettingsInput = {
+      minBookingHours: 1,
+      maxBookingHours: 3,
+      maxAdvanceDays: 30,
+    };
+
+    const late3h = validateBookingRules({
+      startAt: new Date('2026-12-02T22:00:00+07:00'),
+      endAt: new Date('2026-12-03T01:00:00+07:00'),
+      now,
+      settings: officialSettings,
+      operatingHours: defaultHours,
+      blackouts: [],
+    });
+    expect(late3h).toEqual({ valid: true, hours: 3 });
+
+    const rejectedMidnightStart = validateBookingRules({
+      startAt: new Date('2026-12-03T00:00:00+07:00'),
+      endAt: new Date('2026-12-03T01:00:00+07:00'),
+      now,
+      settings: officialSettings,
+      operatingHours: defaultHours,
+      blackouts: [],
+    });
+    expect(rejectedMidnightStart).toMatchObject({
+      valid: false,
+      code: 'OUTSIDE_OPERATING_HOURS',
+    });
+
+    const blockedAfterMidnight = validateBookingRules({
+      startAt: new Date('2026-12-02T22:00:00+07:00'),
+      endAt: new Date('2026-12-03T01:00:00+07:00'),
+      now,
+      settings: officialSettings,
+      operatingHours: defaultHours,
+      blackouts: [
+        {
+          startAt: new Date('2026-12-03T00:00:00+07:00'),
+          endAt: new Date('2026-12-03T01:00:00+07:00'),
+          reason: 'Perawatan tengah malam',
+        },
+      ],
+    });
+    expect(blockedAfterMidnight).toMatchObject({ valid: false, code: 'SLOT_BLACKED_OUT' });
+  });
 });
 
 describe('Owner-only settings mutations & audit logging', () => {

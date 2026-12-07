@@ -277,6 +277,8 @@ describe('Homepage UI components', () => {
     expect(screen.getAllByText(/Rp\s*150\.000/).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Rp\s*250\.000/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Hari Ini')).toBeInTheDocument();
+    expect(screen.getAllByText('07:00 – 22:00 WIB (Close Order)').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/3 jam \(s\.d\. 01:00 WIB\)/i)).toBeInTheDocument();
 
     const peakLabel = screen.getByText('Sesi Malam · Hingga Tutup');
     expect(peakLabel).toBeInTheDocument();

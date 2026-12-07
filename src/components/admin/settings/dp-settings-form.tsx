@@ -84,7 +84,7 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="dpNightMinAmount">DP Jam 17:00 – 23:00 (Rp)</FieldLabel>
+                <FieldLabel htmlFor="dpNightMinAmount">DP Sesi Malam (17:00+) (Rp)</FieldLabel>
                 <Input
                   id="dpNightMinAmount"
                   name="dpNightMinAmount"
@@ -95,7 +95,8 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
                   defaultValue={settings.dpNightMinAmount ?? 250000}
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Berlaku untuk Weekday maupun Weekend pada sesi Malam hingga tutup.
+                  Berlaku untuk Weekday maupun Weekend pada sesi Malam mulai 17:00 (termasuk
+                  lanjutan close order 22:00 hingga 01:00).
                 </p>
                 {state?.fieldErrors?.dpNightMinAmount?.[0] && (
                   <FieldError>{state.fieldErrors.dpNightMinAmount[0]}</FieldError>

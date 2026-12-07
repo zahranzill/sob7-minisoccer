@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from 'cn';
-import { addIsoDays, formatIdr, formatJakartaDate } from '@/lib/format';
+import { addIsoDays, formatClockRange, formatIdr, formatJakartaDate } from '@/lib/format';
 import { calculateMinimumDp } from '@/modules/booking/pricing';
 import type { DayScheduleResponse, ScheduleSlotItem } from '@/modules/booking/schedule';
 import { Badge } from '@/components/ui/badge';
@@ -105,7 +105,7 @@ export function ScheduleExplorer({
 }) {
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [selectedHours, setSelectedHours] = useState<number[]>([]);
-  const [extendLateNight24, setExtendLateNight24] = useState(false);
+  const [lateNightHours, setLateNightHours] = useState<1 | 2 | 3>(1);
   const [selectionWarning, setSelectionWarning] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [periodFilter, setPeriodFilter] = useState<TimePeriodFilter>('all');
@@ -148,7 +148,7 @@ export function ScheduleExplorer({
   const selectNewDate = (dateIso: string, scrollIntoCenter = false) => {
     setSelectedDate(dateIso);
     setSelectedHours([]);
-    setExtendLateNight24(false);
+    setLateNightHours(1);
     setSelectionWarning(null);
     if (scrollIntoCenter) {
       requestAnimationFrame(() => {
@@ -161,7 +161,7 @@ export function ScheduleExplorer({
   const handleSlotClick = (slot: ScheduleSlotItem) => {
     if (slot.status !== 'AVAILABLE') return;
     setSelectionWarning(null);
-    setExtendLateNight24(false);
+    setLateNightHours(1);
 
     const current = validSelectedHours;
     if (current.length === 0) {
@@ -260,13 +260,32 @@ export function ScheduleExplorer({
     selectedSlots[0]?.hour === 22 &&
     activeSchedule.maxBookingHours >= 2;
   const lateNightExtension = activeSchedule.lateNightExtension;
-  const isExtendTo24Active =
-    isLateNight22Selected && extendLateNight24 && Boolean(lateNightExtension?.available);
-  const effectiveHoursCount = isExtendTo24Active ? 2 : selectedSlots.length;
+  const canBookLate2 =
+    Boolean(lateNightExtension?.available) && activeSchedule.maxBookingHours >= 2;
+  const canBookLate3 =
+    canBookLate2 &&
+    Boolean(lateNightExtension?.thirdHourAvailable) &&
+    activeSchedule.maxBookingHours >= 3;
+  const effectiveLateNightHours: 1 | 2 | 3 = !isLateNight22Selected
+    ? 1
+    : lateNightHours === 3 && canBookLate3
+      ? 3
+      : lateNightHours >= 2 && canBookLate2
+        ? 2
+        : 1;
+  const effectiveHoursCount = isLateNight22Selected
+    ? effectiveLateNightHours
+    : selectedSlots.length;
   const totalAmount =
     selectedSlots.reduce((sum, s) => sum + (s.pricePerHour ?? 0), 0) +
-    (isExtendTo24Active ? (lateNightExtension?.pricePerHour ?? 0) : 0);
-  const selectedHoursForDp = isExtendTo24Active ? [22, 23] : selectedSlots.map((s) => s.hour);
+    (effectiveLateNightHours >= 2 ? (lateNightExtension?.pricePerHour ?? 0) : 0) +
+    (effectiveLateNightHours === 3 ? (lateNightExtension?.thirdHourPricePerHour ?? 0) : 0);
+  const selectedHoursForDp =
+    effectiveLateNightHours === 3
+      ? [22, 23, 24]
+      : effectiveLateNightHours === 2
+        ? [22, 23]
+        : selectedSlots.map((s) => s.hour);
   const minDpAmount = calculateMinimumDp(
     totalAmount,
     {
@@ -283,12 +302,6 @@ export function ScheduleExplorer({
     effectiveHoursCount <= activeSchedule.maxBookingHours;
 
   const firstHour = selectedSlots[0]?.hour;
-  const effectiveEndHour =
-    selectedSlots.length > 0
-      ? isExtendTo24Active
-        ? 24
-        : selectedSlots[selectedSlots.length - 1]!.hour + 1
-      : 0;
   const bookingPath =
     canProceed && firstHour !== undefined
       ? `/booking/baru?date=${encodeURIComponent(selectedDate)}&startHour=${firstHour}&hours=${effectiveHoursCount}`
@@ -344,7 +357,7 @@ export function ScheduleExplorer({
                         activeSchedule.dpMinAmount
                         ? `DP ${formatIdr(activeSchedule.dpMinAmount)} (07–17) / ${formatIdr(
                             activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount,
-                          )} (17–23)`
+                          )} (Malam)`
                         : `DP mulai ${formatIdr(activeSchedule.dpMinAmount)}`
                     } • Free wasit & minuman 1 karton`
                   : 'Pilih tanggal lain pada kalender untuk melihat ketersediaan'}
@@ -807,16 +820,20 @@ export function ScheduleExplorer({
                     Pilihan Durasi Jam Terakhir (Mulai 22:00 WIB)
                   </p>
                   <p className="text-xs text-slate-600">
-                    Jam operasional hingga 23:00 WIB. Booking mulai 22:00 dapat memilih 2 jam hingga
-                    24:00 WIB.
+                    Jam operasional hingga 22:00 WIB (Close Order). Booking mulai 22:00 dapat
+                    memilih 1 jam (23:00)
+                    {activeSchedule.maxBookingHours >= 3
+                      ? ', 2 jam (24:00), atau 3 jam (01:00 WIB)'
+                      : ' atau 2 jam hingga 24:00 WIB'}
+                    .
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     size="sm"
-                    variant={!isExtendTo24Active ? 'default' : 'outline'}
-                    onClick={() => setExtendLateNight24(false)}
+                    variant={effectiveLateNightHours === 1 ? 'default' : 'outline'}
+                    onClick={() => setLateNightHours(1)}
                     className="rounded-xl text-xs font-semibold"
                   >
                     1 Jam (22:00 – 23:00)
@@ -824,15 +841,34 @@ export function ScheduleExplorer({
                   <Button
                     type="button"
                     size="sm"
-                    variant={isExtendTo24Active ? 'default' : 'outline'}
-                    disabled={!lateNightExtension?.available}
-                    onClick={() => setExtendLateNight24(true)}
+                    variant={effectiveLateNightHours === 2 ? 'default' : 'outline'}
+                    disabled={!canBookLate2}
+                    onClick={() => setLateNightHours(2)}
                     className="rounded-xl text-xs font-semibold"
                   >
-                    {lateNightExtension?.available && lateNightExtension.pricePerHour !== null
-                      ? `2 Jam (22:00 – 24:00) · +${formatIdr(lateNightExtension.pricePerHour)}`
+                    {canBookLate2 && lateNightExtension?.pricePerHour !== null
+                      ? `2 Jam (22:00 – 24:00) · +${formatIdr(lateNightExtension!.pricePerHour!)}`
                       : `2 Jam s.d. 24:00 (${lateNightExtension?.reason ?? 'Tidak tersedia'})`}
                   </Button>
+                  {activeSchedule.maxBookingHours >= 3 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={effectiveLateNightHours === 3 ? 'default' : 'outline'}
+                      disabled={!canBookLate3}
+                      onClick={() => setLateNightHours(3)}
+                      className="rounded-xl text-xs font-semibold"
+                    >
+                      {canBookLate3 &&
+                      lateNightExtension?.pricePerHour != null &&
+                      lateNightExtension?.thirdHourPricePerHour != null
+                        ? `3 Jam (22:00 – 01:00) · +${formatIdr(
+                            lateNightExtension.pricePerHour +
+                              lateNightExtension.thirdHourPricePerHour,
+                          )}`
+                        : `3 Jam s.d. 01:00 (${lateNightExtension?.thirdHourReason ?? 'Tidak tersedia'})`}
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -862,10 +898,8 @@ export function ScheduleExplorer({
                     {readableSelectedDate}
                   </span>
                   <Badge className="border-sky-400/30 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30">
-                    {`${String(selectedSlots[0]!.hour).padStart(2, '0')}:00 – ${String(
-                      effectiveEndHour,
-                    ).padStart(2, '0')}:00 WIB`}{' '}
-                    ({effectiveHoursCount} jam)
+                    {`${formatClockRange(selectedSlots[0]!.hour, effectiveHoursCount)} WIB`} (
+                    {effectiveHoursCount} jam)
                   </Badge>
                 </div>
                 <p className="text-xs text-blue-100/80">
@@ -888,7 +922,7 @@ export function ScheduleExplorer({
                 size="sm"
                 onClick={() => {
                   setSelectedHours([]);
-                  setExtendLateNight24(false);
+                  setLateNightHours(1);
                   setSelectionWarning(null);
                 }}
                 className="h-11 rounded-xl border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20 hover:text-white"

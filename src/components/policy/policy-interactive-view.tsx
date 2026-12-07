@@ -53,9 +53,9 @@ const FIELD_RULES = [
     icon: Ban,
   },
   {
-    title: 'Jam Bermain & Operasional Arena',
+    title: 'Jam Bermain & Close Order 22:00 WIB',
     description:
-      'Arena buka 07:00–23:00 WIB (booking terakhir mulai pukul 22:00 WIB; jika memesan 2 jam mulai 22:00 hingga 24:00 WIB diperbolehkan).',
+      'Arena buka pukul 07:00–22:00 WIB (Close Order). Pemesanan yang dimulai pukul 22:00 WIB tetap dapat dipilih untuk 1 jam (s.d. 23:00), 2 jam (s.d. 24:00), maupun 3 jam (s.d. 01:00 WIB).',
     icon: Clock,
   },
   {
@@ -106,14 +106,19 @@ export function PolicyInteractiveView({
   const dpSummaryText =
     dpMode === 'FIXED'
       ? hasTieredFixedDp
-        ? `uang muka (DP) tetap tanpa minimal persentase: ${formatIdr(dpMinAmount)} untuk jam 07:00–17:00 dan ${formatIdr(effectiveNightDp)} untuk jam 17:00–23:00 (sama untuk Weekday & Weekend)`
+        ? `uang muka (DP) tetap tanpa minimal persentase: ${formatIdr(dpMinAmount)} untuk jam 07:00–17:00 dan ${formatIdr(effectiveNightDp)} untuk sesi malam mulai pukul 17:00 (sama untuk Weekday & Weekend)`
         : `uang muka (DP) minimal ${formatIdr(dpMinAmount)}`
       : `uang muka (DP) minimal ${dpMinPercent}% dari total biaya sewa`;
+
+  const formatShortDp = (amount: number) =>
+    amount >= 1_000 && amount % 1_000 === 0
+      ? `Rp${(amount / 1_000).toLocaleString('id-ID')}rb`
+      : formatIdr(amount);
 
   const dpShortValue =
     dpMode === 'FIXED'
       ? hasTieredFixedDp
-        ? 'Rp100rb / Rp150rb'
+        ? `${formatShortDp(dpMinAmount)} / ${formatShortDp(effectiveNightDp)}`
         : formatIdr(dpMinAmount)
       : `${dpMinPercent}%`;
 
@@ -150,12 +155,12 @@ export function PolicyInteractiveView({
       },
       {
         question: 'Berapa jam durasi maksimal dan sampai jam berapa bisa memesan?',
-        answer: `Jam operasional reguler adalah 07:00–23:00 WIB dengan jam mulai booking terakhir pukul 22:00 WIB. Durasi pemesanan antara ${minBookingHours}–${maxBookingHours} jam per transaksi (termasuk apabila memesan pukul 22:00 selama 2 jam hingga 24:00 WIB).`,
+        answer: `Jam operasional adalah 07:00–22:00 WIB (Close Order). Durasi pemesanan antara ${minBookingHours}–${maxBookingHours} jam per transaksi — termasuk apabila memesan mulai pukul 22:00 WIB, Anda tetap dapat memilih 1 jam (s.d. 23:00), 2 jam (s.d. 24:00), atau 3 jam (s.d. 01:00 WIB).`,
       },
       {
         question: 'Apakah tarif akhir pekan (weekend) dan tanggal merah berbeda dengan hari kerja?',
         answer:
-          'Ya. Untuk hari kerja (Weekday) tarif per jam adalah Rp325.000 (07:00–14:00), Rp425.000 (14:00–17:00), dan Rp525.000 (17:00–23:00). Untuk akhir pekan (Weekend) & Hari Libur tarif per jam adalah Rp350.000 (07:00–14:00), Rp450.000 (14:00–17:00), dan Rp550.000 (17:00–23:00). Sementara minimal DP tetap sama di semua hari.',
+          'Ya. Untuk hari kerja (Weekday) tarif per jam adalah Rp325.000 (07:00–14:00), Rp425.000 (14:00–17:00), dan Rp525.000 (sesi malam mulai 17:00). Untuk akhir pekan (Weekend) & Hari Libur tarif per jam adalah Rp350.000 (07:00–14:00), Rp450.000 (14:00–17:00), dan Rp550.000 (sesi malam mulai 17:00). Sementara minimal DP tetap sama di semua hari.',
       },
       {
         question: 'Apakah pemesanan sudah termasuk wasit dan minuman?',
@@ -264,10 +269,11 @@ export function PolicyInteractiveView({
 
             <div className="space-y-3 text-sm leading-relaxed text-slate-600 sm:text-[15px]">
               <p>
-                Jam operasional venue buka setiap hari pukul <strong>07:00 – 23:00 WIB</strong>{' '}
-                dengan <strong>jam mulai booking terakhir pukul 22:00 WIB</strong>. Apabila memesan
-                mulai pukul <strong>22:00 WIB selama 2 jam hingga selesai pukul 24:00 WIB</strong>,
-                hal tersebut diperbolehkan oleh sistem.
+                Jam operasional venue buka setiap hari pukul{' '}
+                <strong>07:00 – 22:00 WIB (Close Order)</strong>. Apabila memesan mulai pukul{' '}
+                <strong>22:00 WIB</strong>, Anda tetap dapat memilih durasi{' '}
+                <strong>1 jam (s.d. 23:00 WIB)</strong>, <strong>2 jam (s.d. 24:00 WIB)</strong>,
+                maupun <strong>3 jam (s.d. 01:00 WIB)</strong>.
               </p>
               <p>
                 Pemesanan lapangan dipilih per 1 jam penuh secara berurutan, dengan durasi minimal{' '}
@@ -278,7 +284,7 @@ export function PolicyInteractiveView({
               <p>
                 <strong>Daftar Tarif &amp; Kategori Hari:</strong> Harga sewa lapangan dibedakan
                 antara hari kerja <strong>Weekday</strong> (Rp325.000 Pagi 07:00–14:00 · Rp425.000
-                Sore 14:00–17:00 · Rp525.000 Malam 17:00–23:00) dengan akhir pekan{' '}
+                Sore 14:00–17:00 · Rp525.000 Malam mulai 17:00) dengan akhir pekan{' '}
                 <strong>Weekend &amp; Hari Libur</strong> (Rp350.000 Pagi · Rp450.000 Sore ·
                 Rp550.000 Malam).
               </p>
@@ -388,7 +394,7 @@ export function PolicyInteractiveView({
                             : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300',
                         )}
                       >
-                        17:00–23:00 · DP {formatIdr(effectiveNightDp)}
+                        Mulai 17:00 · DP {formatIdr(effectiveNightDp)}
                       </button>
                     </div>
                   ) : null}

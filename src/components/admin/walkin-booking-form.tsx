@@ -24,7 +24,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { addIsoDays, formatIdr, formatJakartaDate } from '@/lib/format';
+import { addIsoDays, formatClockRange, formatIdr, formatJakartaDate } from '@/lib/format';
 import { createWalkinBookingAction, type AdminActionState } from '@/modules/admin/actions';
 import { calculateMinimumDp } from '@/modules/booking/pricing';
 import type { DayScheduleResponse } from '@/modules/booking/schedule';
@@ -76,7 +76,7 @@ export function WalkinBookingForm({
   const [selectedHours, setSelectedHours] = useState<number[]>(
     initialHour !== null ? [initialHour] : [],
   );
-  const [extendLateNight24, setExtendLateNight24] = useState(false);
+  const [lateNightHours, setLateNightHours] = useState<1 | 2 | 3>(1);
   const [durationWarning, setDurationWarning] = useState<string | null>(null);
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -115,8 +115,16 @@ export function WalkinBookingForm({
   const isLateNight22Selected =
     sortedHours.length === 1 && sortedHours[0] === 22 && maxBookingHours >= 2;
   const lateNightExtension = schedule?.lateNightExtension;
-  const isExtendTo24Active =
-    isLateNight22Selected && extendLateNight24 && Boolean(lateNightExtension?.available);
+  const canBookLate2 = Boolean(lateNightExtension?.available) && maxBookingHours >= 2;
+  const canBookLate3 =
+    canBookLate2 && Boolean(lateNightExtension?.thirdHourAvailable) && maxBookingHours >= 3;
+  const effectiveLateNightHours: 1 | 2 | 3 = !isLateNight22Selected
+    ? 1
+    : lateNightHours === 3 && canBookLate3
+      ? 3
+      : lateNightHours >= 2 && canBookLate2
+        ? 2
+        : 1;
 
   const selectedSlotItems = useMemo(() => {
     if (!schedule) return [];
@@ -130,15 +138,30 @@ export function WalkinBookingForm({
         pricePerHour: slot?.pricePerHour ?? 0,
       };
     });
-    if (isExtendTo24Active && lateNightExtension?.pricePerHour !== null && lateNightExtension) {
+    if (
+      effectiveLateNightHours >= 2 &&
+      lateNightExtension?.pricePerHour !== null &&
+      lateNightExtension
+    ) {
       base.push({
         hour: 23,
         label: '23:00–24:00 (Tambahan Malam)',
         pricePerHour: lateNightExtension.pricePerHour ?? 0,
       });
     }
+    if (
+      effectiveLateNightHours === 3 &&
+      lateNightExtension?.thirdHourPricePerHour !== null &&
+      lateNightExtension?.thirdHourPricePerHour !== undefined
+    ) {
+      base.push({
+        hour: 24,
+        label: '00:00–01:00 (Tambahan Dini Hari)',
+        pricePerHour: lateNightExtension.thirdHourPricePerHour,
+      });
+    }
     return base;
-  }, [schedule, sortedHours, isExtendTo24Active, lateNightExtension]);
+  }, [schedule, sortedHours, effectiveLateNightHours, lateNightExtension]);
 
   const totalAmount = useMemo(
     () => selectedSlotItems.reduce((acc, item) => acc + item.pricePerHour, 0),
@@ -212,12 +235,12 @@ export function WalkinBookingForm({
   function handleDateChange(nextDate: string) {
     setDate(nextDate);
     setSelectedHours([]);
-    setExtendLateNight24(false);
+    setLateNightHours(1);
     setDurationWarning(null);
   }
 
   function handleToggleHour(hour: number) {
-    setExtendLateNight24(false);
+    setLateNightHours(1);
     setDurationWarning(null);
     setSelectedHours((prev) => {
       if (prev.includes(hour)) {
@@ -241,7 +264,7 @@ export function WalkinBookingForm({
   }
 
   const startHour = sortedHours[0] ?? '';
-  const hoursCount = isExtendTo24Active ? 2 : sortedHours.length;
+  const hoursCount = isLateNight22Selected ? effectiveLateNightHours : sortedHours.length;
   const effectivePayNow =
     paymentChoice === 'FULL' ? totalAmount : Number(customDp || minDpAmount || 0);
   const remainingBalance =
@@ -275,7 +298,7 @@ export function WalkinBookingForm({
             step: 2,
             title: 'Tanggal & Jam Main',
             subtitle: isScheduleStepReady
-              ? `${String(startHour).padStart(2, '0')}:00–${String(Number(startHour) + hoursCount).padStart(2, '0')}:00 (${hoursCount} jam)`
+              ? `${formatClockRange(Number(startHour), hoursCount, '–')} (${hoursCount} jam)`
               : `Pilih slot ${readableDate}`,
             ready: isScheduleStepReady,
           },
@@ -665,9 +688,8 @@ export function WalkinBookingForm({
                     <span>
                       Terpilih{' '}
                       <strong>
-                        {String(startHour).padStart(2, '0')}:00–
-                        {String(Number(startHour) + hoursCount).padStart(2, '0')}:00 WIB (
-                        {hoursCount} jam)
+                        {formatClockRange(Number(startHour), hoursCount, '–')} WIB ({hoursCount}{' '}
+                        jam)
                       </strong>
                       {sortedHours.length < maxBookingHours && !isLateNight22Selected
                         ? ` · Klik jam bersebelahan lagi jika ingin menambah durasi (maks ${maxBookingHours} jam).`
@@ -678,7 +700,7 @@ export function WalkinBookingForm({
                     type="button"
                     onClick={() => {
                       setSelectedHours([]);
-                      setExtendLateNight24(false);
+                      setLateNightHours(1);
                       setDurationWarning(null);
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-bold text-slate-600 shadow-2xs ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900"
@@ -700,8 +722,12 @@ export function WalkinBookingForm({
                         Sesi Malam Khusus (Mulai 22:00 WIB)
                       </p>
                       <p className="text-indigo-800/80">
-                        Operasional normal tutup 23:00, namun booking mulai 22:00 dapat diperpanjang
-                        2 jam hingga 24:00 WIB.
+                        Close order pukul 22:00 WIB. Booking mulai 22:00 dapat dipilih 1 jam (s.d.
+                        23:00)
+                        {maxBookingHours >= 3
+                          ? ', 2 jam (s.d. 24:00), atau 3 jam (s.d. 01:00 WIB)'
+                          : ' atau 2 jam hingga 24:00 WIB'}
+                        .
                       </p>
                     </div>
                   </div>
@@ -709,8 +735,8 @@ export function WalkinBookingForm({
                     <Button
                       type="button"
                       size="sm"
-                      variant={!isExtendTo24Active ? 'default' : 'outline'}
-                      onClick={() => setExtendLateNight24(false)}
+                      variant={effectiveLateNightHours === 1 ? 'default' : 'outline'}
+                      onClick={() => setLateNightHours(1)}
                       className="rounded-lg text-xs"
                     >
                       1 Jam (22:00–23:00)
@@ -718,15 +744,34 @@ export function WalkinBookingForm({
                     <Button
                       type="button"
                       size="sm"
-                      variant={isExtendTo24Active ? 'default' : 'outline'}
-                      disabled={!lateNightExtension?.available}
-                      onClick={() => setExtendLateNight24(true)}
+                      variant={effectiveLateNightHours === 2 ? 'default' : 'outline'}
+                      disabled={!canBookLate2}
+                      onClick={() => setLateNightHours(2)}
                       className="rounded-lg text-xs"
                     >
-                      {lateNightExtension?.available && lateNightExtension.pricePerHour !== null
-                        ? `2 Jam (22:00–24:00) · +${formatIdr(lateNightExtension.pricePerHour)}`
+                      {canBookLate2 && lateNightExtension?.pricePerHour !== null
+                        ? `2 Jam (22:00–24:00) · +${formatIdr(lateNightExtension!.pricePerHour!)}`
                         : `2 Jam s.d. 24:00 (${lateNightExtension?.reason ?? 'Penuh'})`}
                     </Button>
+                    {maxBookingHours >= 3 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={effectiveLateNightHours === 3 ? 'default' : 'outline'}
+                        disabled={!canBookLate3}
+                        onClick={() => setLateNightHours(3)}
+                        className="rounded-lg text-xs"
+                      >
+                        {canBookLate3 &&
+                        lateNightExtension?.pricePerHour != null &&
+                        lateNightExtension?.thirdHourPricePerHour != null
+                          ? `3 Jam (22:00–01:00) · +${formatIdr(
+                              lateNightExtension.pricePerHour +
+                                lateNightExtension.thirdHourPricePerHour,
+                            )}`
+                          : `3 Jam s.d. 01:00 (${lateNightExtension?.thirdHourReason ?? 'Penuh'})`}
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
@@ -1048,9 +1093,7 @@ export function WalkinBookingForm({
                   </span>
                   <span className="font-mono font-bold text-slate-900">
                     {hoursCount > 0
-                      ? `${String(startHour).padStart(2, '0')}:00–${String(
-                          Number(startHour) + hoursCount,
-                        ).padStart(2, '0')}:00 (${hoursCount}j)`
+                      ? `${formatClockRange(Number(startHour), hoursCount, '–')} (${hoursCount}j)`
                       : 'Belum dipilih'}
                   </span>
                 </div>
