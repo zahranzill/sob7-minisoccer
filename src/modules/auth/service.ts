@@ -102,7 +102,20 @@ export async function registerCustomer(
   try {
     await client.query('BEGIN');
 
-    const insertRes = await client.query<{
+    const existingRes = await client.query<{
+      id: string;
+      role: UserRole;
+      deleted_at: Date | null;
+    }>(
+      `SELECT id, role, deleted_at
+       FROM users
+       WHERE phone = $1
+       FOR UPDATE`,
+      [normalizedPhone],
+    );
+    const existingRow = existingRes.rows[0];
+
+    let row: {
       id: string;
       phone: string;
       name: string;
@@ -110,14 +123,58 @@ export async function registerCustomer(
       role: UserRole;
       must_change_password: boolean;
       status: UserStatus;
-    }>(
-      `INSERT INTO users (phone, password_hash, name, address, role, must_change_password, status)
-       VALUES ($1, $2, $3, $4, 'customer', false, 'ACTIVE')
-       RETURNING id, phone, name, address, role, must_change_password, status`,
-      [normalizedPhone, passwordHash, parsed.data.name.trim(), parsed.data.address],
-    );
+    };
 
-    const row = insertRes.rows[0]!;
+    if (existingRow) {
+      if (existingRow.deleted_at === null || existingRow.role !== 'customer') {
+        await client.query('ROLLBACK');
+        logger.info({ phone: normalizedPhone }, 'Registration rejected: duplicate phone');
+        return {
+          ok: false,
+          status: 409,
+          error:
+            'Pendaftaran tidak dapat diproses. Periksa kembali data Anda atau silakan masuk jika sudah memiliki akun.',
+        };
+      }
+
+      const reactivateRes = await client.query<{
+        id: string;
+        phone: string;
+        name: string;
+        address: string | null;
+        role: UserRole;
+        must_change_password: boolean;
+        status: UserStatus;
+      }>(
+        `UPDATE users
+         SET password_hash = $1,
+             name = $2,
+             address = $3,
+             must_change_password = false,
+             status = 'ACTIVE',
+             deleted_at = NULL
+         WHERE id = $4 AND role = 'customer' AND deleted_at IS NOT NULL
+         RETURNING id, phone, name, address, role, must_change_password, status`,
+        [passwordHash, parsed.data.name.trim(), parsed.data.address, existingRow.id],
+      );
+      row = reactivateRes.rows[0]!;
+    } else {
+      const insertRes = await client.query<{
+        id: string;
+        phone: string;
+        name: string;
+        address: string | null;
+        role: UserRole;
+        must_change_password: boolean;
+        status: UserStatus;
+      }>(
+        `INSERT INTO users (phone, password_hash, name, address, role, must_change_password, status)
+         VALUES ($1, $2, $3, $4, 'customer', false, 'ACTIVE')
+         RETURNING id, phone, name, address, role, must_change_password, status`,
+        [normalizedPhone, passwordHash, parsed.data.name.trim(), parsed.data.address],
+      );
+      row = insertRes.rows[0]!;
+    }
     const user: AuthUser = {
       id: row.id,
       phone: row.phone,
@@ -578,8 +635,20 @@ export async function adminDeleteCustomerAccount(
       );
       const historicalBookingCount = Number(countRes.rows[0]?.cnt ?? 0);
 
+      if (historicalBookingCount > 0) {
+        await client.query(`UPDATE bookings SET user_id = NULL WHERE user_id = $1`, [target.id]);
+      }
+
+      await revokeAllUserSessions(target.id, client);
       await client.query(`DELETE FROM auth_sessions WHERE user_id = $1`, [target.id]);
-      await client.query(`DELETE FROM users WHERE id = $1 AND role = 'customer'`, [target.id]);
+      // Soft-delete menjaga integritas foreign key append-only audit_logs (hindari trigger 42501 ON DELETE SET NULL)
+      await client.query(
+        `UPDATE users
+         SET deleted_at = now(),
+             status = 'INACTIVE'
+         WHERE id = $1 AND role = 'customer' AND deleted_at IS NULL`,
+        [target.id],
+      );
 
       await writeAuditLog(
         {

@@ -319,11 +319,79 @@ describe('Auth service flows (registration, login, rate limit, admin reset)', ()
       },
     });
     expect(queries.some((q) => q.sql.includes('DELETE FROM auth_sessions'))).toBe(true);
-    expect(queries.some((q) => q.sql.includes("DELETE FROM users WHERE id = $1 AND role = 'customer'"))).toBe(
-      true,
-    );
+    expect(
+      queries.some(
+        (q) =>
+          q.sql.includes('UPDATE users') &&
+          q.sql.includes('deleted_at = now()') &&
+          q.sql.includes("status = 'INACTIVE'"),
+      ),
+    ).toBe(true);
+    expect(queries.some((q) => q.sql.includes('DELETE FROM users'))).toBe(false);
     const auditInsert = queries.find((q) => q.sql.includes('INSERT INTO audit_logs'));
     expect(JSON.stringify(auditInsert?.params ?? [])).toContain('ADMIN_DELETE_CUSTOMER_ACCOUNT');
+  });
+
+  it('allows registering again with a phone number whose previous customer account was deleted', async () => {
+    vi.stubEnv('DATABASE_URL', 'postgresql://test:test@localhost:5432/sob7_test');
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const clientQuery = vi.fn(async (sql: string, params?: unknown[]) => {
+      queries.push({ sql, params });
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+      if (sql.includes('SELECT id, role, deleted_at')) {
+        return {
+          rows: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              role: 'customer',
+              deleted_at: new Date('2026-12-08T00:00:00Z'),
+            },
+          ],
+        };
+      }
+      if (sql.includes('UPDATE users')) {
+        return {
+          rows: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              phone: '+6281299998888',
+              name: 'Akun Baru',
+              address: 'Garut',
+              role: 'customer',
+              must_change_password: false,
+              status: 'ACTIVE',
+            },
+          ],
+        };
+      }
+      if (sql.includes('INSERT INTO audit_logs')) {
+        return { rows: [{ id: 'audit-reg-1' }] };
+      }
+      return { rows: [] };
+    });
+
+    const fakeClient = { query: clientQuery, release: vi.fn() } as unknown as PoolClient;
+    const fakePool = { connect: vi.fn().mockResolvedValue(fakeClient) } as unknown as Pool;
+
+    try {
+      const regRes = await registerCustomer(
+        {
+          name: 'Akun Baru',
+          address: 'Garut',
+          phone: '081299998888',
+          phoneConfirm: '081299998888',
+          password: 'PasswordKuat1',
+          acceptPolicy: true,
+        },
+        { ipAddress: '127.0.0.1' },
+        { pool: fakePool },
+      );
+
+      expect(regRes.ok).toBe(true);
+      expect(queries.some((q) => q.sql.includes('deleted_at = NULL'))).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('rejects deleting a customer account that still has active bookings or non-customer role', async () => {
