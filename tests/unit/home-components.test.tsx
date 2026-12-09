@@ -127,6 +127,11 @@ describe('Homepage UI components', () => {
     const todaySlots = [
       makeSlot(9, 'AVAILABLE', 450_000, false),
       makeSlot(17, 'BOOKED', 650_000, true),
+      {
+        ...makeSlot(18, 'UNAVAILABLE', 650_000, true),
+        reason: 'Slot sedang diblokir: Turnamen Lokal',
+        blackoutReason: 'Turnamen Lokal',
+      },
     ];
     const tomorrowSlots = [
       makeSlot(10, 'AVAILABLE', 450_000, false),
@@ -157,6 +162,8 @@ describe('Homepage UI components', () => {
     );
 
     expect(screen.getByText('09:00')).toBeInTheDocument();
+    expect(screen.getAllByText('Diblokir').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Turnamen Lokal')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Besok/i }));
     expect(screen.getByText('19:00')).toBeInTheDocument();

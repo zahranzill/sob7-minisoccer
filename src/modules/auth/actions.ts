@@ -7,6 +7,7 @@ import { getRequestMetadata } from '@/lib/request-meta';
 import { sanitizeRedirectPath } from '@/lib/redirect';
 import { isAuthError, requireAuth, requireRole } from './guards';
 import {
+  adminDeleteCustomerAccount,
   adminResetCustomerPassword,
   authenticateUser,
   changeOwnPassword,
@@ -31,6 +32,11 @@ export interface AdminResetActionState extends ActionState {
   temporaryPassword?: string;
   customerName?: string;
   customerPhone?: string;
+}
+
+export interface AdminDeleteCustomerActionState extends ActionState {
+  deletedCustomerId?: string;
+  deletedCustomerName?: string;
 }
 
 function isNextRouterSignal(error: unknown): boolean {
@@ -303,5 +309,40 @@ export async function adminResetCustomerPasswordAction(
       return { ok: false, error: error.message };
     }
     return mapAuthActionError(error, 'adminResetCustomerPasswordAction');
+  }
+}
+
+export async function adminDeleteCustomerAction(
+  _prevState: AdminDeleteCustomerActionState | undefined,
+  formData: FormData,
+): Promise<AdminDeleteCustomerActionState> {
+  try {
+    const actor = await requireRole(['admin', 'owner']);
+    const meta = await getRequestMetadata();
+    const customerId = String(formData.get('customerId') ?? '').trim();
+    const result = await adminDeleteCustomerAccount(actor, { customerId }, meta);
+
+    if (!result.ok) {
+      return { ok: false, error: result.error, fieldErrors: result.fieldErrors };
+    }
+
+    revalidatePath('/admin/pelanggan');
+    revalidatePath(`/admin/pelanggan/${encodeURIComponent(result.deletedCustomer.id)}`);
+    revalidatePath('/admin');
+    revalidatePath('/admin/booking');
+    return {
+      ok: true,
+      deletedCustomerId: result.deletedCustomer.id,
+      deletedCustomerName: result.deletedCustomer.name,
+      message: `Akun pelanggan "${result.deletedCustomer.name}" berhasil dihapus.`,
+    };
+  } catch (error) {
+    if (isNextRouterSignal(error)) {
+      throw error;
+    }
+    if (isAuthError(error)) {
+      return { ok: false, error: error.message };
+    }
+    return mapAuthActionError(error, 'adminDeleteCustomerAction');
   }
 }

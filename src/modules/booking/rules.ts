@@ -33,7 +33,7 @@ export type BookingRuleViolationCode =
 
 export type BookingRuleValidationResult =
   | { valid: true; hours: number }
-  | { valid: false; code: BookingRuleViolationCode; message: string };
+  | { valid: false; code: BookingRuleViolationCode; message: string; blackoutReason?: string };
 
 function addDaysToIsoDate(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -172,6 +172,7 @@ export function validateBookingRules(params: {
       valid: false,
       code: 'SLOT_BLACKED_OUT',
       message: `Slot sedang diblokir: ${overlappingBlackout.reason}`,
+      blackoutReason: overlappingBlackout.reason,
     };
   }
 

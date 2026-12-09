@@ -19,6 +19,7 @@ import { AdminScheduleCalendar } from '@/components/admin/admin-schedule-calenda
 import { AdminDashboardPanel } from '@/components/admin/admin-dashboard-panel';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
 import { CheckinDeskPanel } from '@/components/admin/checkin-desk-panel';
+import { CustomerPasswordResetPanel } from '@/components/admin/customer-password-reset-panel';
 import { OperationalReportPanel } from '@/components/admin/operational-report-panel';
 import { OwnerBusinessDashboard } from '@/components/admin/owner-business-dashboard';
 import { AdminSidebar } from '@/components/layout/admin-sidebar';
@@ -28,11 +29,14 @@ import { REPORT_ROLE_SCOPES } from '@/modules/report/config';
 import type { OperationalReportData } from '@/modules/report/service';
 
 let onRouterRefresh: (() => void) | null = null;
+let onRouterPush: ((url: string) => void) | null = null;
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/admin',
   useRouter: () => ({
-    push: vi.fn(),
+    push: (url: string) => {
+      onRouterPush?.(url);
+    },
     refresh: () => {
       onRouterRefresh?.();
     },
@@ -48,6 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   onRouterRefresh = null;
+  onRouterPush = null;
 });
 
 const customerActor: AuthUser = {
@@ -1438,5 +1443,70 @@ describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {
 
     fireEvent.click(acaraBtn);
     expect(screen.getByLabelText(/Alasan Blokir \*/i)).toHaveValue('Acara');
+  });
+
+  it('menyediakan strip tanggal cepat dan modal kalender penuh agar admin langsung memilih tanggal', () => {
+    const pushed: string[] = [];
+    onRouterPush = (url) => pushed.push(url);
+
+    const schedule: AdminScheduleRangeResult = {
+      mode: 'day',
+      anchorDate: '2026-12-02',
+      minBookingHours: 1,
+      maxBookingHours: 3,
+      dpMode: 'FIXED',
+      dpMinPercent: 30,
+      dpMinAmount: 100_000,
+      dpNightMinAmount: 150_000,
+      days: [
+        {
+          date: '2026-12-02',
+          isOpen: true,
+          slots: [],
+        },
+      ],
+    };
+
+    render(<AdminScheduleCalendar schedule={schedule} todayDate="2026-12-02" />);
+
+    const stripBtn = document.querySelector('[data-admin-date="2026-12-10"]') as HTMLButtonElement;
+    expect(stripBtn).toBeInTheDocument();
+    fireEvent.click(stripBtn);
+    expect(pushed).toContain('/admin/jadwal?mode=day&date=2026-12-10');
+
+    fireEvent.click(screen.getByRole('button', { name: /Pilih Kalender/i }));
+    expect(screen.getByText('Pilih Tanggal Jadwal Admin')).toBeInTheDocument();
+
+    const day18 = screen.getByRole('button', { name: /18/i });
+    fireEvent.click(day18);
+    expect(pushed).toContain('/admin/jadwal?mode=day&date=2026-12-18');
+  });
+});
+
+describe('CustomerPasswordResetPanel — Hapus Akun Pelanggan', () => {
+  it('menampilkan tombol Hapus per akun pelanggan dan membuka modal konfirmasi penghapusan', () => {
+    render(
+      <CustomerPasswordResetPanel
+        customers={[
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'Akun Uji',
+            phone: '+6281299990001',
+            address: 'Garut',
+            status: 'ACTIVE',
+            mustChangePassword: false,
+            createdAt: '2026-12-01T00:00:00Z',
+            bookingCount: 0,
+          },
+        ]}
+      />,
+    );
+
+    const deleteBtn = screen.getByRole('button', { name: /Hapus akun Akun Uji/i });
+    fireEvent.click(deleteBtn);
+
+    expect(screen.getByText('Hapus Akun Pelanggan')).toBeInTheDocument();
+    expect(screen.getByText(/Akun ini belum memiliki riwayat pemesanan/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ya, Hapus Akun/i })).toBeInTheDocument();
   });
 });

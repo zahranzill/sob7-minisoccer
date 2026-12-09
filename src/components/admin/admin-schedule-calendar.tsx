@@ -5,7 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Ban, Calendar, ChevronLeft, ChevronRight, Lock, Plus, Unlock } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatIdr, formatJakartaTimeRange } from '@/lib/format';
+import { cn } from 'cn';
+import {
+  addIsoDays,
+  formatIdr,
+  formatJakartaTimeRange,
+  isoToLocalDate,
+  localDateToIso,
+} from '@/lib/format';
 import { getBookingStatusMeta } from '@/lib/labels';
 import {
   createBlackoutAction,
@@ -15,27 +22,55 @@ import {
 import type { AdminScheduleRangeResult, AdminScheduleSlot } from '@/modules/admin/booking-service';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Calendar as MonthCalendar } from '@/components/ui/calendar';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { BookingStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
 
-function addIsoDays(isoDate: string, days: number): string {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d! + days));
-  const yyyy = dt.getUTCFullYear();
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getUTCDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
 const SHORT_DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const MINI_DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const MINI_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+function buildQuickDateStrip(anchorDate: string, todayDate: string, count = 14) {
+  const windowEnd = addIsoDays(todayDate, count - 1);
+  const startIso =
+    anchorDate >= todayDate && anchorDate <= windowEnd ? todayDate : addIsoDays(anchorDate, -3);
+
+  return Array.from({ length: count }, (_, i) => {
+    const iso = addIsoDays(startIso, i);
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(Date.UTC(y!, m! - 1, d!));
+    const dow = dt.getUTCDay();
+    return {
+      iso,
+      day: MINI_DAY_NAMES[dow] ?? '',
+      num: String(d!).padStart(2, '0'),
+      month: MINI_MONTH_NAMES[dt.getUTCMonth()] ?? '',
+      isWeekend: dow === 0 || dow === 6,
+    };
+  });
+}
 
 function formatHeaderDate(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -52,6 +87,8 @@ export function AdminScheduleCalendar({
   todayDate: string;
 }) {
   const router = useRouter();
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const dateStripRef = useRef<HTMLDivElement | null>(null);
   const [emptySlot, setEmptySlot] = useState<{ date: string; slot: AdminScheduleSlot } | null>(
     null,
   );
@@ -110,9 +147,14 @@ export function AdminScheduleCalendar({
   }, [delBlkState, router]);
 
   const stepDays = schedule.mode === 'week' ? 7 : 1;
+  const quickDateStrip = buildQuickDateStrip(schedule.anchorDate, todayDate, 14);
 
   function navigateTo(nextMode: 'day' | 'week', nextDate: string) {
     router.push(`/admin/jadwal?mode=${nextMode}&date=${encodeURIComponent(nextDate)}`);
+  }
+
+  function scrollDateStrip(offsetPx: number) {
+    dateStripRef.current?.scrollBy({ left: offsetPx, behavior: 'smooth' });
   }
 
   function renderSlotButton(dateIso: string, slot: AdminScheduleSlot, compact: boolean) {
@@ -171,61 +213,205 @@ export function AdminScheduleCalendar({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={schedule.mode === 'day' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => navigateTo('day', schedule.anchorDate)}
-          >
-            Harian
-          </Button>
-          <Button
-            type="button"
-            variant={schedule.mode === 'week' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => navigateTo('week', schedule.anchorDate)}
-          >
-            Mingguan
-          </Button>
-          <div className="mx-1 h-5 w-px bg-slate-200" />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, -stepDays))}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => navigateTo(schedule.mode, todayDate)}
-          >
-            Hari Ini
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, stepDays))}
-          >
-            <ChevronRight className="size-4" />
-          </Button>
-          <span className="ml-2 flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-            <Calendar className="size-4 text-blue-600" />
-            {schedule.mode === 'day'
-              ? formatHeaderDate(schedule.anchorDate)
-              : `${schedule.anchorDate} s/d ${addIsoDays(schedule.anchorDate, 6)}`}
-          </span>
+      <div className="space-y-4 rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant={schedule.mode === 'day' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => navigateTo('day', schedule.anchorDate)}
+            >
+              Harian
+            </Button>
+            <Button
+              type="button"
+              variant={schedule.mode === 'week' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => navigateTo('week', schedule.anchorDate)}
+            >
+              Mingguan
+            </Button>
+            <div className="mx-1 h-5 w-px bg-slate-200" />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Sebelumnya"
+              onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, -stepDays))}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant={schedule.anchorDate === todayDate ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => navigateTo(schedule.mode, todayDate)}
+            >
+              Hari Ini
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Berikutnya"
+              onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, stepDays))}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+
+            <Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
+              <DialogTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ml-1 border-blue-200 bg-blue-50/70 font-semibold text-blue-800 hover:border-blue-300 hover:bg-blue-100"
+                  />
+                }
+              >
+                <Calendar className="mr-1.5 size-4 text-blue-600" />
+                <span>
+                  {schedule.mode === 'day'
+                    ? formatHeaderDate(schedule.anchorDate)
+                    : `${schedule.anchorDate} s/d ${addIsoDays(schedule.anchorDate, 6)}`}
+                </span>
+                <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                  Pilih Kalender
+                </span>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>Pilih Tanggal Jadwal Admin</DialogTitle>
+                  <DialogDescription>
+                    Klik tanggal pada kalender untuk langsung membuka jadwal hari tersebut.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-col items-center gap-3 pt-2">
+                  <MonthCalendar
+                    mode="single"
+                    defaultMonth={isoToLocalDate(schedule.anchorDate)}
+                    selected={isoToLocalDate(schedule.anchorDate)}
+                    onSelect={(dt) => {
+                      if (!dt) return;
+                      setCalendarOpen(false);
+                      navigateTo(schedule.mode, localDateToIso(dt));
+                    }}
+                  />
+                  <div className="flex w-full items-center justify-between border-t border-slate-100 pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setCalendarOpen(false);
+                        navigateTo(schedule.mode, todayDate);
+                      }}
+                    >
+                      Lompat ke Hari Ini
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setCalendarOpen(false)}>
+                      Tutup
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+
+          <Link href="/admin/booking/baru" className={buttonVariants({ size: 'sm' })}>
+            <Plus className="mr-1.5 size-4" />
+            Booking di Tempat
+          </Link>
         </div>
 
-        <Link href="/admin/booking/baru" className={buttonVariants({ size: 'sm' })}>
-          <Plus className="mr-1.5 size-4" />
-          Booking di Tempat
-        </Link>
+        {/* Strip Pilih Cepat Tanggal (14 Hari) */}
+        <div className="border-t border-slate-100 pt-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-600">
+              Pilih cepat tanggal (klik hari yang diinginkan):
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Geser strip tanggal ke kiri"
+                onClick={() => scrollDateStrip(-260)}
+                className="size-7 rounded-lg"
+              >
+                <ChevronLeft className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Geser strip tanggal ke kanan"
+                onClick={() => scrollDateStrip(260)}
+                className="size-7 rounded-lg"
+              >
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+
+          <div
+            ref={dateStripRef}
+            aria-label="Pemilih cepat tanggal admin"
+            className="flex gap-2 overflow-x-auto pb-1"
+          >
+            {quickDateStrip.map((d) => {
+              const active = d.iso === schedule.anchorDate;
+              const isToday = d.iso === todayDate;
+              return (
+                <button
+                  key={d.iso}
+                  type="button"
+                  data-admin-date={d.iso}
+                  onClick={() => navigateTo(schedule.mode, d.iso)}
+                  className={cn(
+                    'relative flex min-w-[68px] shrink-0 flex-col items-center rounded-xl border px-2.5 py-2 text-center transition-all',
+                    active
+                      ? 'border-blue-600 bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                      : d.isWeekend
+                        ? 'border-blue-100 bg-blue-50/40 text-slate-800 hover:border-blue-300 hover:bg-blue-50'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50',
+                  )}
+                >
+                  {isToday ? (
+                    <span
+                      aria-label="Hari ini"
+                      className={cn(
+                        'absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full',
+                        active ? 'bg-emerald-300' : 'bg-emerald-500',
+                      )}
+                    />
+                  ) : null}
+                  <span
+                    className={cn(
+                      'text-[10px] font-semibold uppercase',
+                      active ? 'text-blue-100' : d.isWeekend ? 'text-blue-600' : 'text-slate-500',
+                    )}
+                  >
+                    {d.day}
+                  </span>
+                  <span className="mt-0.5 text-base font-black leading-tight tabular-nums">
+                    {d.num}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[10px] font-medium',
+                      active ? 'text-blue-100' : 'text-slate-500',
+                    )}
+                  >
+                    {d.month}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-4 text-xs text-slate-600">
@@ -268,7 +454,13 @@ export function AdminScheduleCalendar({
               className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
             >
               <div className="mb-3 border-b border-slate-100 pb-2">
-                <p className="text-sm font-bold text-slate-900">{formatHeaderDate(day.date)}</p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('day', day.date)}
+                  className="text-left text-sm font-bold text-slate-900 hover:text-blue-700 hover:underline"
+                >
+                  {formatHeaderDate(day.date)}
+                </button>
               </div>
               {!day.isOpen ? (
                 <p className="py-6 text-center text-xs text-slate-400">Tutup</p>

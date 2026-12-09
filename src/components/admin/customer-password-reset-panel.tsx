@@ -1,11 +1,14 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, Search } from 'lucide-react';
+import { AlertTriangle, Eye, Search, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
+  adminDeleteCustomerAction,
   adminResetCustomerPasswordAction,
+  type AdminDeleteCustomerActionState,
   type AdminResetActionState,
 } from '@/modules/auth/actions';
 import type { CustomerSummary } from '@/modules/auth/service';
@@ -44,11 +47,32 @@ export function CustomerPasswordResetPanel({
   const router = useRouter();
   const [searchText, setSearchText] = useState(initialQuery);
   const [selected, setSelected] = useState<CustomerRowItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CustomerRowItem | null>(null);
   const [reason, setReason] = useState('');
   const [state, formAction, isPending] = useActionState<
     AdminResetActionState | undefined,
     FormData
   >(adminResetCustomerPasswordAction, undefined);
+  const [deleteState, deleteFormAction, isDeletePending] = useActionState<
+    AdminDeleteCustomerActionState | undefined,
+    FormData
+  >(adminDeleteCustomerAction, undefined);
+  const handledDeleteStatesRef = useRef(new WeakSet<AdminDeleteCustomerActionState>());
+
+  useEffect(() => {
+    if (deleteState && !handledDeleteStatesRef.current.has(deleteState)) {
+      handledDeleteStatesRef.current.add(deleteState);
+      if (deleteState.ok) {
+        toast.success(deleteState.message ?? 'Akun pelanggan berhasil dihapus.');
+        queueMicrotask(() => {
+          setDeleteTarget(null);
+          router.refresh();
+        });
+      } else if (deleteState.error) {
+        toast.error(deleteState.error);
+      }
+    }
+  }, [deleteState, router]);
 
   const isResetDoneForSelected =
     Boolean(selected) &&
@@ -133,7 +157,7 @@ export function CustomerPasswordResetPanel({
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2">
                       <Link
                         href={`/admin/pelanggan/${encodeURIComponent(customer.id)}`}
                         className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -151,6 +175,17 @@ export function CustomerPasswordResetPanel({
                         }}
                       >
                         Reset Password
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Hapus akun ${customer.name}`}
+                        className="border-red-200 text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                        onClick={() => setDeleteTarget(customer)}
+                      >
+                        <Trash2 className="mr-1 size-3.5" />
+                        Hapus
                       </Button>
                     </div>
                   </TableCell>
@@ -231,6 +266,77 @@ export function CustomerPasswordResetPanel({
               </div>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && !isDeletePending && setDeleteTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-700">
+              <AlertTriangle className="size-5 shrink-0" />
+              Hapus Akun Pelanggan
+            </DialogTitle>
+            <DialogDescription>
+              Akun <strong>{deleteTarget?.name}</strong> (
+              <span className="font-mono">{deleteTarget?.phone}</span>) akan dihapus permanen dari
+              daftar pelanggan dan seluruh sesi masuknya dicabut.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs leading-relaxed text-amber-900">
+              {(deleteTarget?.bookingCount ?? 0) > 0 ? (
+                <p>
+                  Pelanggan ini memiliki <strong>{deleteTarget?.bookingCount} riwayat booking</strong>
+                  . Catatan booking &amp; laporan keuangan lama tetap aman tersimpan, namun jika masih
+                  ada pemesanan aktif (menunggu bayar atau jadwal belum selesai), penghapusan akan
+                  ditolak.
+                </p>
+              ) : (
+                <p>
+                  Akun ini belum memiliki riwayat pemesanan (0 booking) sehingga aman dihapus untuk
+                  membersihkan akun yang tidak terpakai.
+                </p>
+              )}
+            </div>
+
+            <form action={deleteFormAction} className="space-y-4">
+              <input type="hidden" name="customerId" value={deleteTarget?.id ?? ''} />
+
+              {deleteState?.error &&
+                !deleteState.ok &&
+                deleteTarget !== null && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                  >
+                    {deleteState.error}
+                  </div>
+                )}
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isDeletePending}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isDeletePending}
+                  className="bg-red-600 text-white hover:bg-red-700"
+                >
+                  <Trash2 className="mr-1.5 size-4" />
+                  {isDeletePending ? 'Menghapus...' : 'Ya, Hapus Akun'}
+                </Button>
+              </div>
+            </form>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

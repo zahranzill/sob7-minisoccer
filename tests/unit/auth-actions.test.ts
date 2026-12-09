@@ -37,6 +37,7 @@ vi.mock('@/modules/auth/service', () => ({
   changeOwnPassword: vi.fn(),
   updateOwnProfile: vi.fn(),
   adminResetCustomerPassword: vi.fn(),
+  adminDeleteCustomerAccount: vi.fn(),
 }));
 
 import { loginAction, registerAction } from '@/modules/auth/actions';

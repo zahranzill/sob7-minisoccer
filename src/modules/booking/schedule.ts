@@ -33,6 +33,7 @@ export interface ScheduleSlotItem {
   pricePerHour: number | null;
   isPeak: boolean;
   reason?: string;
+  blackoutReason?: string;
 }
 
 export interface SuggestedSlot {
@@ -168,10 +169,14 @@ export function buildDayScheduleSlots(params: {
 
     let status: SlotDisplayStatus = 'AVAILABLE';
     let reason: string | undefined;
+    let blackoutReason: string | undefined;
 
     if (!ruleCheck.valid) {
       status = 'UNAVAILABLE';
       reason = ruleCheck.message;
+      if (ruleCheck.code === 'SLOT_BLACKED_OUT' && ruleCheck.blackoutReason) {
+        blackoutReason = ruleCheck.blackoutReason;
+      }
     } else if (overlappingOcc) {
       status = overlappingOcc.status === 'HOLD' ? 'HOLD' : 'BOOKED';
       reason = overlappingOcc.status === 'HOLD' ? 'Sedang ditahan pelanggan lain' : 'Sudah dipesan';
@@ -189,6 +194,7 @@ export function buildDayScheduleSlots(params: {
       pricePerHour,
       isPeak,
       reason,
+      ...(blackoutReason ? { blackoutReason } : {}),
     });
   }
 

@@ -5,6 +5,7 @@ import { REMEMBER_ME_SESSION_TTL_MS, SESSION_TTL_MS, type AuthUser } from '@/mod
 import { hashPassword } from '@/modules/auth/password';
 import { MemoryLoginRateLimiter } from '@/modules/auth/rate-limit';
 import {
+  adminDeleteCustomerAccount,
   adminResetCustomerPassword,
   authenticateUser,
   changeOwnPassword,
@@ -266,6 +267,131 @@ describe('Auth service flows (registration, login, rate limit, admin reset)', ()
       ok: false,
       status: 403,
     });
+  });
+
+  it('allows admin to delete an unused customer account and records ADMIN_DELETE_CUSTOMER_ACCOUNT audit log', async () => {
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const clientQuery = vi.fn(async (sql: string, params?: unknown[]) => {
+      queries.push({ sql, params });
+      if (sql.includes('FROM users') && sql.includes('FOR UPDATE')) {
+        return {
+          rows: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              name: 'Akun Lama',
+              phone: '+6281299998888',
+              role: 'customer',
+              status: 'ACTIVE',
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM bookings') && sql.includes('LIMIT 1')) {
+        return { rows: [] };
+      }
+      if (sql.includes('SELECT count(*)::int AS cnt FROM bookings')) {
+        return { rows: [{ cnt: 0 }] };
+      }
+      if (sql.includes('INSERT INTO audit_logs')) {
+        return { rows: [{ id: 'audit-1' }] };
+      }
+      return { rows: [] };
+    });
+
+    const fakeClient = { query: clientQuery, release: vi.fn() } as unknown as PoolClient;
+    const fakePool = {
+      connect: vi.fn().mockResolvedValue(fakeClient),
+    } as unknown as Pool;
+
+    const result = await adminDeleteCustomerAccount(
+      adminUser,
+      { customerId: '22222222-2222-4222-8222-222222222222' },
+      { ipAddress: '127.0.0.1' },
+      { pool: fakePool },
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      deletedCustomer: {
+        id: '22222222-2222-4222-8222-222222222222',
+        name: 'Akun Lama',
+        phone: '+6281299998888',
+      },
+    });
+    expect(queries.some((q) => q.sql.includes('DELETE FROM auth_sessions'))).toBe(true);
+    expect(queries.some((q) => q.sql.includes("DELETE FROM users WHERE id = $1 AND role = 'customer'"))).toBe(
+      true,
+    );
+    const auditInsert = queries.find((q) => q.sql.includes('INSERT INTO audit_logs'));
+    expect(JSON.stringify(auditInsert?.params ?? [])).toContain('ADMIN_DELETE_CUSTOMER_ACCOUNT');
+  });
+
+  it('rejects deleting a customer account that still has active bookings or non-customer role', async () => {
+    const activeBookingPool = {
+      connect: vi.fn().mockResolvedValue({
+        query: vi.fn(async (sql: string) => {
+          if (sql.includes('FROM users') && sql.includes('FOR UPDATE')) {
+            return {
+              rows: [
+                {
+                  id: '22222222-2222-4222-8222-222222222222',
+                  name: 'Pemesan Aktif',
+                  phone: '+6281299997777',
+                  role: 'customer',
+                  status: 'ACTIVE',
+                },
+              ],
+            };
+          }
+          if (sql.includes('FROM bookings') && sql.includes('LIMIT 1')) {
+            return { rows: [{ code: 'SOB7AA', status: 'PENDING_PAYMENT' }] };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      } as unknown as PoolClient),
+    } as unknown as Pool;
+
+    const activeRes = await adminDeleteCustomerAccount(
+      adminUser,
+      { customerId: '22222222-2222-4222-8222-222222222222' },
+      {},
+      { pool: activeBookingPool },
+    );
+    expect(activeRes).toMatchObject({ ok: false, status: 409 });
+    if (!activeRes.ok) {
+      expect(activeRes.error).toContain('SOB7AA');
+    }
+
+    const staffTargetPool = {
+      connect: vi.fn().mockResolvedValue({
+        query: vi.fn(async (sql: string) => {
+          if (sql.includes('FROM users') && sql.includes('FOR UPDATE')) {
+            return {
+              rows: [
+                {
+                  id: '33333333-3333-4333-8333-333333333333',
+                  name: 'Staff Admin',
+                  phone: '+6281100000002',
+                  role: 'admin',
+                  status: 'ACTIVE',
+                },
+              ],
+            };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      } as unknown as PoolClient),
+    } as unknown as Pool;
+
+    const roleRes = await adminDeleteCustomerAccount(
+      adminUser,
+      { customerId: '33333333-3333-4333-8333-333333333333' },
+      {},
+      { pool: staffTargetPool },
+    );
+    expect(roleRes).toMatchObject({ ok: false, status: 403 });
   });
 
   it('memperpanjang masa sesi menjadi 30 hari saat rememberMe aktif pada authenticateUser', async () => {

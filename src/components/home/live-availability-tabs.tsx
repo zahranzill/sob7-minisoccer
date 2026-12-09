@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { ArrowRight, CalendarCheck2, Clock, Flame, Sparkles } from 'lucide-react';
 import { cn } from 'cn';
-import { formatIdr } from '@/lib/format';
+import { formatIdr, extractBlackoutReason } from '@/lib/format';
 import type { ScheduleSlotItem } from '@/modules/booking/schedule';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -196,6 +196,10 @@ export function LiveAvailabilityTabs({ days }: { days: [DaySummary, DaySummary] 
                     Ditahan
                   </span>
                   <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
+                    Diblokir
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
                     <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
                     Terisi / Lewat
                   </span>
@@ -243,13 +247,17 @@ export function LiveAvailabilityTabs({ days }: { days: [DaySummary, DaySummary] 
                 {filteredSlots.map((slot) => {
                   const isAvailable = slot.status === 'AVAILABLE';
                   const isHold = slot.status === 'HOLD';
+                  const blackoutReason = extractBlackoutReason(slot.reason, slot.blackoutReason);
+                  const isBlackout = Boolean(blackoutReason);
                   const statusText = isAvailable
                     ? 'Tersedia'
                     : isHold
                       ? 'Ditahan'
-                      : slot.status === 'BOOKED'
-                        ? 'Terisi'
-                        : 'Lewat';
+                      : isBlackout
+                        ? 'Diblokir'
+                        : slot.status === 'BOOKED'
+                          ? 'Terisi'
+                          : 'Lewat';
 
                   if (isAvailable) {
                     return (
@@ -291,10 +299,12 @@ export function LiveAvailabilityTabs({ days }: { days: [DaySummary, DaySummary] 
                       key={slot.hour}
                       aria-disabled="true"
                       className={cn(
-                        'flex flex-col justify-between rounded-2xl border p-3.5 opacity-80',
+                        'flex flex-col justify-between rounded-2xl border p-3.5 opacity-90',
                         isHold
                           ? 'border-amber-200 bg-amber-50/80 text-amber-900'
-                          : 'border-slate-200 bg-slate-100/80 text-slate-500',
+                          : isBlackout
+                            ? 'border-rose-200 bg-rose-50/80 text-rose-900'
+                            : 'border-slate-200 bg-slate-100/80 text-slate-500 opacity-80',
                       )}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -312,6 +322,14 @@ export function LiveAvailabilityTabs({ days }: { days: [DaySummary, DaySummary] 
                           {slot.pricePerHour !== null ? formatIdr(slot.pricePerHour) : '-'}
                         </p>
                         <p className="mt-0.5 text-[11px] font-medium">{statusText}</p>
+                        {blackoutReason ? (
+                          <p
+                            title={blackoutReason}
+                            className="mt-1 line-clamp-2 text-[10px] font-semibold leading-snug text-rose-700"
+                          >
+                            {blackoutReason}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   );

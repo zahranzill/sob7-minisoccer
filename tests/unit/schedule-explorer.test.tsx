@@ -44,6 +44,11 @@ function renderSchedule(options: { isAuthenticated?: boolean; maxBookingHours?: 
     slots: [
       makeSlot(8, 'AVAILABLE', 325_000, false),
       makeSlot(14, 'BOOKED', 425_000, false),
+      {
+        ...makeSlot(15, 'UNAVAILABLE', 425_000, false),
+        reason: 'Slot sedang diblokir: Perawatan Rumput',
+        blackoutReason: 'Perawatan Rumput',
+      },
       makeSlot(19, 'AVAILABLE', 525_000, true),
       makeSlot(20, 'AVAILABLE', 525_000, true),
       makeSlot(21, 'AVAILABLE', 525_000, true),
@@ -145,5 +150,14 @@ describe('ScheduleExplorer component', () => {
       'href',
       '/booking/baru?date=2026-12-01&startHour=19&hours=3',
     );
+  });
+
+  it('displays admin blackout reason clearly on blocked schedule slots for customers', () => {
+    renderSchedule({ isAuthenticated: true, maxBookingHours: 3 });
+
+    const blockedBtn = screen.getByRole('button', { name: /15:00 - 16:00/i });
+    expect(blockedBtn).toBeDisabled();
+    expect(blockedBtn).toHaveTextContent('Diblokir');
+    expect(blockedBtn).toHaveTextContent('Alasan: Perawatan Rumput');
   });
 });

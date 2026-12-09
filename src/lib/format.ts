@@ -56,6 +56,34 @@ export function addIsoDays(isoDate: string, days: number): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+export function isoToLocalDate(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(y!, m! - 1, d!);
+}
+
+export function localDateToIso(dt: Date): string {
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/** Mengambil alasan blokir Admin (blackout) secara murni dari field atau pesan slot. */
+export function extractBlackoutReason(
+  reason?: string | null,
+  blackoutReason?: string | null,
+): string | undefined {
+  const direct = blackoutReason?.trim();
+  if (direct) return direct;
+  if (!reason) return undefined;
+  const prefix = 'Slot sedang diblokir:';
+  if (reason.startsWith(prefix)) {
+    const extracted = reason.slice(prefix.length).trim();
+    return extracted || undefined;
+  }
+  return undefined;
+}
+
 export function formatJakartaDateTime(iso: string | null): string {
   if (!iso) return '-';
   return `${new Intl.DateTimeFormat('id-ID', {

@@ -100,6 +100,8 @@ describe('WhatsApp helper and schedule slot builder', () => {
     expect(byHour.get(10)?.status).toBe('HOLD');
     expect(byHour.get(11)?.status).toBe('BOOKED');
     expect(byHour.get(14)?.status).toBe('UNAVAILABLE');
+    expect(byHour.get(14)?.blackoutReason).toBe('Maintenance');
+    expect(byHour.get(14)?.reason).toContain('Maintenance');
     expect(byHour.get(16)?.pricePerHour).toBe(650_000);
     expect(byHour.get(16)?.isPeak).toBe(true);
   });

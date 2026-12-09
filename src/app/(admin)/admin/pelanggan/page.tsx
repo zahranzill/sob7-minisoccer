@@ -31,7 +31,7 @@ async function PelangganContent({
       <AdminPageBanner
         eyebrow="Database Pelanggan Terdaftar"
         title="Daftar Pelanggan"
-        description="Cari akun pelanggan, lihat riwayat pemesanannya, atau bantu buatkan kata sandi sementara jika pelanggan lupa kata sandi."
+        description="Cari akun pelanggan, lihat riwayat pemesanan, buat kata sandi sementara, atau hapus akun pelanggan yang sudah tidak terpakai."
       />
 
       <CustomerPasswordResetPanel customers={res.data} initialQuery={q} />

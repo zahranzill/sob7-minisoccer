@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import {
   ArrowRight,
+  Ban,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronLeft,
@@ -20,7 +21,15 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from 'cn';
-import { addIsoDays, formatClockRange, formatIdr, formatJakartaDate } from '@/lib/format';
+import {
+  addIsoDays,
+  extractBlackoutReason,
+  formatClockRange,
+  formatIdr,
+  formatJakartaDate,
+  isoToLocalDate,
+  localDateToIso,
+} from '@/lib/format';
 import { calculateMinimumDp } from '@/modules/booking/pricing';
 import type { DayScheduleResponse, ScheduleSlotItem } from '@/modules/booking/schedule';
 import { Badge } from '@/components/ui/badge';
@@ -78,18 +87,6 @@ function buildDateStrip(
     });
   }
   return list;
-}
-
-function isoToLocalDate(isoDate: string): Date {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  return new Date(y!, m! - 1, d!);
-}
-
-function localDateToIso(dt: Date): string {
-  const yyyy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
 }
 
 export function ScheduleExplorer({
@@ -596,6 +593,9 @@ export function ScheduleExplorer({
             <span className="h-3 w-3 rounded bg-slate-800" /> Sudah Dipesan
           </span>
           <span className="inline-flex items-center gap-1.5">
+            <span className="h-3 w-3 rounded border border-rose-300 bg-rose-100" /> Diblokir Admin
+          </span>
+          <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded bg-slate-200" /> Tidak Tersedia
           </span>
         </div>
@@ -684,6 +684,8 @@ export function ScheduleExplorer({
                     const isAvailable = slot.status === 'AVAILABLE';
                     const isHold = slot.status === 'HOLD';
                     const isBooked = slot.status === 'BOOKED';
+                    const blackoutReason = extractBlackoutReason(slot.reason, slot.blackoutReason);
+                    const isBlackout = Boolean(blackoutReason);
 
                     let styleClass =
                       'border-slate-200/90 bg-slate-100/80 text-slate-400 cursor-not-allowed dark:border-slate-800 dark:bg-slate-900/50';
@@ -699,6 +701,9 @@ export function ScheduleExplorer({
                     } else if (isBooked) {
                       styleClass =
                         'border-slate-800 bg-gradient-to-br from-slate-900 to-slate-800 text-white cursor-not-allowed dark:border-slate-700/80 dark:from-slate-950 dark:to-slate-900/90 dark:opacity-85';
+                    } else if (isBlackout) {
+                      styleClass =
+                        'border-rose-200 bg-rose-50/80 text-rose-900 cursor-not-allowed dark:border-rose-500/35 dark:bg-rose-950/35 dark:text-rose-100';
                     }
 
                     return (
@@ -725,9 +730,11 @@ export function ScheduleExplorer({
                                     ? 'text-blue-600'
                                     : isHold
                                       ? 'text-amber-600'
-                                      : isBooked
-                                        ? 'text-slate-400'
-                                        : 'text-slate-400',
+                                      : isBlackout
+                                        ? 'text-rose-500'
+                                        : isBooked
+                                          ? 'text-slate-400'
+                                          : 'text-slate-400',
                               )}
                             />
                             {slot.label}
@@ -779,9 +786,11 @@ export function ScheduleExplorer({
                                   ? 'bg-emerald-50 text-emerald-700'
                                   : isHold
                                     ? 'bg-amber-100 text-amber-800'
-                                    : isBooked
-                                      ? 'bg-white/10 text-slate-200'
-                                      : 'text-slate-400',
+                                    : isBlackout
+                                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200'
+                                      : isBooked
+                                        ? 'bg-white/10 text-slate-200'
+                                        : 'text-slate-400',
                             )}
                           >
                             {isSelected ? (
@@ -793,6 +802,11 @@ export function ScheduleExplorer({
                               'Tersedia'
                             ) : isHold ? (
                               'Ditahan'
+                            ) : isBlackout ? (
+                              <>
+                                <Ban className="h-3 w-3" />
+                                Diblokir
+                              </>
                             ) : isBooked ? (
                               <>
                                 <Lock className="h-3 w-3" />
@@ -803,6 +817,15 @@ export function ScheduleExplorer({
                             )}
                           </span>
                         </div>
+
+                        {blackoutReason ? (
+                          <p
+                            title={`Diblokir: ${blackoutReason}`}
+                            className="mt-2 line-clamp-2 w-full rounded-lg border border-rose-200/80 bg-white/85 px-2 py-1 text-[11px] font-semibold leading-snug text-rose-800 dark:border-rose-500/30 dark:bg-rose-950/60 dark:text-rose-200"
+                          >
+                            Alasan: {blackoutReason}
+                          </p>
+                        ) : null}
                       </button>
                     );
                   })}

@@ -62,6 +62,10 @@ export const adminResetPasswordSchema = z.object({
     .max(255, 'Alasan maksimal 255 karakter'),
 });
 
+export const adminDeleteCustomerSchema = z.object({
+  customerId: z.string().uuid('ID pelanggan tidak valid'),
+});
+
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(100, 'Nama terlalu panjang'),
   address: z.string().trim().max(255, 'Alamat maksimal 255 karakter').optional().default(''),

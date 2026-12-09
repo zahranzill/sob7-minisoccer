@@ -14,6 +14,7 @@ import {
 } from './password';
 import { DbLoginRateLimiter, type LoginRateLimiter } from './rate-limit';
 import {
+  adminDeleteCustomerSchema,
   adminResetPasswordSchema,
   changePasswordSchema,
   loginSchema,
@@ -490,6 +491,122 @@ export async function adminResetCustomerPassword(
     temporaryPassword,
     customer: { id: target.id, name: target.name, phone: target.phone },
   };
+}
+
+export async function adminDeleteCustomerAccount(
+  actor: AuthUser,
+  input: unknown,
+  meta: { ipAddress?: string | null; userAgent?: string | null } = {},
+  deps: ServiceDeps = {},
+): Promise<
+  | { ok: true; deletedCustomer: { id: string; name: string; phone: string } }
+  | ServiceFailure
+> {
+  if (actor.role !== 'admin' && actor.role !== 'owner') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Anda tidak memiliki izin untuk menghapus akun pelanggan.',
+    };
+  }
+
+  const parsed = adminDeleteCustomerSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: 400,
+      error: parsed.error.issues[0]?.message ?? 'ID pelanggan tidak valid.',
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  const pool = deps.pool ?? getAppPool();
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const targetRes = await client.query<{
+        id: string;
+        name: string;
+        phone: string;
+        role: UserRole;
+        status: UserStatus;
+      }>(
+        `SELECT id, name, phone, role, status
+         FROM users
+         WHERE id = $1 AND deleted_at IS NULL
+         FOR UPDATE`,
+        [parsed.data.customerId],
+      );
+
+      const target = targetRes.rows[0];
+      if (!target) {
+        return { ok: false as const, status: 404, error: 'Akun pelanggan tidak ditemukan.' };
+      }
+
+      if (target.role !== 'customer') {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'Hanya akun pelanggan yang dapat dihapus melalui menu ini.',
+        };
+      }
+
+      const activeBookingRes = await client.query<{ code: string; status: string }>(
+        `SELECT code, status
+         FROM bookings
+         WHERE user_id = $1
+           AND (
+             status = 'PENDING_PAYMENT'
+             OR (status IN ('CONFIRMED', 'CHECKED_IN') AND upper(time_range) > now())
+           )
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [target.id],
+      );
+      const activeBooking = activeBookingRes.rows[0];
+      if (activeBooking) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: `Akun "${target.name}" masih memiliki pemesanan aktif (${activeBooking.code}). Batalkan atau selesaikan pemesanan tersebut sebelum menghapus akun.`,
+        };
+      }
+
+      const countRes = await client.query<{ cnt: string | number }>(
+        `SELECT count(*)::int AS cnt FROM bookings WHERE user_id = $1`,
+        [target.id],
+      );
+      const historicalBookingCount = Number(countRes.rows[0]?.cnt ?? 0);
+
+      await client.query(`DELETE FROM auth_sessions WHERE user_id = $1`, [target.id]);
+      await client.query(`DELETE FROM users WHERE id = $1 AND role = 'customer'`, [target.id]);
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'ADMIN_DELETE_CUSTOMER_ACCOUNT',
+          entity: 'users',
+          entityId: target.id,
+          beforeData: {
+            name: target.name,
+            phone: target.phone,
+            status: target.status,
+            historicalBookingCount,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
+
+      return {
+        ok: true as const,
+        deletedCustomer: { id: target.id, name: target.name, phone: target.phone },
+      };
+    },
+    pool,
+  );
 }
 
 export async function listCustomers(pool: Pool = getAppPool()): Promise<CustomerSummary[]> {
