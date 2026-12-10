@@ -60,4 +60,24 @@ describe('LoginForm UI', () => {
     expect(reloadedCheckbox.checked).toBe(false);
     expect(localStorage.getItem('sob7-remembered-phone')).toBeNull();
   });
+
+  it('dapat menampilkan dan menyembunyikan password melalui ikon mata', () => {
+    render(<LoginForm />);
+
+    const passwordInput = screen.getByLabelText('Password') as HTMLInputElement;
+    expect(passwordInput.type).toBe('password');
+
+    const toggleBtn = screen.getByRole('button', { name: 'Lihat password' });
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(toggleBtn);
+    expect(passwordInput.type).toBe('text');
+    expect(screen.getByRole('button', { name: 'Sembunyikan password' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sembunyikan password' }));
+    expect(passwordInput.type).toBe('password');
+  });
 });

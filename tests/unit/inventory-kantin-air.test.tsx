@@ -11,9 +11,11 @@ import {
   createCanteenItem,
   deductBookingWaterInTx,
   deleteCanteenItem,
+  removeCanteenItemPhoto,
   resetAllCanteenStock,
   resetCanteenItemStock,
   resetWaterStock,
+  uploadCanteenItemPhoto,
   type CanteenInventoryOverview,
   type WaterStockOverview,
 } from '@/modules/inventory/service';
@@ -68,6 +70,12 @@ function createInventoryMockPool(options?: {
     min_stock: number;
     notes: string | null;
     is_active: boolean;
+    has_photo?: boolean;
+    photo_file_name?: string | null;
+    photo_mime_type?: string | null;
+    photo_file_size?: number | null;
+    photo_data?: Buffer | null;
+    photo_updated_at?: Date | null;
     created_at: Date;
     updated_at: Date;
   }>;
@@ -185,6 +193,42 @@ function createInventoryMockPool(options?: {
       const found = canteenItems.find((item) => item.id === id);
       if (found) {
         found.current_stock = nextStock;
+        found.updated_at = new Date();
+      }
+      return ok(found ? [{ ...found }] : [], found ? 1 : 0);
+    }
+
+    if (norm.startsWith('UPDATE canteen_items SET photo_file_name = $1')) {
+      const [fileName, mimeType, fileSize, data, id] = params as [
+        string,
+        string,
+        number,
+        Buffer,
+        string,
+      ];
+      const found = canteenItems.find((item) => item.id === id);
+      if (found) {
+        found.has_photo = true;
+        found.photo_file_name = fileName;
+        found.photo_mime_type = mimeType;
+        found.photo_file_size = fileSize;
+        found.photo_data = data;
+        found.photo_updated_at = new Date();
+        found.updated_at = new Date();
+      }
+      return ok(found ? [{ ...found }] : [], found ? 1 : 0);
+    }
+
+    if (norm.startsWith('UPDATE canteen_items SET photo_file_name = NULL')) {
+      const [id] = params as [string];
+      const found = canteenItems.find((item) => item.id === id);
+      if (found) {
+        found.has_photo = false;
+        found.photo_file_name = null;
+        found.photo_mime_type = null;
+        found.photo_file_size = null;
+        found.photo_data = null;
+        found.photo_updated_at = null;
         found.updated_at = new Date();
       }
       return ok(found ? [{ ...found }] : [], found ? 1 : 0);
@@ -970,6 +1014,182 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       expect(screen.queryByText('9')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Reset ke 0/i })).toBeDisabled();
       expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('dapat mengunggah, memvalidasi format, dan menghapus foto produk kantin di service', async () => {
+    const itemId = '22222222-2222-4222-8222-000000000001';
+    const mockDb = createInventoryMockPool({
+      initialCanteenItems: [
+        {
+          id: itemId,
+          name: 'Pocari Sweat 350ml',
+          category: 'Minuman',
+          unit: 'botol',
+          current_stock: 15,
+          min_stock: 5,
+          notes: null,
+          is_active: true,
+          created_at: new Date(),
+          updated_at: new Date(),
+        },
+      ],
+    });
+
+    const invalidRes = await uploadCanteenItemPhoto(
+      adminUser,
+      {
+        itemId,
+        fileName: 'catatan.txt',
+        fileBytes: new Uint8Array([0x48, 0x65, 0x6c, 0x6c, 0x6f]),
+      },
+      {},
+      mockDb.pool,
+    );
+    expect(invalidRes.ok).toBe(false);
+    if (!invalidRes.ok) {
+      expect(invalidRes.code).toBe('INVALID_IMAGE_FORMAT');
+    }
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+    const uploadRes = await uploadCanteenItemPhoto(
+      adminUser,
+      {
+        itemId,
+        fileName: 'pocari.png',
+        fileBytes: pngBytes,
+      },
+      {},
+      mockDb.pool,
+    );
+    expect(uploadRes.ok).toBe(true);
+    if (uploadRes.ok) {
+      expect(uploadRes.data.hasPhoto).toBe(true);
+      expect(uploadRes.data.photoFileName).toBe('pocari.png');
+      expect(uploadRes.data.photoUrl).toContain(`/api/admin/canteen/${itemId}/photo`);
+    }
+
+    const removeRes = await removeCanteenItemPhoto(adminUser, { itemId }, {}, mockDb.pool);
+    expect(removeRes.ok).toBe(true);
+    if (removeRes.ok) {
+      expect(removeRes.data.hasPhoto).toBe(false);
+      expect(removeRes.data.photoUrl).toBeNull();
+    }
+  });
+
+  it('menampilkan thumbnail foto di tabel kantin dan mengunggah foto saat input barang baru', async () => {
+    const existingItemId = '33333333-3333-4333-8333-000000000001';
+    const createdItemId = '33333333-3333-4333-8333-000000000002';
+
+    const canteenOverview: CanteenInventoryOverview = {
+      items: [
+        {
+          id: existingItemId,
+          name: 'Teh Pucuk Harum',
+          category: 'Minuman',
+          unit: 'botol',
+          currentStock: 10,
+          minStock: 4,
+          notes: null,
+          isActive: true,
+          hasPhoto: true,
+          photoUrl: `/api/admin/canteen/${existingItemId}/photo?v=1`,
+          photoFileName: 'teh-pucuk.png',
+          photoUpdatedAt: '2026-12-02T01:00:00Z',
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-02T01:00:00Z',
+        },
+      ],
+      movements: [],
+      summary: {
+        totalItems: 1,
+        activeItems: 1,
+        totalUnits: 10,
+        lowStockCount: 0,
+        outOfStockCount: 0,
+        todayInCount: 0,
+        todayOutCount: 0,
+      },
+    };
+
+    vi.spyOn(inventoryActions, 'createCanteenItemAction').mockResolvedValue({
+      ok: true,
+      data: {
+        id: createdItemId,
+        name: 'Le Minerale 600ml',
+        category: 'Minuman',
+        unit: 'botol',
+        currentStock: 24,
+        minStock: 6,
+        notes: null,
+        isActive: true,
+        hasPhoto: false,
+        photoUrl: null,
+        photoFileName: null,
+        photoUpdatedAt: null,
+        createdAt: '2026-12-03T00:00:00Z',
+        updatedAt: '2026-12-03T00:00:00Z',
+      },
+      message: 'Barang kantin berhasil ditambahkan.',
+    });
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        item: {
+          id: createdItemId,
+          name: 'Le Minerale 600ml',
+          category: 'Minuman',
+          unit: 'botol',
+          currentStock: 24,
+          minStock: 6,
+          notes: null,
+          isActive: true,
+          hasPhoto: true,
+          photoUrl: `/api/admin/canteen/${createdItemId}/photo?v=2`,
+          photoFileName: 'le-minerale.png',
+          photoUpdatedAt: '2026-12-03T00:00:01Z',
+          createdAt: '2026-12-03T00:00:00Z',
+          updatedAt: '2026-12-03T00:00:01Z',
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<CanteenInventoryPanel overview={canteenOverview} />);
+
+    expect(screen.getByAltText('Foto Teh Pucuk Harum')).toHaveAttribute(
+      'src',
+      `/api/admin/canteen/${existingItemId}/photo?v=1`,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Input Barang Baru/i }));
+    fireEvent.change(screen.getByLabelText(/Nama Barang/i), {
+      target: { value: 'Le Minerale 600ml' },
+    });
+    fireEvent.change(screen.getByLabelText(/Stok Awal/i), {
+      target: { value: '24' },
+    });
+
+    const fileInput = screen.getByLabelText(/Foto Produk/i) as HTMLInputElement;
+    const sampleFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'le-minerale.png', {
+      type: 'image/png',
+    });
+    fireEvent.change(fileInput, { target: { files: [sampleFile] } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Barang' }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/admin/canteen/${createdItemId}/photo`,
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByAltText('Foto Le Minerale 600ml')).toHaveAttribute(
+        'src',
+        `/api/admin/canteen/${createdItemId}/photo?v=2`,
+      );
     });
   });
 });

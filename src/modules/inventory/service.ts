@@ -4,6 +4,11 @@ import { getAppPool } from '@/db/pool';
 import { withDbContext } from '@/db/context';
 import type { BookingStatus, PaymentStatus } from '@/db/types';
 import { writeAuditLog } from '@/lib/audit';
+import {
+  detectSupportedImageMimeType,
+  MAX_IMAGE_UPLOAD_BYTES,
+  sanitizeImageFileName,
+} from '@/lib/image-upload';
 import type { AuthUser } from '@/modules/auth/session';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { jakartaDateHourToDate, parseTstzrangeBounds } from '@/modules/booking/schedule';
@@ -34,6 +39,10 @@ export interface CanteenItemRecord {
   minStock: number;
   notes: string | null;
   isActive: boolean;
+  hasPhoto?: boolean;
+  photoUrl?: string | null;
+  photoFileName?: string | null;
+  photoUpdatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -420,19 +429,8 @@ export async function getCanteenInventoryOverview(
     { userId: actor.id, role: actor.role },
     async (client) => {
       const [itemsRes, movementsRes] = await Promise.all([
-        client.query<{
-          id: string;
-          name: string;
-          category: string;
-          unit: string;
-          current_stock: number;
-          min_stock: number;
-          notes: string | null;
-          is_active: boolean;
-          created_at: Date;
-          updated_at: Date;
-        }>(
-          `SELECT id, name, category, unit, current_stock, min_stock, notes, is_active, created_at, updated_at
+        client.query<CanteenItemDbRow>(
+          `SELECT ${CANTEEN_ITEM_SELECT_COLUMNS}
            FROM canteen_items
            ORDER BY is_active DESC, lower(name) ASC`,
         ),
@@ -466,18 +464,7 @@ export async function getCanteenInventoryOverview(
         ),
       ]);
 
-      const items: CanteenItemRecord[] = itemsRes.rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        category: r.category,
-        unit: r.unit,
-        currentStock: r.current_stock,
-        minStock: r.min_stock,
-        notes: r.notes,
-        isActive: r.is_active,
-        createdAt: r.created_at.toISOString(),
-        updatedAt: r.updated_at.toISOString(),
-      }));
+      const items: CanteenItemRecord[] = itemsRes.rows.map(toCanteenItemRecord);
 
       const movements: CanteenMovementRecord[] = movementsRes.rows.map((m) => ({
         id: m.id,
@@ -569,23 +556,12 @@ export async function createCanteenItem(
           };
         }
 
-        const insRes = await client.query<{
-          id: string;
-          name: string;
-          category: string;
-          unit: string;
-          current_stock: number;
-          min_stock: number;
-          notes: string | null;
-          is_active: boolean;
-          created_at: Date;
-          updated_at: Date;
-        }>(
+        const insRes = await client.query<CanteenItemDbRow>(
           `INSERT INTO canteen_items (
              name, category, unit, current_stock, min_stock, notes, is_active, created_by
            )
            VALUES ($1, $2, $3, $4, $5, $6, true, $7)
-           RETURNING id, name, category, unit, current_stock, min_stock, notes, is_active, created_at, updated_at`,
+           RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
           [name, category, unit, initialStock, minStock, notes || null, actor.id],
         );
         const row = insRes.rows[0]!;
@@ -623,18 +599,7 @@ export async function createCanteenItem(
 
         return {
           conflict: false as const,
-          item: {
-            id: row.id,
-            name: row.name,
-            category: row.category,
-            unit: row.unit,
-            currentStock: row.current_stock,
-            minStock: row.min_stock,
-            notes: row.notes,
-            isActive: row.is_active,
-            createdAt: row.created_at.toISOString(),
-            updatedAt: row.updated_at.toISOString(),
-          },
+          item: toCanteenItemRecord(row),
         };
       },
       pool,
@@ -730,22 +695,11 @@ export async function adjustCanteenStock(
 
       const stockAfter = movementType === 'IN' ? stockBefore + quantity : stockBefore - quantity;
 
-      const updatedRes = await client.query<{
-        id: string;
-        name: string;
-        category: string;
-        unit: string;
-        current_stock: number;
-        min_stock: number;
-        notes: string | null;
-        is_active: boolean;
-        created_at: Date;
-        updated_at: Date;
-      }>(
+      const updatedRes = await client.query<CanteenItemDbRow>(
         `UPDATE canteen_items
          SET current_stock = $1
          WHERE id = $2
-         RETURNING id, name, category, unit, current_stock, min_stock, notes, is_active, created_at, updated_at`,
+         RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
         [stockAfter, existing.id],
       );
       const updated = updatedRes.rows[0]!;
@@ -796,18 +750,7 @@ export async function adjustCanteenStock(
         ok: true as const,
         data: {
           movementId,
-          item: {
-            id: updated.id,
-            name: updated.name,
-            category: updated.category,
-            unit: updated.unit,
-            currentStock: updated.current_stock,
-            minStock: updated.min_stock,
-            notes: updated.notes,
-            isActive: updated.is_active,
-            createdAt: updated.created_at.toISOString(),
-            updatedAt: updated.updated_at.toISOString(),
-          },
+          item: toCanteenItemRecord(updated),
         },
       };
     },
@@ -880,18 +823,7 @@ export async function updateCanteenItem(
           };
         }
 
-        const updRes = await client.query<{
-          id: string;
-          name: string;
-          category: string;
-          unit: string;
-          current_stock: number;
-          min_stock: number;
-          notes: string | null;
-          is_active: boolean;
-          created_at: Date;
-          updated_at: Date;
-        }>(
+        const updRes = await client.query<CanteenItemDbRow>(
           `UPDATE canteen_items
            SET name = $1,
                category = $2,
@@ -900,7 +832,7 @@ export async function updateCanteenItem(
                notes = $5,
                is_active = $6
            WHERE id = $7
-           RETURNING id, name, category, unit, current_stock, min_stock, notes, is_active, created_at, updated_at`,
+           RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
           [name, category, unit, minStock, notes ?? null, isActive ?? cur.is_active, itemId],
         );
         const updated = updRes.rows[0]!;
@@ -934,18 +866,7 @@ export async function updateCanteenItem(
 
         return {
           ok: true as const,
-          data: {
-            id: updated.id,
-            name: updated.name,
-            category: updated.category,
-            unit: updated.unit,
-            currentStock: updated.current_stock,
-            minStock: updated.min_stock,
-            notes: updated.notes,
-            isActive: updated.is_active,
-            createdAt: updated.created_at.toISOString(),
-            updatedAt: updated.updated_at.toISOString(),
-          },
+          data: toCanteenItemRecord(updated),
         };
       },
       pool,
@@ -1372,6 +1293,9 @@ const resetWaterStockSchema = z
   .optional()
   .default({});
 
+const CANTEEN_ITEM_SELECT_COLUMNS =
+  'id, name, category, unit, current_stock, min_stock, notes, is_active, (photo_data IS NOT NULL) AS has_photo, photo_file_name, photo_updated_at, created_at, updated_at';
+
 type CanteenItemDbRow = {
   id: string;
   name: string;
@@ -1381,11 +1305,20 @@ type CanteenItemDbRow = {
   min_stock: number;
   notes: string | null;
   is_active: boolean;
+  has_photo?: boolean | null;
+  photo_file_name?: string | null;
+  photo_updated_at?: Date | null;
   created_at: Date;
   updated_at: Date;
 };
 
+function buildCanteenItemPhotoUrl(id: string, updatedAt?: Date | null): string {
+  const version = updatedAt ? `?v=${updatedAt.getTime()}` : '';
+  return `/api/admin/canteen/${id}/photo${version}`;
+}
+
 function toCanteenItemRecord(row: CanteenItemDbRow): CanteenItemRecord {
+  const hasPhoto = Boolean(row.has_photo);
   return {
     id: row.id,
     name: row.name,
@@ -1395,6 +1328,10 @@ function toCanteenItemRecord(row: CanteenItemDbRow): CanteenItemRecord {
     minStock: row.min_stock,
     notes: row.notes,
     isActive: row.is_active,
+    hasPhoto,
+    photoUrl: hasPhoto ? buildCanteenItemPhotoUrl(row.id, row.photo_updated_at) : null,
+    photoFileName: row.photo_file_name ?? null,
+    photoUpdatedAt: row.photo_updated_at ? row.photo_updated_at.toISOString() : null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
@@ -1409,7 +1346,7 @@ async function resetCanteenRowToZeroInTx(
   const stockBefore = Math.max(0, item.current_stock);
   const updRes = await client.query<CanteenItemDbRow>(
     `UPDATE canteen_items SET current_stock = $1 WHERE id = $2
-     RETURNING id, name, category, unit, current_stock, min_stock, notes, is_active, created_at, updated_at`,
+     RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
     [0, item.id],
   );
   const updated = updRes.rows[0]!;
@@ -1770,6 +1707,264 @@ export async function resetWaterStock(
             updatedAt: updated.updated_at.toISOString(),
           },
         },
+      };
+    },
+    pool,
+  );
+}
+
+const canteenItemIdSchema = z.string().uuid('ID barang kantin tidak valid');
+
+export async function uploadCanteenItemPhoto(
+  actor: AuthUser,
+  input: {
+    itemId: string;
+    fileName: string;
+    fileBytes: Uint8Array;
+  },
+  meta: InventoryRequestMeta = {},
+  pool: Pool = getAppPool(),
+): Promise<InventoryServiceResult<CanteenItemRecord>> {
+  const denied = assertInventoryAccess(actor);
+  if (denied) return denied;
+
+  const parsedId = canteenItemIdSchema.safeParse(input.itemId);
+  if (!parsedId.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: parsedId.error.issues[0]?.message ?? 'ID barang kantin tidak valid.',
+    };
+  }
+
+  if (input.fileBytes.byteLength === 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'EMPTY_FILE',
+      error: 'Pilih foto produk terlebih dahulu.',
+    };
+  }
+
+  if (input.fileBytes.byteLength > MAX_IMAGE_UPLOAD_BYTES) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'FILE_TOO_LARGE',
+      error: 'Ukuran foto produk maksimal 5 MB.',
+    };
+  }
+
+  const detectedMime = detectSupportedImageMimeType(input.fileBytes);
+  if (!detectedMime) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_IMAGE_FORMAT',
+      error: 'Format foto tidak didukung. Unggah gambar PNG, JPG/JPEG, atau WebP.',
+    };
+  }
+
+  const safeFileName = sanitizeImageFileName(input.fileName, 'produk-kantin');
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        name: string;
+        photo_file_name: string | null;
+      }>(
+        `SELECT id, name, photo_file_name
+         FROM canteen_items
+         WHERE id = $1
+         FOR UPDATE`,
+        [parsedId.data],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        return {
+          ok: false as const,
+          status: 404,
+          code: 'NOT_FOUND',
+          error: 'Barang kantin tidak ditemukan.',
+        };
+      }
+
+      const updRes = await client.query<CanteenItemDbRow>(
+        `UPDATE canteen_items
+         SET photo_file_name = $1,
+             photo_mime_type = $2,
+             photo_file_size = $3,
+             photo_data = $4,
+             photo_updated_at = NOW()
+         WHERE id = $5
+         RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
+        [
+          safeFileName,
+          detectedMime,
+          input.fileBytes.byteLength,
+          Buffer.from(input.fileBytes),
+          existing.id,
+        ],
+      );
+      const updated = updRes.rows[0]!;
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'CANTEEN_ITEM_PHOTO_UPDATED',
+          entity: 'canteen_items',
+          entityId: existing.id,
+          beforeData: {
+            name: existing.name,
+            photoFileName: existing.photo_file_name,
+          },
+          afterData: {
+            name: updated.name,
+            photoFileName: safeFileName,
+            photoMimeType: detectedMime,
+            photoFileSize: input.fileBytes.byteLength,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
+
+      return {
+        ok: true as const,
+        data: toCanteenItemRecord(updated),
+      };
+    },
+    pool,
+  );
+}
+
+export async function removeCanteenItemPhoto(
+  actor: AuthUser,
+  input: { itemId: string },
+  meta: InventoryRequestMeta = {},
+  pool: Pool = getAppPool(),
+): Promise<InventoryServiceResult<CanteenItemRecord>> {
+  const denied = assertInventoryAccess(actor);
+  if (denied) return denied;
+
+  const parsedId = canteenItemIdSchema.safeParse(input.itemId);
+  if (!parsedId.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: parsedId.error.issues[0]?.message ?? 'ID barang kantin tidak valid.',
+    };
+  }
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        name: string;
+        photo_file_name: string | null;
+      }>(
+        `SELECT id, name, photo_file_name
+         FROM canteen_items
+         WHERE id = $1
+         FOR UPDATE`,
+        [parsedId.data],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        return {
+          ok: false as const,
+          status: 404,
+          code: 'NOT_FOUND',
+          error: 'Barang kantin tidak ditemukan.',
+        };
+      }
+
+      const updRes = await client.query<CanteenItemDbRow>(
+        `UPDATE canteen_items
+         SET photo_file_name = NULL,
+             photo_mime_type = NULL,
+             photo_file_size = NULL,
+             photo_data = NULL,
+             photo_updated_at = NULL
+         WHERE id = $1
+         RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
+        [existing.id],
+      );
+      const updated = updRes.rows[0]!;
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'CANTEEN_ITEM_PHOTO_REMOVED',
+          entity: 'canteen_items',
+          entityId: existing.id,
+          beforeData: {
+            name: existing.name,
+            photoFileName: existing.photo_file_name,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
+
+      return {
+        ok: true as const,
+        data: toCanteenItemRecord(updated),
+      };
+    },
+    pool,
+  );
+}
+
+export async function getCanteenItemPhotoBinary(
+  actor: AuthUser,
+  itemId: string,
+  pool: Pool = getAppPool(),
+): Promise<{
+  fileName: string;
+  mimeType: string;
+  bytes: Buffer;
+} | null> {
+  if (assertInventoryAccess(actor)) {
+    return null;
+  }
+
+  const parsedId = canteenItemIdSchema.safeParse(itemId);
+  if (!parsedId.success) {
+    return null;
+  }
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const res = await client.query<{
+        photo_file_name: string | null;
+        photo_mime_type: string | null;
+        photo_data: Buffer | null;
+      }>(
+        `SELECT photo_file_name, photo_mime_type, photo_data
+         FROM canteen_items
+         WHERE id = $1
+         LIMIT 1`,
+        [parsedId.data],
+      );
+      const row = res.rows[0];
+      if (!row?.photo_data || !row.photo_mime_type) {
+        return null;
+      }
+      return {
+        fileName: row.photo_file_name ?? 'produk-kantin',
+        mimeType: row.photo_mime_type,
+        bytes: Buffer.from(row.photo_data),
       };
     },
     pool,

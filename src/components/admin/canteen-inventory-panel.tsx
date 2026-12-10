@@ -1,12 +1,14 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
+  Camera,
   CheckCircle2,
+  ImageIcon,
   Package,
   Pencil,
   RotateCcw,
@@ -15,9 +17,11 @@ import {
   Search,
   Sparkles,
   Store,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatJakartaDateTime } from '@/lib/format';
+import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
 import {
   adjustCanteenStockAction,
@@ -86,6 +90,176 @@ function getStockBadgeMeta(item: CanteenItemRecord): {
   };
 }
 
+const ALLOWED_PHOTO_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+
+function createSafePreviewUrl(file: File): string | null {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    return URL.createObjectURL(file);
+  }
+  return null;
+}
+
+function revokeSafePreviewUrl(url: string | null) {
+  if (url && url.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function uploadProductPhotoRequest(
+  itemId: string,
+  file: File,
+): Promise<{ ok: true; item: CanteenItemRecord } | { ok: false; error: string }> {
+  const formData = new FormData();
+  formData.append('photo', file);
+  const res = await fetch(`/api/admin/canteen/${itemId}/photo`, {
+    method: 'POST',
+    body: formData,
+  });
+  const payload = (await res.json().catch(() => null)) as {
+    item?: CanteenItemRecord;
+    error?: string;
+  } | null;
+  if (!res.ok || !payload?.item) {
+    return { ok: false, error: payload?.error ?? 'Gagal mengunggah foto produk.' };
+  }
+  return { ok: true, item: payload.item };
+}
+
+async function deleteProductPhotoRequest(
+  itemId: string,
+): Promise<{ ok: true; item: CanteenItemRecord } | { ok: false; error: string }> {
+  const res = await fetch(`/api/admin/canteen/${itemId}/photo`, {
+    method: 'DELETE',
+  });
+  const payload = (await res.json().catch(() => null)) as {
+    item?: CanteenItemRecord;
+    error?: string;
+  } | null;
+  if (!res.ok || !payload?.item) {
+    return { ok: false, error: payload?.error ?? 'Gagal menghapus foto produk.' };
+  }
+  return { ok: true, item: payload.item };
+}
+
+function validateSelectedPhotoFile(file: File | null): file is File {
+  if (!file) return false;
+  if (file.type && !ALLOWED_PHOTO_TYPES.has(file.type.toLowerCase())) {
+    toast.error('Format foto tidak didukung. Gunakan PNG, JPG/JPEG, atau WebP.');
+    return false;
+  }
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    toast.error('Ukuran foto produk maksimal 5 MB.');
+    return false;
+  }
+  return true;
+}
+
+function CanteenPhotoField({
+  inputId,
+  label,
+  previewUrl,
+  selectedFileName,
+  existingFileName,
+  markedForRemoval,
+  disabled,
+  onSelectFile,
+  onClearSelected,
+  onToggleRemoveExisting,
+}: {
+  inputId: string;
+  label: string;
+  previewUrl: string | null;
+  selectedFileName: string | null;
+  existingFileName?: string | null;
+  markedForRemoval?: boolean;
+  disabled?: boolean;
+  onSelectFile: (file: File | null) => void;
+  onClearSelected: () => void;
+  onToggleRemoveExisting?: () => void;
+}) {
+  const showPreview = Boolean(previewUrl && !markedForRemoval);
+
+  return (
+    <Field>
+      <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
+      <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-400">
+          {showPreview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={previewUrl!}
+              alt="Preview foto produk"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <ImageIcon className="h-6 w-6" aria-hidden="true" />
+          )}
+        </div>
+        <div className="min-w-0 flex-1 space-y-2">
+          <Input
+            id={inputId}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            disabled={disabled}
+            onChange={(e) => {
+              const file = e.target.files?.[0] ?? null;
+              if (!file) {
+                onSelectFile(null);
+                return;
+              }
+              if (!validateSelectedPhotoFile(file)) {
+                e.target.value = '';
+                return;
+              }
+              onSelectFile(file);
+            }}
+            className="h-auto cursor-pointer bg-white py-1.5 text-xs file:mr-2 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-blue-700"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="truncate">
+              {selectedFileName
+                ? `File dipilih: ${selectedFileName}`
+                : markedForRemoval
+                  ? 'Foto saat ini akan dihapus saat disimpan'
+                  : existingFileName
+                    ? `Foto tersimpan: ${existingFileName}`
+                    : 'Format PNG, JPG, atau WebP (maks. 5 MB)'}
+            </span>
+            <div className="flex items-center gap-2">
+              {selectedFileName ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onClearSelected}
+                  className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-slate-900"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Batal pilih
+                </button>
+              ) : null}
+              {!selectedFileName && existingFileName && onToggleRemoveExisting ? (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onToggleRemoveExisting}
+                  className={cn(
+                    'font-semibold',
+                    markedForRemoval
+                      ? 'text-blue-600 hover:text-blue-800'
+                      : 'text-red-600 hover:text-red-800',
+                  )}
+                >
+                  {markedForRemoval ? 'Batalkan hapus foto' : 'Hapus foto'}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Field>
+  );
+}
+
 export function CanteenInventoryPanel({ overview }: { overview: CanteenInventoryOverview }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -107,6 +281,8 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   const [newInitialStock, setNewInitialStock] = useState('0');
   const [newMinStock, setNewMinStock] = useState('5');
   const [newNotes, setNewNotes] = useState('');
+  const [newPhotoFile, setNewPhotoFile] = useState<File | null>(null);
+  const [newPhotoPreview, setNewPhotoPreview] = useState<string | null>(null);
 
   // Adjust stock dialog state
   const [adjustTarget, setAdjustTarget] = useState<{
@@ -125,6 +301,24 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   const [editMinStock, setEditMinStock] = useState('5');
   const [editNotes, setEditNotes] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
+  const [editPhotoFile, setEditPhotoFile] = useState<File | null>(null);
+  const [editPhotoPreview, setEditPhotoPreview] = useState<string | null>(null);
+  const [editRemovePhoto, setEditRemovePhoto] = useState(false);
+
+  // Preview foto produk
+  const [photoPreviewTarget, setPhotoPreviewTarget] = useState<CanteenItemRecord | null>(null);
+
+  useEffect(() => {
+    return () => {
+      revokeSafePreviewUrl(newPhotoPreview);
+    };
+  }, [newPhotoPreview]);
+
+  useEffect(() => {
+    return () => {
+      revokeSafePreviewUrl(editPhotoPreview);
+    };
+  }, [editPhotoPreview]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -176,6 +370,9 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
     setEditMinStock(String(item.minStock));
     setEditNotes(item.notes ?? '');
     setEditIsActive(item.isActive);
+    setEditPhotoFile(null);
+    setEditPhotoPreview(null);
+    setEditRemovePhoto(false);
   }
 
   function handleCreateSubmit(e: React.FormEvent) {
@@ -193,18 +390,39 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         toast.error(res.error ?? 'Gagal menambahkan barang baru.');
         return;
       }
-      if (res.data) {
+
+      let finalItem = res.data;
+      let photoWarning: string | null = null;
+      if (finalItem && newPhotoFile) {
+        const uploadRes = await uploadProductPhotoRequest(finalItem.id, newPhotoFile);
+        if (uploadRes.ok) {
+          finalItem = uploadRes.item;
+        } else {
+          photoWarning = uploadRes.error;
+        }
+      }
+
+      if (finalItem) {
+        const createdItem = finalItem;
         setItemsOverride((prev) => {
           const base = prev?.source === overview ? prev.items : overview.items;
-          return { source: overview, items: [res.data!, ...base] };
+          return { source: overview, items: [createdItem, ...base] };
         });
       }
-      toast.success(res.message ?? 'Barang baru ditambahkan.');
+      if (photoWarning) {
+        toast.warning(
+          `${res.message ?? 'Barang baru ditambahkan.'} Namun foto gagal diunggah: ${photoWarning}`,
+        );
+      } else {
+        toast.success(res.message ?? 'Barang baru ditambahkan.');
+      }
       setCreateOpen(false);
       setNewName('');
       setNewInitialStock('0');
       setNewMinStock('5');
       setNewNotes('');
+      setNewPhotoFile(null);
+      setNewPhotoPreview(null);
       router.refresh();
     });
   }
@@ -242,9 +460,10 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   function handleEditSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!editTarget) return;
+    const currentTarget = editTarget;
     startTransition(async () => {
       const res = await updateCanteenItemAction({
-        itemId: editTarget.id,
+        itemId: currentTarget.id,
         name: editName,
         category: editCategory,
         unit: editUnit,
@@ -256,17 +475,45 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         toast.error(res.error ?? 'Gagal memperbarui info barang.');
         return;
       }
-      if (res.data) {
+
+      let finalItem = res.data;
+      let photoError: string | null = null;
+
+      if (finalItem && editPhotoFile) {
+        const uploadRes = await uploadProductPhotoRequest(finalItem.id, editPhotoFile);
+        if (uploadRes.ok) {
+          finalItem = uploadRes.item;
+        } else {
+          photoError = uploadRes.error;
+        }
+      } else if (finalItem && editRemovePhoto && currentTarget.hasPhoto) {
+        const deleteRes = await deleteProductPhotoRequest(finalItem.id);
+        if (deleteRes.ok) {
+          finalItem = deleteRes.item;
+        } else {
+          photoError = deleteRes.error;
+        }
+      }
+
+      if (finalItem) {
+        const updatedItem = finalItem;
         setItemsOverride((prev) => {
           const base = prev?.source === overview ? prev.items : overview.items;
           return {
             source: overview,
-            items: base.map((item) => (item.id === res.data!.id ? res.data! : item)),
+            items: base.map((item) => (item.id === updatedItem.id ? updatedItem : item)),
           };
         });
       }
-      toast.success(res.message ?? 'Informasi barang diperbarui.');
+      if (photoError) {
+        toast.warning(`Informasi barang disimpan, namun foto gagal diperbarui: ${photoError}`);
+      } else {
+        toast.success(res.message ?? 'Informasi barang diperbarui.');
+      }
       setEditTarget(null);
+      setEditPhotoFile(null);
+      setEditPhotoPreview(null);
+      setEditRemovePhoto(false);
       router.refresh();
     });
   }
@@ -526,14 +773,43 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                   return (
                     <TableRow key={item.id}>
                       <TableCell>
-                        <p className="font-bold text-slate-900">{item.name}</p>
-                        {item.notes ? (
-                          <p className="text-xs text-slate-500">{item.notes}</p>
-                        ) : (
-                          <p className="text-xs text-slate-400">
-                            Batas minimum: {item.minStock} {item.unit}
-                          </p>
-                        )}
+                        <div className="flex items-center gap-3">
+                          {item.photoUrl ? (
+                            <button
+                              type="button"
+                              aria-label={`Lihat foto ${item.name}`}
+                              onClick={() => setPhotoPreviewTarget(item)}
+                              className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 transition hover:border-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={item.photoUrl}
+                                alt={`Foto ${item.name}`}
+                                className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                              />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Unggah foto ${item.name}`}
+                              title="Klik untuk menambahkan foto produk"
+                              onClick={() => openEditDialog(item)}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-slate-400 transition hover:border-blue-400 hover:bg-blue-50/60 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
+                              <Camera className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900">{item.name}</p>
+                            {item.notes ? (
+                              <p className="text-xs text-slate-500">{item.notes}</p>
+                            ) : (
+                              <p className="text-xs text-slate-400">
+                                Batas minimum: {item.minStock} {item.unit}
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="border-slate-200 bg-slate-50">
@@ -790,6 +1066,22 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
               />
             </Field>
 
+            <CanteenPhotoField
+              inputId="canteen-new-photo"
+              label="Foto Produk (Opsional)"
+              previewUrl={newPhotoPreview}
+              selectedFileName={newPhotoFile?.name ?? null}
+              disabled={isPending}
+              onSelectFile={(file) => {
+                setNewPhotoFile(file);
+                setNewPhotoPreview(file ? createSafePreviewUrl(file) : null);
+              }}
+              onClearSelected={() => {
+                setNewPhotoFile(null);
+                setNewPhotoPreview(null);
+              }}
+            />
+
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 Batal
@@ -972,6 +1264,27 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                 onChange={(e) => setEditNotes(e.target.value)}
               />
             </Field>
+            <CanteenPhotoField
+              inputId="canteen-edit-photo"
+              label="Foto Produk"
+              previewUrl={editPhotoPreview ?? editTarget?.photoUrl ?? null}
+              selectedFileName={editPhotoFile?.name ?? null}
+              existingFileName={
+                editTarget?.hasPhoto ? (editTarget.photoFileName ?? 'Foto produk') : null
+              }
+              markedForRemoval={editRemovePhoto}
+              disabled={isPending}
+              onSelectFile={(file) => {
+                setEditPhotoFile(file);
+                setEditPhotoPreview(file ? createSafePreviewUrl(file) : null);
+                if (file) setEditRemovePhoto(false);
+              }}
+              onClearSelected={() => {
+                setEditPhotoFile(null);
+                setEditPhotoPreview(null);
+              }}
+              onToggleRemoveExisting={() => setEditRemovePhoto((prev) => !prev)}
+            />
             <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
               <input
                 type="checkbox"
@@ -1120,6 +1433,54 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
             >
               {isPending ? 'Menghapus...' : 'Ya, Hapus Barang'}
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Preview Foto Produk */}
+      <Dialog
+        open={Boolean(photoPreviewTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPhotoPreviewTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{photoPreviewTarget?.name ?? 'Foto Produk'}</DialogTitle>
+            <DialogDescription>
+              {photoPreviewTarget
+                ? `${photoPreviewTarget.category} · Stok ${photoPreviewTarget.currentStock} ${photoPreviewTarget.unit}`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          {photoPreviewTarget?.photoUrl ? (
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoPreviewTarget.photoUrl}
+                alt={`Foto ${photoPreviewTarget.name}`}
+                className="max-h-80 w-full object-contain"
+              />
+            </div>
+          ) : null}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setPhotoPreviewTarget(null)}>
+              Tutup
+            </Button>
+            {photoPreviewTarget ? (
+              <Button
+                type="button"
+                className="bg-blue-600 text-white hover:bg-blue-700"
+                onClick={() => {
+                  const target = photoPreviewTarget;
+                  setPhotoPreviewTarget(null);
+                  openEditDialog(target);
+                }}
+              >
+                <Pencil className="mr-1.5 h-4 w-4" />
+                Ganti / Hapus Foto
+              </Button>
+            ) : null}
           </div>
         </DialogContent>
       </Dialog>
