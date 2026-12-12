@@ -4,6 +4,7 @@ import { getAppPool } from '@/db/pool';
 import { withDbContext } from '@/db/context';
 import type { BookingStatus, PaymentStatus } from '@/db/types';
 import { writeAuditLog } from '@/lib/audit';
+import { addIsoDays } from '@/lib/format';
 import {
   detectSupportedImageMimeType,
   MAX_IMAGE_UPLOAD_BYTES,
@@ -36,6 +37,10 @@ export interface CanteenItemRecord {
   category: string;
   unit: string;
   currentStock: number;
+  openingStock?: number;
+  dayIn?: number;
+  dayOut?: number;
+  closingStock?: number;
   minStock: number;
   notes: string | null;
   isActive: boolean;
@@ -58,17 +63,35 @@ export interface CanteenMovementRecord {
   stockAfter: number;
   reason: string;
   notes: string | null;
+  stockDate?: string;
   createdByName: string | null;
   createdAt: string;
 }
 
+export interface CanteenDailyRecapRow {
+  date: string;
+  openingUnits: number;
+  inUnits: number;
+  outUnits: number;
+  closingUnits: number;
+  movementCount: number;
+  soldItemsCount: number;
+}
+
 export interface CanteenInventoryOverview {
+  selectedDate?: string;
+  fromDate?: string;
+  toDate?: string;
+  todayDate?: string;
   items: CanteenItemRecord[];
   movements: CanteenMovementRecord[];
+  dailyRecap?: CanteenDailyRecapRow[];
   summary: {
     totalItems: number;
     activeItems: number;
     totalUnits: number;
+    openingUnits?: number;
+    closingUnits?: number;
     lowStockCount: number;
     outOfStockCount: number;
     todayInCount: number;
@@ -99,8 +122,21 @@ export interface WaterMovementRecord {
   stockBefore: number;
   stockAfter: number;
   notes: string | null;
+  stockDate?: string;
   createdByName: string | null;
   createdAt: string;
+}
+
+export interface WaterDailyRecapRow {
+  date: string;
+  openingCartons: number;
+  inCartons: number;
+  bookingDeductedCartons: number;
+  manualOutCartons: number;
+  totalOutCartons: number;
+  shortfallCartons: number;
+  closingCartons: number;
+  bookingsCount: number;
 }
 
 export interface BookingWaterAllocationItem {
@@ -121,7 +157,11 @@ export interface BookingWaterAllocationItem {
 }
 
 export interface WaterStockOverview {
+  selectedDate?: string;
+  todayDate?: string;
   state: WaterStockState;
+  selectedDaySummary?: WaterDailyRecapRow;
+  dailyRecap?: WaterDailyRecapRow[];
   movements: WaterMovementRecord[];
   recentBookings: BookingWaterAllocationItem[];
   summary: {
@@ -148,6 +188,63 @@ export interface WaterDeductionResult {
   stockAfter: number;
 }
 
+export interface InventoryDateFilterOptions {
+  date?: string;
+  fromDate?: string;
+  toDate?: string;
+}
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export function resolveValidIsoDate(rawDate: string | undefined, fallbackDate: string): string {
+  if (!rawDate || !ISO_DATE_REGEX.test(rawDate)) return fallbackDate;
+  const [y, m, d] = rawDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  if (
+    Number.isNaN(dt.getTime()) ||
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() + 1 !== m ||
+    dt.getUTCDate() !== d
+  ) {
+    return fallbackDate;
+  }
+  return rawDate;
+}
+
+function resolveMutationStockDate(
+  rawStockDate: string | undefined,
+  now: Date = new Date(),
+): { ok: true; stockDate: string; todayDate: string } | { ok: false; error: string } {
+  const todayDate = getJakartaParts(now).localDate;
+  if (!rawStockDate) {
+    return { ok: true, stockDate: todayDate, todayDate };
+  }
+  const valid = resolveValidIsoDate(rawStockDate, '');
+  if (!valid) {
+    return { ok: false, error: 'Format tanggal stok harus YYYY-MM-DD.' };
+  }
+  if (valid > todayDate) {
+    return {
+      ok: false,
+      error: 'Tidak dapat mencatat mutasi stok untuk tanggal yang akan datang.',
+    };
+  }
+  return { ok: true, stockDate: valid, todayDate };
+}
+
+function enumerateIsoDatesDescending(endDate: string, days: number): string[] {
+  const result: string[] = [];
+  for (let i = 0; i < days; i += 1) {
+    result.push(addIsoDays(endDate, -i));
+  }
+  return result;
+}
+
+const optionalStockDateField = z
+  .string()
+  .regex(ISO_DATE_REGEX, 'Format tanggal harus YYYY-MM-DD')
+  .optional();
+
 const createCanteenItemSchema = z.object({
   name: z.string().trim().min(2, 'Nama barang minimal 2 karakter').max(120),
   category: z.string().trim().min(2, 'Kategori minimal 2 karakter').max(60).default('Minuman'),
@@ -164,6 +261,7 @@ const createCanteenItemSchema = z.object({
     .max(10_000)
     .default(5),
   notes: z.string().trim().max(240).optional(),
+  stockDate: optionalStockDateField,
 });
 
 const adjustCanteenStockSchema = z.object({
@@ -176,6 +274,7 @@ const adjustCanteenStockSchema = z.object({
     .max(100_000),
   reason: z.string().trim().min(2, 'Alasan mutasi wajib diisi').max(80).default('MANUAL'),
   notes: z.string().trim().max(240).optional(),
+  stockDate: optionalStockDateField,
 });
 
 const updateCanteenItemSchema = z.object({
@@ -200,6 +299,7 @@ const adjustWaterStockSchema = z.object({
     .min(1, 'Jumlah minimal 1 dus')
     .max(100_000),
   notes: z.string().trim().max(240).optional(),
+  stockDate: optionalStockDateField,
 });
 
 const updateWaterSettingsSchema = z.object({
@@ -333,16 +433,17 @@ export async function deductBookingWaterInTx(params: {
     noteParts.push(`Stok kurang ${shortfallCartons} dus saat pemotongan`);
   }
 
+  const todayStockDate = getJakartaParts(new Date()).localDate;
   const insertRes = await params.client.query<{ id: string }>(
     `INSERT INTO water_stock_movements (
        movement_type, trigger_event, booking_id, booking_code, booking_hours,
        requested_cartons, actual_cartons, shortfall_cartons,
-       stock_before, stock_after, notes, created_by
+       stock_before, stock_after, notes, created_by, stock_date
      )
      VALUES (
        'BOOKING_DEDUCTION', $1, $2, $3, $4,
        $5, $6, $7,
-       $8, $9, $10, $11
+       $8, $9, $10, $11, $12
      )
      ON CONFLICT (booking_id) WHERE movement_type = 'BOOKING_DEDUCTION' AND booking_id IS NOT NULL DO NOTHING
      RETURNING id`,
@@ -358,6 +459,7 @@ export async function deductBookingWaterInTx(params: {
       stockAfter,
       noteParts.join(' · '),
       params.actorId,
+      todayStockDate,
     ],
   );
 
@@ -415,6 +517,7 @@ export async function deductBookingWaterInTx(params: {
 
 export async function getCanteenInventoryOverview(
   actor: AuthUser,
+  options: InventoryDateFilterOptions = {},
   pool: Pool = getAppPool(),
   now: Date = new Date(),
 ): Promise<InventoryServiceResult<CanteenInventoryOverview>> {
@@ -422,13 +525,18 @@ export async function getCanteenInventoryOverview(
   if (denied) return denied;
 
   const todayDate = getJakartaParts(now).localDate;
-  const todayStart = jakartaDateHourToDate(todayDate, 0);
-  const todayEnd = jakartaDateHourToDate(todayDate, 24);
+  const selectedDate = resolveValidIsoDate(options.date, todayDate);
+  const rawFrom = resolveValidIsoDate(options.fromDate, selectedDate);
+  const rawTo = resolveValidIsoDate(options.toDate, selectedDate);
+  const fromDate = rawFrom <= rawTo ? rawFrom : rawTo;
+  const toDate = rawFrom <= rawTo ? rawTo : rawFrom;
+  const recapStartDate = addIsoDays(toDate, -6);
+  const querySinceDate = recapStartDate < fromDate ? recapStartDate : fromDate;
 
   const data = await withDbContext(
     { userId: actor.id, role: actor.role },
     async (client) => {
-      const [itemsRes, movementsRes] = await Promise.all([
+      const [itemsRes, movementsRes, dailyAggRes] = await Promise.all([
         client.query<CanteenItemDbRow>(
           `SELECT ${CANTEEN_ITEM_SELECT_COLUMNS}
            FROM canteen_items
@@ -445,6 +553,7 @@ export async function getCanteenInventoryOverview(
           stock_after: number;
           reason: string;
           notes: string | null;
+          stock_date: string;
           created_by_name: string | null;
           created_at: Date;
         }>(
@@ -453,18 +562,99 @@ export async function getCanteenInventoryOverview(
              i.name AS item_name,
              i.unit AS item_unit,
              m.movement_type, m.quantity, m.stock_before, m.stock_after,
-             m.reason, m.notes,
+             m.reason, m.notes, m.stock_date::text AS stock_date,
              u.name AS created_by_name,
              m.created_at
            FROM canteen_stock_movements m
            INNER JOIN canteen_items i ON i.id = m.item_id
            LEFT JOIN users u ON u.id = m.created_by
-           ORDER BY m.created_at DESC
-           LIMIT 80`,
+           WHERE m.stock_date >= $1::date AND m.stock_date <= $2::date
+           ORDER BY m.stock_date DESC, m.created_at DESC
+           LIMIT 300`,
+          [fromDate, toDate],
+        ),
+        client.query<{
+          item_id: string;
+          stock_date: string;
+          in_qty: number;
+          out_qty: number;
+          movement_count: number;
+        }>(
+          `SELECT
+             item_id,
+             stock_date::text AS stock_date,
+             COALESCE(SUM(quantity) FILTER (WHERE movement_type = 'IN'), 0)::int AS in_qty,
+             COALESCE(SUM(quantity) FILTER (WHERE movement_type = 'OUT'), 0)::int AS out_qty,
+             COUNT(*)::int AS movement_count
+           FROM canteen_stock_movements
+           WHERE stock_date >= $1::date
+           GROUP BY item_id, stock_date`,
+          [querySinceDate],
         ),
       ]);
 
-      const items: CanteenItemRecord[] = itemsRes.rows.map(toCanteenItemRecord);
+      const rawItems: CanteenItemRecord[] = itemsRes.rows.map(toCanteenItemRecord);
+
+      type ItemDayStat = { inQty: number; outQty: number; movementCount: number };
+      const itemDateMap = new Map<string, Map<string, ItemDayStat>>();
+      const globalDayMap = new Map<
+        string,
+        { inUnits: number; outUnits: number; movementCount: number; soldItems: Set<string> }
+      >();
+
+      for (const agg of dailyAggRes.rows) {
+        let perItem = itemDateMap.get(agg.item_id);
+        if (!perItem) {
+          perItem = new Map<string, ItemDayStat>();
+          itemDateMap.set(agg.item_id, perItem);
+        }
+        perItem.set(agg.stock_date, {
+          inQty: Number(agg.in_qty),
+          outQty: Number(agg.out_qty),
+          movementCount: Number(agg.movement_count),
+        });
+
+        let perDay = globalDayMap.get(agg.stock_date);
+        if (!perDay) {
+          perDay = { inUnits: 0, outUnits: 0, movementCount: 0, soldItems: new Set<string>() };
+          globalDayMap.set(agg.stock_date, perDay);
+        }
+        perDay.inUnits += Number(agg.in_qty);
+        perDay.outUnits += Number(agg.out_qty);
+        perDay.movementCount += Number(agg.movement_count);
+        if (Number(agg.out_qty) > 0) {
+          perDay.soldItems.add(agg.item_id);
+        }
+      }
+
+      const items: CanteenItemRecord[] = rawItems.map((item) => {
+        const perItem = itemDateMap.get(item.id);
+        let netAfterToDate = 0;
+        let periodIn = 0;
+        let periodOut = 0;
+
+        if (perItem) {
+          for (const [d, stat] of perItem.entries()) {
+            if (d > toDate) {
+              netAfterToDate += stat.inQty - stat.outQty;
+            } else if (d >= fromDate && d <= toDate) {
+              periodIn += stat.inQty;
+              periodOut += stat.outQty;
+            }
+          }
+        }
+
+        const closingStock = Math.max(0, item.currentStock - netAfterToDate);
+        const openingStock = Math.max(0, closingStock - (periodIn - periodOut));
+
+        return {
+          ...item,
+          openingStock,
+          dayIn: periodIn,
+          dayOut: periodOut,
+          closingStock,
+        };
+      });
 
       const movements: CanteenMovementRecord[] = movementsRes.rows.map((m) => ({
         id: m.id,
@@ -477,36 +667,73 @@ export async function getCanteenInventoryOverview(
         stockAfter: m.stock_after,
         reason: m.reason,
         notes: m.notes,
+        stockDate: m.stock_date,
         createdByName: m.created_by_name,
         createdAt: m.created_at.toISOString(),
       }));
 
-      const activeItems = items.filter((item) => item.isActive);
-      const totalUnits = activeItems.reduce((sum, item) => sum + item.currentStock, 0);
-      const lowStockCount = activeItems.filter(
-        (item) => item.currentStock > 0 && item.currentStock <= item.minStock,
-      ).length;
-      const outOfStockCount = activeItems.filter((item) => item.currentStock === 0).length;
-
-      let todayInCount = 0;
-      let todayOutCount = 0;
-      const startMs = todayStart.getTime();
-      const endMs = todayEnd.getTime();
-      for (const m of movements) {
-        const ts = new Date(m.createdAt).getTime();
-        if (ts >= startMs && ts < endMs) {
-          if (m.movementType === 'IN') todayInCount += m.quantity;
-          if (m.movementType === 'OUT') todayOutCount += m.quantity;
+      const totalLiveUnitsAll = items.reduce((sum, item) => sum + item.currentStock, 0);
+      let netGlobalAfterToDate = 0;
+      for (const [d, dayStat] of globalDayMap.entries()) {
+        if (d > toDate) {
+          netGlobalAfterToDate += dayStat.inUnits - dayStat.outUnits;
         }
       }
+      let cursorClosingUnits = Math.max(0, totalLiveUnitsAll - netGlobalAfterToDate);
+      const dailyRecap: CanteenDailyRecapRow[] = [];
+      for (const d of enumerateIsoDatesDescending(toDate, 7)) {
+        const dayStat = globalDayMap.get(d);
+        const inUnits = dayStat?.inUnits ?? 0;
+        const outUnits = dayStat?.outUnits ?? 0;
+        const closingUnits = Math.max(0, cursorClosingUnits);
+        const openingUnits = Math.max(0, closingUnits - (inUnits - outUnits));
+        dailyRecap.push({
+          date: d,
+          openingUnits,
+          inUnits,
+          outUnits,
+          closingUnits,
+          movementCount: dayStat?.movementCount ?? 0,
+          soldItemsCount: dayStat?.soldItems.size ?? 0,
+        });
+        cursorClosingUnits = openingUnits;
+      }
+
+      const activeItems = items.filter((item) => item.isActive);
+      const totalUnits = activeItems.reduce((sum, item) => sum + item.currentStock, 0);
+      const openingUnits = activeItems.reduce(
+        (sum, item) => sum + (item.openingStock ?? item.currentStock),
+        0,
+      );
+      const closingUnits = activeItems.reduce(
+        (sum, item) => sum + (item.closingStock ?? item.currentStock),
+        0,
+      );
+      const lowStockCount = activeItems.filter((item) => {
+        const effective = item.closingStock ?? item.currentStock;
+        return effective > 0 && effective <= item.minStock;
+      }).length;
+      const outOfStockCount = activeItems.filter(
+        (item) => (item.closingStock ?? item.currentStock) === 0,
+      ).length;
+
+      const todayInCount = items.reduce((sum, item) => sum + (item.dayIn ?? 0), 0);
+      const todayOutCount = items.reduce((sum, item) => sum + (item.dayOut ?? 0), 0);
 
       return {
+        selectedDate,
+        fromDate,
+        toDate,
+        todayDate,
         items,
         movements,
+        dailyRecap,
         summary: {
           totalItems: items.length,
           activeItems: activeItems.length,
           totalUnits,
+          openingUnits,
+          closingUnits,
           lowStockCount,
           outOfStockCount,
           todayInCount,
@@ -540,7 +767,18 @@ export async function createCanteenItem(
     };
   }
 
-  const { name, category, unit, initialStock, minStock, notes } = parsed.data;
+  const { name, category, unit, initialStock, minStock, notes, stockDate: rawStockDate } =
+    parsed.data;
+  const dateCheck = resolveMutationStockDate(rawStockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
+  const effectiveStockDate = dateCheck.stockDate;
 
   try {
     const item = await withDbContext(
@@ -570,10 +808,16 @@ export async function createCanteenItem(
           await client.query(
             `INSERT INTO canteen_stock_movements (
                item_id, movement_type, quantity, stock_before, stock_after,
-               reason, notes, created_by
+               reason, notes, created_by, stock_date
              )
-             VALUES ($1, 'IN', $2, 0, $2, 'STOK_AWAL', $3, $4)`,
-            [row.id, initialStock, notes || 'Input barang baru dengan stok awal', actor.id],
+             VALUES ($1, 'IN', $2, 0, $2, 'STOK_AWAL', $3, $4, $5)`,
+            [
+              row.id,
+              initialStock,
+              notes || 'Input barang baru dengan stok awal',
+              actor.id,
+              effectiveStockDate,
+            ],
           );
         }
 
@@ -649,7 +893,17 @@ export async function adjustCanteenStock(
     };
   }
 
-  const { itemId, movementType, quantity, reason, notes } = parsed.data;
+  const { itemId, movementType, quantity, reason, notes, stockDate: rawStockDate } = parsed.data;
+  const dateCheck = resolveMutationStockDate(rawStockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
+  const effectiveStockDate = dateCheck.stockDate;
 
   return withDbContext(
     { userId: actor.id, role: actor.role },
@@ -707,9 +961,9 @@ export async function adjustCanteenStock(
       const movRes = await client.query<{ id: string }>(
         `INSERT INTO canteen_stock_movements (
            item_id, movement_type, quantity, stock_before, stock_after,
-           reason, notes, created_by
+           reason, notes, created_by, stock_date
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING id`,
         [
           existing.id,
@@ -720,6 +974,7 @@ export async function adjustCanteenStock(
           reason,
           notes || null,
           actor.id,
+          effectiveStockDate,
         ],
       );
       const movementId = movRes.rows[0]!.id;
@@ -887,10 +1142,18 @@ export async function updateCanteenItem(
 
 export async function getWaterStockOverview(
   actor: AuthUser,
+  options: InventoryDateFilterOptions = {},
   pool: Pool = getAppPool(),
+  now: Date = new Date(),
 ): Promise<InventoryServiceResult<WaterStockOverview>> {
   const denied = assertInventoryAccess(actor);
   if (denied) return denied;
+
+  const todayDate = getJakartaParts(now).localDate;
+  const selectedDate = resolveValidIsoDate(options.date, todayDate);
+  const recapStartDate = addIsoDays(selectedDate, -6);
+  const dayStart = jakartaDateHourToDate(selectedDate, 0);
+  const dayEnd = jakartaDateHourToDate(selectedDate, 24);
 
   const data = await withDbContext(
     { userId: actor.id, role: actor.role },
@@ -901,7 +1164,7 @@ export async function getWaterStockOverview(
          ON CONFLICT (id) DO NOTHING`,
       );
 
-      const [stateRes, movementsRes, bookingsRes] = await Promise.all([
+      const [stateRes, movementsRes, dailyAggRes, bookingsRes] = await Promise.all([
         client.query<{
           item_name: string;
           current_cartons: number;
@@ -926,6 +1189,7 @@ export async function getWaterStockOverview(
           stock_before: number;
           stock_after: number;
           notes: string | null;
+          stock_date: string;
           created_by_name: string | null;
           created_at: Date;
         }>(
@@ -933,13 +1197,35 @@ export async function getWaterStockOverview(
              m.id, m.movement_type, m.trigger_event,
              m.booking_id, m.booking_code, m.booking_hours,
              m.requested_cartons, m.actual_cartons, m.shortfall_cartons,
-             m.stock_before, m.stock_after, m.notes,
+             m.stock_before, m.stock_after, m.notes, m.stock_date::text AS stock_date,
              u.name AS created_by_name,
              m.created_at
            FROM water_stock_movements m
            LEFT JOIN users u ON u.id = m.created_by
+           WHERE m.stock_date = $1::date
            ORDER BY m.created_at DESC
            LIMIT 100`,
+          [selectedDate],
+        ),
+        client.query<{
+          stock_date: string;
+          in_cartons: number;
+          booking_out_cartons: number;
+          manual_out_cartons: number;
+          shortfall_cartons: number;
+          bookings_count: number;
+        }>(
+          `SELECT
+             stock_date::text AS stock_date,
+             COALESCE(SUM(actual_cartons) FILTER (WHERE movement_type = 'IN'), 0)::int AS in_cartons,
+             COALESCE(SUM(actual_cartons) FILTER (WHERE movement_type = 'BOOKING_DEDUCTION'), 0)::int AS booking_out_cartons,
+             COALESCE(SUM(actual_cartons) FILTER (WHERE movement_type = 'OUT'), 0)::int AS manual_out_cartons,
+             COALESCE(SUM(shortfall_cartons) FILTER (WHERE movement_type = 'BOOKING_DEDUCTION'), 0)::int AS shortfall_cartons,
+             COUNT(*) FILTER (WHERE movement_type = 'BOOKING_DEDUCTION')::int AS bookings_count
+           FROM water_stock_movements
+           WHERE stock_date >= $1::date
+           GROUP BY stock_date`,
+          [recapStartDate],
         ),
         client.query<{
           id: string;
@@ -966,8 +1252,10 @@ export async function getWaterStockOverview(
              ON wm.booking_id = b.id AND wm.movement_type = 'BOOKING_DEDUCTION'
            WHERE b.field_id = 1
              AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED')
-           ORDER BY lower(b.time_range) DESC
-           LIMIT 30`,
+             AND b.time_range && tstzrange($1::timestamptz, $2::timestamptz, '[)')
+           ORDER BY lower(b.time_range) ASC
+           LIMIT 50`,
+          [dayStart.toISOString(), dayEnd.toISOString()],
         ),
       ]);
 
@@ -999,9 +1287,61 @@ export async function getWaterStockOverview(
         stockBefore: m.stock_before,
         stockAfter: m.stock_after,
         notes: m.notes,
+        stockDate: m.stock_date,
         createdByName: m.created_by_name,
         createdAt: m.created_at.toISOString(),
       }));
+
+      const dayAggMap = new Map<
+        string,
+        {
+          inCartons: number;
+          bookingOutCartons: number;
+          manualOutCartons: number;
+          shortfallCartons: number;
+          bookingsCount: number;
+        }
+      >();
+      let netAfterSelected = 0;
+      for (const agg of dailyAggRes.rows) {
+        const entry = {
+          inCartons: Number(agg.in_cartons),
+          bookingOutCartons: Number(agg.booking_out_cartons),
+          manualOutCartons: Number(agg.manual_out_cartons),
+          shortfallCartons: Number(agg.shortfall_cartons),
+          bookingsCount: Number(agg.bookings_count),
+        };
+        dayAggMap.set(agg.stock_date, entry);
+        if (agg.stock_date > selectedDate) {
+          netAfterSelected += entry.inCartons - (entry.bookingOutCartons + entry.manualOutCartons);
+        }
+      }
+
+      let cursorClosing = Math.max(0, state.currentCartons - netAfterSelected);
+      const dailyRecap: WaterDailyRecapRow[] = [];
+      for (const d of enumerateIsoDatesDescending(selectedDate, 7)) {
+        const row = dayAggMap.get(d);
+        const inCartons = row?.inCartons ?? 0;
+        const bookingDeductedCartons = row?.bookingOutCartons ?? 0;
+        const manualOutCartons = row?.manualOutCartons ?? 0;
+        const totalOutCartons = bookingDeductedCartons + manualOutCartons;
+        const closingCartons = Math.max(0, cursorClosing);
+        const openingCartons = Math.max(0, closingCartons - (inCartons - totalOutCartons));
+        dailyRecap.push({
+          date: d,
+          openingCartons,
+          inCartons,
+          bookingDeductedCartons,
+          manualOutCartons,
+          totalOutCartons,
+          shortfallCartons: row?.shortfallCartons ?? 0,
+          closingCartons,
+          bookingsCount: row?.bookingsCount ?? 0,
+        });
+        cursorClosing = openingCartons;
+      }
+
+      const selectedDaySummary = dailyRecap[0]!;
 
       const recentBookings: BookingWaterAllocationItem[] = bookingsRes.rows.map((b) => {
         const bounds = parseTstzrangeBounds(b.time_range);
@@ -1024,29 +1364,24 @@ export async function getWaterStockOverview(
         };
       });
 
-      const totalDeductedForBookings = movements
-        .filter((m) => m.movementType === 'BOOKING_DEDUCTION')
-        .reduce((sum, m) => sum + m.actualCartons, 0);
-      const totalShortfallCartons = movements
-        .filter((m) => m.movementType === 'BOOKING_DEDUCTION')
-        .reduce((sum, m) => sum + m.shortfallCartons, 0);
-      const totalRestocked = movements
-        .filter((m) => m.movementType === 'IN')
-        .reduce((sum, m) => sum + m.actualCartons, 0);
       const pendingBookings = recentBookings.filter(
         (b) => !b.deducted && (b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT'),
       );
 
       return {
+        selectedDate,
+        todayDate,
         state,
+        selectedDaySummary,
+        dailyRecap,
         movements,
         recentBookings,
         summary: {
           currentCartons: state.currentCartons,
           isLowStock: state.currentCartons <= state.minAlertCartons,
-          totalDeductedForBookings,
-          totalShortfallCartons,
-          totalRestocked,
+          totalDeductedForBookings: selectedDaySummary.bookingDeductedCartons,
+          totalShortfallCartons: selectedDaySummary.shortfallCartons,
+          totalRestocked: selectedDaySummary.inCartons,
           pendingAllocationBookingsCount: pendingBookings.length,
           pendingAllocationCartons: pendingBookings.reduce((sum, b) => sum + b.requiredCartons, 0),
         },
@@ -1078,7 +1413,17 @@ export async function adjustWaterStock(
     };
   }
 
-  const { movementType, quantity, notes } = parsed.data;
+  const { movementType, quantity, notes, stockDate: rawStockDate } = parsed.data;
+  const dateCheck = resolveMutationStockDate(rawStockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
+  const effectiveStockDate = dateCheck.stockDate;
 
   return withDbContext(
     { userId: actor.id, role: actor.role },
@@ -1132,12 +1477,12 @@ export async function adjustWaterStock(
         `INSERT INTO water_stock_movements (
            movement_type, trigger_event, booking_id, booking_code, booking_hours,
            requested_cartons, actual_cartons, shortfall_cartons,
-           stock_before, stock_after, notes, created_by
+           stock_before, stock_after, notes, created_by, stock_date
          )
          VALUES (
            $1, 'MANUAL', NULL, NULL, NULL,
            $2, $2, 0,
-           $3, $4, $5, $6
+           $3, $4, $5, $6, $7
          )
          RETURNING id`,
         [
@@ -1150,6 +1495,7 @@ export async function adjustWaterStock(
               ? 'Penambahan stok air dus (barang masuk)'
               : 'Pengurangan / penyesuaian manual stok air dus'),
           actor.id,
+          effectiveStockDate,
         ],
       );
       const movementId = movRes.rows[0]!.id;
@@ -1273,11 +1619,13 @@ export async function updateWaterStockSettings(
 const resetCanteenItemSchema = z.object({
   itemId: z.string().uuid('ID barang kantin tidak valid.'),
   notes: z.string().trim().max(300, 'Catatan maksimal 300 karakter.').optional(),
+  stockDate: optionalStockDateField,
 });
 
 const resetAllCanteenSchema = z
   .object({
     notes: z.string().trim().max(300, 'Catatan maksimal 300 karakter.').optional(),
+    stockDate: optionalStockDateField,
   })
   .optional()
   .default({});
@@ -1289,6 +1637,7 @@ const deleteCanteenItemSchema = z.object({
 const resetWaterStockSchema = z
   .object({
     notes: z.string().trim().max(300, 'Catatan maksimal 300 karakter.').optional(),
+    stockDate: optionalStockDateField,
   })
   .optional()
   .default({});
@@ -1342,6 +1691,7 @@ async function resetCanteenRowToZeroInTx(
   item: CanteenItemDbRow,
   actorId: string,
   reasonNote: string,
+  stockDate: string,
 ): Promise<{ previousStock: number; item: CanteenItemRecord }> {
   const stockBefore = Math.max(0, item.current_stock);
   const updRes = await client.query<CanteenItemDbRow>(
@@ -1354,10 +1704,10 @@ async function resetCanteenRowToZeroInTx(
   if (stockBefore > 0) {
     await client.query(
       `INSERT INTO canteen_stock_movements (
-         item_id, movement_type, quantity, stock_before, stock_after, reason, notes, created_by
+         item_id, movement_type, quantity, stock_before, stock_after, reason, notes, created_by, stock_date
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [item.id, 'OUT', stockBefore, stockBefore, 0, 'RESET_STOK', reasonNote, actorId],
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [item.id, 'OUT', stockBefore, stockBefore, 0, 'RESET_STOK', reasonNote, actorId, stockDate],
     );
   }
 
@@ -1387,7 +1737,16 @@ export async function resetCanteenItemStock(
     };
   }
 
-  const { itemId, notes } = parsed.data;
+  const { itemId, notes, stockDate: rawStockDate } = parsed.data;
+  const dateCheck = resolveMutationStockDate(rawStockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
   const cleanNotes = notes?.trim() || null;
 
   return withDbContext(
@@ -1415,6 +1774,7 @@ export async function resetCanteenItemStock(
         item,
         actor.id,
         cleanNotes ?? 'Reset stok barang kembali ke 0',
+        dateCheck.stockDate,
       );
 
       await writeAuditLog(
@@ -1461,6 +1821,15 @@ export async function resetAllCanteenStock(
     };
   }
 
+  const dateCheck = resolveMutationStockDate(parsed.data.stockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
   const cleanNotes = parsed.data.notes?.trim() || null;
 
   return withDbContext(
@@ -1481,6 +1850,7 @@ export async function resetAllCanteenStock(
           item,
           actor.id,
           cleanNotes ?? 'Reset semua stok kantin kembali ke 0',
+          dateCheck.stockDate,
         );
         updatedItems.push(resetResult.item);
       }
@@ -1617,6 +1987,15 @@ export async function resetWaterStock(
     };
   }
 
+  const dateCheck = resolveMutationStockDate(parsed.data.stockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
   const cleanNotes = parsed.data.notes?.trim() || null;
 
   return withDbContext(
@@ -1660,9 +2039,9 @@ export async function resetWaterStock(
         await client.query(
           `INSERT INTO water_stock_movements (
              movement_type, trigger_event, requested_cartons, actual_cartons,
-             shortfall_cartons, stock_before, stock_after, notes, created_by
+             shortfall_cartons, stock_before, stock_after, notes, created_by, stock_date
            )
-           VALUES ($1, 'MANUAL', $2, $2, 0, $3, $4, $5, $6)`,
+           VALUES ($1, 'MANUAL', $2, $2, 0, $3, $4, $5, $6, $7)`,
           [
             'OUT',
             stockBefore,
@@ -1670,6 +2049,7 @@ export async function resetWaterStock(
             0,
             cleanNotes ?? 'Reset stok air dus kembali ke 0',
             actor.id,
+            dateCheck.stockDate,
           ],
         );
       }

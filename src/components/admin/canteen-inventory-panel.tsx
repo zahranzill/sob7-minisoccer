@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
+  CalendarDays,
   Camera,
   CheckCircle2,
+  FileDown,
   ImageIcon,
   Package,
   Pencil,
@@ -20,9 +22,10 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatJakartaDateTime } from '@/lib/format';
+import { addIsoDays, formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
 import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
+import { InventoryDateBar } from '@/components/admin/inventory-date-bar';
 import {
   adjustCanteenStockAction,
   createCanteenItemAction,
@@ -37,7 +40,7 @@ import type {
   CanteenMovementType,
 } from '@/modules/inventory/service';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -62,23 +65,28 @@ const CATEGORY_PRESETS = ['Minuman', 'Makanan Ringan', 'Perlengkapan', 'Lainnya'
 const UNIT_PRESETS = ['pcs', 'botol', 'gelas', 'bungkus', 'dus', 'pack'];
 const OUT_REASON_PRESETS = ['Terjual di Kantin', 'Rusak / Kedaluwarsa', 'Koreksi Stok'];
 
+function getEffectiveStock(item: CanteenItemRecord): number {
+  return item.closingStock ?? item.currentStock;
+}
+
 function getStockBadgeMeta(item: CanteenItemRecord): {
   label: string;
   className: string;
 } {
+  const effectiveStock = getEffectiveStock(item);
   if (!item.isActive) {
     return {
       label: 'Nonaktif',
       className: 'border-slate-200 bg-slate-100 text-slate-600',
     };
   }
-  if (item.currentStock === 0) {
+  if (effectiveStock === 0) {
     return {
       label: 'Stok Habis',
       className: 'border-rose-200 bg-rose-50 text-rose-700',
     };
   }
-  if (item.currentStock <= item.minStock) {
+  if (effectiveStock <= item.minStock) {
     return {
       label: 'Menipis',
       className: 'border-amber-200 bg-amber-50 text-amber-800',
@@ -272,6 +280,18 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   const [filter, setFilter] = useState<StockFilter>('all');
 
   const items = itemsOverride?.source === overview ? itemsOverride.items : overview.items;
+  const fallbackToday = new Date().toISOString().slice(0, 10);
+  const selectedDate = overview.selectedDate ?? fallbackToday;
+  const todayDate = overview.todayDate ?? selectedDate;
+  const hasExplicitDateContext = Boolean(overview.selectedDate && overview.todayDate);
+  const isHistoricalDate = hasExplicitDateContext && selectedDate < todayDate;
+  const isFutureDate = hasExplicitDateContext && selectedDate > todayDate;
+  const activeStockDateParam =
+    hasExplicitDateContext && selectedDate !== todayDate && !isFutureDate
+      ? selectedDate
+      : undefined;
+  const formattedSelectedDate = formatJakartaDate(`${selectedDate}T12:00:00+07:00`);
+  const sevenDayStart = addIsoDays(selectedDate, -6);
 
   // Create item dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -323,8 +343,9 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
+      const effectiveStock = getEffectiveStock(item);
       if (filter === 'low') {
-        if (!item.isActive || item.currentStock > item.minStock) return false;
+        if (!item.isActive || effectiveStock > item.minStock) return false;
       } else if (filter === 'inactive') {
         if (item.isActive) return false;
       } else if (!item.isActive) {
@@ -342,14 +363,20 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
 
   const computedSummary = useMemo(() => {
     const active = items.filter((i) => i.isActive);
-    const totalUnits = active.reduce((sum, i) => sum + i.currentStock, 0);
-    const lowStockCount = active.filter(
-      (i) => i.currentStock > 0 && i.currentStock <= i.minStock,
-    ).length;
-    const outOfStockCount = active.filter((i) => i.currentStock === 0).length;
+    const totalUnits = active.reduce((sum, i) => sum + getEffectiveStock(i), 0);
+    const openingUnits = active.reduce(
+      (sum, i) => sum + (i.openingStock ?? getEffectiveStock(i)),
+      0,
+    );
+    const lowStockCount = active.filter((i) => {
+      const stock = getEffectiveStock(i);
+      return stock > 0 && stock <= i.minStock;
+    }).length;
+    const outOfStockCount = active.filter((i) => getEffectiveStock(i) === 0).length;
     return {
       activeItems: active.length,
       totalUnits,
+      openingUnits,
       lowStockCount,
       outOfStockCount,
     };
@@ -385,6 +412,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         initialStock: Number(newInitialStock || 0),
         minStock: Number(newMinStock || 0),
         notes: newNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error ?? 'Gagal menambahkan barang baru.');
@@ -437,6 +465,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         quantity: Number(adjustQty || 0),
         reason: adjustReason.trim() || (adjustTarget.mode === 'IN' ? 'Restock' : 'Terjual'),
         notes: adjustNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error ?? 'Gagal memperbarui stok barang.');
@@ -533,6 +562,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
       const res = await resetCanteenItemStockAction({
         itemId: targetItem.id,
         notes: resetItemNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -557,6 +587,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
     startTransition(async () => {
       const res = await resetAllCanteenStockAction({
         notes: resetAllNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -613,9 +644,12 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
       iconTone: 'bg-blue-50 text-blue-600',
     },
     {
-      label: 'Total Unit Tersedia',
+      label: hasExplicitDateContext ? 'Stok Akhir Hari Ini' : 'Total Unit Tersedia',
       value: `${computedSummary.totalUnits}`,
-      sub: 'Akumulasi stok fisik kantin',
+      sub:
+        overview.summary.openingUnits !== undefined
+          ? `Stok awal ${computedSummary.openingUnits} unit · sisa ${formattedSelectedDate}`
+          : 'Akumulasi stok fisik kantin',
       icon: Package,
       tone: 'border-emerald-100 bg-white text-slate-900',
       iconTone: 'bg-emerald-50 text-emerald-600',
@@ -635,7 +669,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
           : 'bg-slate-100 text-slate-600',
     },
     {
-      label: 'Mutasi Hari Ini',
+      label: isHistoricalDate ? 'Mutasi Tanggal Dipilih' : 'Mutasi Hari Ini',
       value: `+${overview.summary.todayInCount} / -${overview.summary.todayOutCount}`,
       sub: 'Masuk vs terjual/berkurang',
       icon: Sparkles,
@@ -646,6 +680,48 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
 
   return (
     <div className="space-y-6">
+      {/* Pemilih Hari & Ekspor PDF Laporan Penjualan Kantin */}
+      <InventoryDateBar
+        basePath="/admin/kantin"
+        selectedDate={selectedDate}
+        todayDate={todayDate}
+        title="Laporan & Pengelolaan Stok Harian Kantin"
+        description="Pilih hari untuk melihat posisi stok awal, penambahan, penjualan/barang keluar, serta mencetak laporan PDF."
+        rightActions={
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`/api/admin/canteen/export?date=${encodeURIComponent(selectedDate)}`}
+              className={buttonVariants({
+                variant: 'default',
+                size: 'sm',
+                className: 'h-9 bg-rose-600 font-bold text-white hover:bg-rose-700',
+              })}
+            >
+              <FileDown className="mr-1.5 h-4 w-4" />
+              Export PDF Harian
+            </a>
+            <a
+              href={`/api/admin/canteen/export?mode=range&from=${encodeURIComponent(sevenDayStart)}&to=${encodeURIComponent(selectedDate)}`}
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className: 'h-9 border-slate-300 font-semibold text-slate-700 hover:bg-slate-50',
+              })}
+            >
+              <FileDown className="mr-1.5 h-4 w-4 text-rose-600" />
+              Export PDF 7 Hari
+            </a>
+          </div>
+        }
+      />
+
+      {isFutureDate ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 sm:text-sm">
+          Anda sedang melihat tanggal yang akan datang ({formattedSelectedDate}). Pencatatan masuk/keluar
+          hanya tersedia untuk hari ini atau tanggal sebelumnya.
+        </div>
+      ) : null}
+
       {/* Info Mode Non-Pembayaran */}
       <div className="flex flex-col gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
@@ -664,7 +740,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
           <Button
             type="button"
             variant="outline"
-            disabled={computedSummary.totalUnits <= 0}
+            disabled={computedSummary.totalUnits <= 0 || isFutureDate}
             onClick={() => {
               setResetAllNotes('');
               setResetAllOpen(true);
@@ -676,6 +752,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
           </Button>
           <Button
             type="button"
+            disabled={isFutureDate}
             onClick={() => setCreateOpen(true)}
             className="bg-blue-600 font-bold text-white hover:bg-blue-700"
           >
@@ -753,7 +830,9 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
               <TableRow className="bg-slate-50/80">
                 <TableHead>Barang</TableHead>
                 <TableHead>Kategori</TableHead>
-                <TableHead>Stok Saat Ini</TableHead>
+                <TableHead>
+                  {isHistoricalDate ? `Stok (${formattedSelectedDate})` : 'Stok Hari Ini'}
+                </TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Kelola Stok</TableHead>
               </TableRow>
@@ -817,10 +896,29 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <span className="font-display text-lg font-black text-slate-900">
-                          {item.currentStock}
-                        </span>{' '}
-                        <span className="text-xs font-medium text-slate-500">{item.unit}</span>
+                        <div>
+                          <span className="font-display text-lg font-black text-slate-900">
+                            {getEffectiveStock(item)}
+                          </span>{' '}
+                          <span className="text-xs font-medium text-slate-500">{item.unit}</span>
+                        </div>
+                        {item.openingStock !== undefined ? (
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            Awal {item.openingStock} ·{' '}
+                            <span className="font-semibold text-emerald-700">
+                              +{item.dayIn ?? 0}
+                            </span>{' '}
+                            /{' '}
+                            <span className="font-semibold text-rose-700">
+                              -{item.dayOut ?? 0}
+                            </span>
+                          </p>
+                        ) : null}
+                        {isHistoricalDate && item.closingStock !== item.currentStock ? (
+                          <p className="text-[10px] font-medium text-slate-400">
+                            Fisik hari ini: {item.currentStock} {item.unit}
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <span
@@ -838,6 +936,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                             type="button"
                             size="sm"
                             variant="outline"
+                            disabled={isFutureDate}
                             className="border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                             onClick={() => openAdjustDialog(item, 'IN')}
                           >
@@ -848,7 +947,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={item.currentStock <= 0}
+                            disabled={item.currentStock <= 0 || isFutureDate}
                             className="border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
                             onClick={() => openAdjustDialog(item, 'OUT')}
                           >
@@ -859,7 +958,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={item.currentStock <= 0}
+                            disabled={item.currentStock <= 0 || isFutureDate}
                             aria-label={`Reset stok ${item.name} ke 0`}
                             className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
                             onClick={() => {
@@ -901,17 +1000,102 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         </div>
       </div>
 
+      {/* Rekap Stok & Penjualan 7 Hari Terakhir */}
+      {(overview.dailyRecap?.length ?? 0) > 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-blue-600" />
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Rekap Stok &amp; Penjualan Kantin Per Hari (7 Hari Terakhir)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Klik tanggal untuk melihat detail stok awal, barang masuk, penjualan, dan stok
+                  akhir di hari tersebut.
+                </p>
+              </div>
+            </div>
+            <Badge variant="outline" className="border-slate-200 bg-slate-50">
+              s.d. {formattedSelectedDate}
+            </Badge>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-slate-50/80">
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>Stok Awal</TableHead>
+                  <TableHead>Barang Masuk</TableHead>
+                  <TableHead>Terjual / Keluar</TableHead>
+                  <TableHead>Stok Akhir</TableHead>
+                  <TableHead className="text-right">Lihat Hari</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {overview.dailyRecap!.map((row) => {
+                  const isActiveRow = row.date === selectedDate;
+                  return (
+                    <TableRow
+                      key={row.date}
+                      className={isActiveRow ? 'bg-blue-50/70' : undefined}
+                    >
+                      <TableCell className="font-semibold text-slate-900">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{formatJakartaDate(`${row.date}T12:00:00+07:00`)}</span>
+                          {row.date === todayDate ? (
+                            <Badge className="bg-emerald-600 text-[10px] text-white">Hari Ini</Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-semibold text-slate-700">
+                        {row.openingUnits} unit
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-bold text-emerald-700">
+                        {row.inUnits > 0 ? `+${row.inUnits} unit` : '0 unit'}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-bold text-rose-700">
+                        {row.outUnits > 0 ? `-${row.outUnits} unit` : '0 unit'}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-extrabold text-slate-900">
+                        {row.closingUnits} unit
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isActiveRow ? 'default' : 'outline'}
+                          onClick={() =>
+                            router.push(`/admin/kantin?date=${encodeURIComponent(row.date)}`)
+                          }
+                          className={isActiveRow ? 'bg-blue-600 text-white' : ''}
+                        >
+                          {isActiveRow ? 'Sedang Dibuka' : 'Lihat'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      ) : null}
+
       {/* Riwayat Mutasi Stok */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900">Riwayat Mutasi Stok Kantin</h2>
+            <h2 className="text-base font-extrabold text-slate-900">
+              Riwayat Mutasi &amp; Penjualan ({formattedSelectedDate})
+            </h2>
             <p className="text-xs text-slate-500">
-              Catatan kronologis barang masuk (+) dan barang terjual / berkurang (-).
+              Catatan kronologis barang masuk (+) dan barang terjual / berkurang (-) pada hari
+              yang dipilih.
             </p>
           </div>
           <Badge variant="outline" className="border-slate-200 bg-slate-50">
-            {overview.movements.length} catatan terbaru
+            {overview.movements.length} catatan pada hari ini
           </Badge>
         </div>
 
@@ -932,7 +1116,8 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
               {overview.movements.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="py-8 text-center text-sm text-slate-500">
-                    Belum ada riwayat penambahan atau pengurangan stok kantin.
+                    Tidak ada catatan barang masuk atau penjualan kantin pada tanggal{' '}
+                    {formattedSelectedDate}.
                   </TableCell>
                 </TableRow>
               ) : (

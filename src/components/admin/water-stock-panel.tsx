@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowDownCircle,
+  CalendarDays,
   RotateCcw,
   ArrowUpCircle,
   CheckCircle2,
@@ -14,8 +15,9 @@ import {
   Settings2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
+import { formatJakartaDate, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { InventoryDateBar } from '@/components/admin/inventory-date-bar';
 import {
   adjustWaterStockAction,
   updateWaterStockSettingsAction,
@@ -52,6 +54,22 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
     state: WaterStockOverview['state'];
   } | null>(null);
   const localState = stateOverride?.source === overview ? stateOverride.state : overview.state;
+  const fallbackToday = new Date().toISOString().slice(0, 10);
+  const selectedDate = overview.selectedDate ?? fallbackToday;
+  const todayDate = overview.todayDate ?? selectedDate;
+  const hasExplicitDateContext = Boolean(overview.selectedDate && overview.todayDate);
+  const isHistoricalDate = hasExplicitDateContext && selectedDate < todayDate;
+  const isFutureDate = hasExplicitDateContext && selectedDate > todayDate;
+  const activeStockDateParam =
+    hasExplicitDateContext && selectedDate !== todayDate && !isFutureDate
+      ? selectedDate
+      : undefined;
+  const formattedSelectedDate = formatJakartaDate(`${selectedDate}T12:00:00+07:00`);
+  const daySummary = overview.selectedDaySummary;
+  const displayedCartons =
+    hasExplicitDateContext && selectedDate !== todayDate && daySummary
+      ? daySummary.closingCartons
+      : localState.currentCartons;
 
   const [addQty, setAddQty] = useState('');
   const [addNotes, setAddNotes] = useState('');
@@ -69,6 +87,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
     startTransition(async () => {
       const res = await resetWaterStockAction({
         notes: resetNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -86,8 +105,8 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
   const [itemNameInput, setItemNameInput] = useState(overview.state.itemName);
   const [minAlertInput, setMinAlertInput] = useState(String(overview.state.minAlertCartons));
 
-  const isEmpty = localState.currentCartons === 0;
-  const isLow = localState.currentCartons <= localState.minAlertCartons;
+  const isEmpty = displayedCartons === 0;
+  const isLow = displayedCartons <= localState.minAlertCartons;
 
   function handleAddCartons(e: React.FormEvent) {
     e.preventDefault();
@@ -96,6 +115,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
         movementType: 'IN',
         quantity: Number(addQty || 0),
         notes: addNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error ?? 'Gagal menambah stok air dus.');
@@ -118,6 +138,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
         movementType: 'OUT',
         quantity: Number(reduceQty || 0),
         notes: reduceNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
       });
       if (!res.ok) {
         toast.error(res.error ?? 'Gagal mengurangi stok air dus.');
@@ -156,6 +177,22 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
 
   return (
     <div className="space-y-6">
+      {/* Pemilih Tanggal / Hari Laporan Stok Air */}
+      <InventoryDateBar
+        basePath="/admin/stok-air"
+        selectedDate={selectedDate}
+        todayDate={todayDate}
+        title="Pilih Tanggal Stok Air per Dus"
+        description="Pantau posisi stok awal, penambahan, pemakaian booking, dan sisa akhir dus air pada setiap hari."
+      />
+
+      {isFutureDate ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 sm:text-sm">
+          Anda sedang melihat tanggal yang akan datang ({formattedSelectedDate}). Penambahan dan
+          pengurangan manual stok air hanya tersedia untuk hari ini atau tanggal sebelumnya.
+        </div>
+      ) : null}
+
       {/* Aturan Otomatis Jatah Air Booking */}
       <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50/75 p-4 text-xs leading-relaxed text-sky-950 sm:text-sm">
         <Info className="mt-0.5 h-5 w-5 shrink-0 text-sky-600" />
@@ -185,7 +222,9 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Stok Tersedia Sekarang
+                {isHistoricalDate
+                  ? `Stok Akhir (${formattedSelectedDate})`
+                  : 'Stok Tersedia Sekarang'}
               </p>
               <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
                 {localState.itemName}
@@ -214,10 +253,21 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
               )}
             />
             <span className="font-display text-4xl font-black tracking-tight text-slate-900">
-              {localState.currentCartons}
+              {displayedCartons}
             </span>
             <span className="text-base font-bold text-slate-600">dus</span>
           </div>
+
+          {daySummary ? (
+            <p className="mt-2 text-xs text-slate-600">
+              Awal hari: <span className="font-bold text-slate-800">{daySummary.openingCartons} dus</span>{' '}
+              · Masuk:{' '}
+              <span className="font-bold text-emerald-700">+{daySummary.inCartons} dus</span> ·
+              Keluar:{' '}
+              <span className="font-bold text-rose-700">-{daySummary.totalOutCartons} dus</span>
+              {isHistoricalDate ? ` · Fisik saat ini: ${localState.currentCartons} dus` : ''}
+            </p>
+          ) : null}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {isEmpty ? (
@@ -278,7 +328,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
               type="button"
               size="sm"
               variant="outline"
-              disabled={localState.currentCartons <= 0}
+              disabled={localState.currentCartons <= 0 || isFutureDate}
               className="border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
               onClick={() => setReduceDialogOpen(true)}
             >
@@ -289,7 +339,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
               type="button"
               size="sm"
               variant="outline"
-              disabled={localState.currentCartons <= 0}
+              disabled={localState.currentCartons <= 0 || isFutureDate}
               className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
               onClick={() => {
                 setResetNotes('');
@@ -311,6 +361,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
                   min={1}
                   step={1}
                   required
+                  disabled={isFutureDate}
                   value={addQty}
                   onChange={(e) => setAddQty(e.target.value)}
                   placeholder="Contoh: 20"
@@ -320,6 +371,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
                 <FieldLabel htmlFor="water-add-notes">Catatan Restock (Opsional)</FieldLabel>
                 <Input
                   id="water-add-notes"
+                  disabled={isFutureDate}
                   value={addNotes}
                   onChange={(e) => setAddNotes(e.target.value)}
                   placeholder="Contoh: Kiriman agen pagi"
@@ -332,7 +384,7 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
               </p>
               <Button
                 type="submit"
-                disabled={isPending}
+                disabled={isPending || isFutureDate}
                 className="bg-emerald-600 font-bold text-white hover:bg-emerald-700"
               >
                 <ArrowUpCircle className="mr-1.5 h-4 w-4" />
@@ -343,20 +395,122 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
         </div>
       </div>
 
+      {/* Rekap Harian Stok Air per Dus (7 Hari Terakhir) */}
+      {(overview.dailyRecap?.length ?? 0) > 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-sky-600" />
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Laporan Stok Air Harian (7 Hari Terakhir)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Menampilkan posisi stok awal, dus masuk, pemakaian keluar, dan sisa akhir setiap
+                  harinya — baik ada pengurangan maupun tidak ada mutasi.
+                </p>
+              </div>
+            </div>
+            <Badge variant="outline" className="border-slate-200 bg-slate-50">
+              s.d. {formattedSelectedDate}
+            </Badge>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-slate-50/80">
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>Stok Awal</TableHead>
+                  <TableHead>Dus Masuk</TableHead>
+                  <TableHead>Keluar Booking</TableHead>
+                  <TableHead>Keluar Manual</TableHead>
+                  <TableHead>Stok Akhir</TableHead>
+                  <TableHead>Aktivitas</TableHead>
+                  <TableHead className="text-right">Lihat Hari</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {overview.dailyRecap!.map((row) => {
+                  const isActiveRow = row.date === selectedDate;
+                  const hasActivity = row.inCartons > 0 || row.totalOutCartons > 0;
+                  return (
+                    <TableRow
+                      key={row.date}
+                      className={isActiveRow ? 'bg-sky-50/70' : undefined}
+                    >
+                      <TableCell className="font-semibold text-slate-900">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{formatJakartaDate(`${row.date}T12:00:00+07:00`)}</span>
+                          {row.date === todayDate ? (
+                            <Badge className="bg-emerald-600 text-[10px] text-white">Hari Ini</Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-semibold text-slate-700">
+                        {row.openingCartons} dus
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-bold text-emerald-700">
+                        {row.inCartons > 0 ? `+${row.inCartons} dus` : '0 dus'}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-bold text-sky-700">
+                        {row.bookingDeductedCartons > 0
+                          ? `-${row.bookingDeductedCartons} dus (${row.bookingsCount})`
+                          : '0 dus'}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-bold text-rose-700">
+                        {row.manualOutCartons > 0 ? `-${row.manualOutCartons} dus` : '0 dus'}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-extrabold text-slate-900">
+                        {row.closingCartons} dus
+                      </TableCell>
+                      <TableCell>
+                        <span
+                          className={cn(
+                            'inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                            hasActivity
+                              ? 'border-blue-200 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-500',
+                          )}
+                        >
+                          {hasActivity ? 'Ada mutasi' : 'Tidak ada mutasi'}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isActiveRow ? 'default' : 'outline'}
+                          onClick={() =>
+                            router.push(`/admin/stok-air?date=${encodeURIComponent(row.date)}`)
+                          }
+                          className={isActiveRow ? 'bg-blue-600 text-white' : ''}
+                        >
+                          {isActiveRow ? 'Sedang Dibuka' : 'Lihat'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      ) : null}
+
       {/* Monitoring Jatah Air per Booking */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-extrabold text-slate-900">
-              Pemakaian Air per Booking Pelanggan
+              Pemakaian Air per Booking ({formattedSelectedDate})
             </h2>
             <p className="text-xs text-slate-500">
               Otomatis berkurang 1 dus per jam bermain (1–3 dus per booking) saat pelunasan /
-              check-in.
+              check-in pada tanggal jadwal ini.
             </p>
           </div>
           <Badge variant="outline" className="border-slate-200 bg-slate-50">
-            {overview.recentBookings.length} booking terbaru
+            {overview.recentBookings.length} booking pada hari ini
           </Badge>
         </div>
 
@@ -430,9 +584,14 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
 
       {/* Riwayat Mutasi Stok Air per Dus */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <h2 className="mb-3 text-base font-extrabold text-slate-900">
-          Riwayat Pergerakan Stok Air per Dus
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-extrabold text-slate-900">
+            Riwayat Pergerakan Stok Air ({formattedSelectedDate})
+          </h2>
+          <Badge variant="outline" className="border-slate-200 bg-slate-50">
+            {overview.movements.length} mutasi pada hari ini
+          </Badge>
+        </div>
         <div className="overflow-hidden rounded-xl border border-slate-200">
           <Table>
             <TableHeader>

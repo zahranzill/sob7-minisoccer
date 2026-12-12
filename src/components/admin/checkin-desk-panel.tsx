@@ -520,13 +520,13 @@ export function CheckinDeskPanel({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 className={cn(
-                  'flex flex-col gap-4 rounded-2xl border bg-white p-5 shadow-sm transition-all sm:flex-row sm:items-center sm:justify-between',
+                  'grid gap-4 rounded-2xl border bg-white p-5 shadow-sm transition-all lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center',
                   isFreshHighlighted
                     ? 'border-blue-400 ring-2 ring-blue-200'
                     : 'border-slate-200 hover:border-blue-200',
                 )}
               >
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-lg font-extrabold text-slate-900">
                       {b.code}
@@ -547,12 +547,14 @@ export function CheckinDeskPanel({
                   <p className="text-sm font-semibold text-slate-800">
                     {b.customerName} · <span className="font-mono">{b.customerPhone}</span>
                   </p>
-                  <p className="text-xs text-slate-500">
-                    {formatJakartaSchedule(b.startAt, b.endAt)} · {getBookingSourceLabel(b.source)}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                    <span>
+                      {formatJakartaSchedule(b.startAt, b.endAt)} · {getBookingSourceLabel(b.source)}
+                    </span>
                     {b.refereeName ? (
                       <span
                         className={cn(
-                          'ml-2 inline-block rounded-full px-2 py-0.5 font-semibold',
+                          'inline-block rounded-full px-2 py-0.5 font-semibold',
                           isNoRefereeValue(b.refereeName)
                             ? 'bg-slate-100 text-slate-700'
                             : 'bg-blue-50 text-blue-700',
@@ -561,15 +563,15 @@ export function CheckinDeskPanel({
                         {formatRefereeDisplayLabel(b.refereeName)}
                       </span>
                     ) : null}
-                  </p>
+                  </div>
                 </div>
 
-                <div className="flex flex-col items-start gap-2.5 sm:items-end">
-                  <div className="text-sm">
+                <div className="flex flex-col items-start gap-2.5 border-t border-slate-100 pt-3 lg:items-end lg:border-t-0 lg:pt-0">
+                  <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-1.5 text-xs sm:text-sm lg:text-right">
                     <span className="text-slate-500">Sisa Tagihan: </span>
                     <span
                       className={cn(
-                        'font-extrabold',
+                        'font-extrabold tabular-nums',
                         b.remainingAmount > 0 ? 'text-amber-700' : 'text-emerald-700',
                       )}
                     >
@@ -580,11 +582,12 @@ export function CheckinDeskPanel({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                     {b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT' ? (
                       <Button
                         type="button"
                         size="sm"
+                        className="h-9"
                         onClick={() => {
                           setSelected(b);
                           setCashInput(String(b.remainingAmount));
@@ -602,7 +605,7 @@ export function CheckinDeskPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="border-emerald-300 bg-emerald-50/70 font-semibold text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100"
+                        className="h-9 border-emerald-300 bg-emerald-50/70 font-semibold text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100"
                         onClick={() => setReceiptTarget({ booking: b })}
                       >
                         <Printer className="mr-1.5 size-4 text-emerald-700" />
@@ -614,6 +617,7 @@ export function CheckinDeskPanel({
                       className={buttonVariants({
                         variant: b.needsAdminReview ? 'default' : 'outline',
                         size: 'sm',
+                        className: 'h-9',
                       })}
                     >
                       {b.needsAdminReview ? 'Konfirmasi Bukti' : 'Detail'}
@@ -628,36 +632,64 @@ export function CheckinDeskPanel({
 
       {/* Modal Proses Pelunasan / Check-in */}
       <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Konfirmasi Check-in ({selected?.code})</DialogTitle>
-            <DialogDescription>
+        <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto p-0 sm:max-w-xl">
+          <DialogHeader className="border-b border-slate-100 bg-slate-50/80 px-6 py-4 pr-12 text-left">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-lg bg-slate-900 px-2.5 py-0.5 font-mono text-xs font-extrabold tracking-wider text-white">
+                {selected?.code}
+              </span>
+              {selected ? <BookingStatusBadge status={selected.status} /> : null}
+              {selected ? <PaymentStatusBadge status={selected.paymentStatus} /> : null}
+            </div>
+            <DialogTitle className="mt-2 text-lg font-extrabold text-slate-900">
+              Konfirmasi Check-in ({selected?.code})
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed text-slate-600">
               {selected?.customerName} ({selected?.customerPhone}) ·{' '}
               {selected ? formatJakartaSchedule(selected.startAt, selected.endAt) : ''}
             </DialogDescription>
           </DialogHeader>
 
           {selected ? (
-            <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3.5 text-xs">
-                <div>
-                  <p className="text-slate-500">Total Biaya</p>
-                  <p className="mt-0.5 font-bold text-slate-900">
+            <div className="space-y-4 px-6 py-5">
+              {/* Ringkasan Tagihan */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Total Biaya
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold tabular-nums text-slate-900">
                     {formatIdr(selected.totalAmount)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-slate-500">Sudah Dibayar</p>
-                  <p className="mt-0.5 font-bold text-emerald-700">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3.5 py-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                    Sudah Dibayar
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold tabular-nums text-emerald-800">
                     {formatIdr(selected.paidAmount)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-slate-500">Sisa Tagihan</p>
+                <div
+                  className={cn(
+                    'rounded-xl border px-3.5 py-2.5',
+                    selected.remainingAmount > 0
+                      ? 'border-amber-200 bg-amber-50/70'
+                      : 'border-emerald-200 bg-emerald-50/60',
+                  )}
+                >
                   <p
                     className={cn(
-                      'mt-0.5 font-bold',
+                      'text-[11px] font-semibold uppercase tracking-wide',
                       selected.remainingAmount > 0 ? 'text-amber-700' : 'text-emerald-700',
+                    )}
+                  >
+                    Sisa Tagihan
+                  </p>
+                  <p
+                    className={cn(
+                      'mt-0.5 text-sm font-extrabold tabular-nums',
+                      selected.remainingAmount > 0 ? 'text-amber-800' : 'text-emerald-800',
                     )}
                   >
                     {formatIdr(selected.remainingAmount)}
@@ -666,17 +698,23 @@ export function CheckinDeskPanel({
               </div>
 
               {selected.needsAdminReview ? (
-                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-950">
-                  <div>
-                    <p className="font-bold">Bukti Transfer Pelanggan Menunggu Verifikasi</p>
-                    <p className="mt-0.5 text-rose-900">
-                      Lihat foto bukti transfer dan konfirmasi atau tolak beserta alasannya di
-                      halaman detail booking.
-                    </p>
+                <div className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-xs text-rose-950 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                    <div>
+                      <p className="font-bold">Bukti Transfer Pelanggan Menunggu Verifikasi</p>
+                      <p className="mt-0.5 text-rose-900">
+                        Periksa foto bukti transfer untuk konfirmasi atau penolakan di detail booking.
+                      </p>
+                    </div>
                   </div>
                   <Link
                     href={`/admin/booking/${encodeURIComponent(selected.code)}`}
-                    className={buttonVariants({ size: 'sm', variant: 'destructive' })}
+                    className={buttonVariants({
+                      size: 'sm',
+                      variant: 'destructive',
+                      className: 'shrink-0',
+                    })}
                   >
                     Periksa / Tolak Bukti
                   </Link>
@@ -686,34 +724,41 @@ export function CheckinDeskPanel({
               {selected.status === 'PENDING_PAYMENT' ? (
                 <form
                   action={cashAction}
-                  className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4"
+                  className="space-y-3.5 rounded-xl border border-amber-200 bg-amber-50/60 p-4"
                 >
                   <input type="hidden" name="bookingCode" value={selected.code} />
                   <input type="hidden" name="paymentMethod" value={settleMethod} />
-                  <p className="text-xs font-medium text-amber-900">
-                    Pemesanan ini masih menunggu pembayaran. Catat pembayaran di loket (Tunai atau
-                    Transfer Manual) agar jadwal terkonfirmasi sebelum check-in.
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wide text-amber-900">
+                      Pembayaran Loket Sebelum Check-in
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-amber-900/90">
+                      Catat pembayaran di loket (Tunai atau Transfer Manual) agar jadwal
+                      terkonfirmasi.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-amber-200 bg-white p-1">
                     <Button
                       type="button"
                       size="sm"
-                      variant={settleMethod === 'cash' ? 'default' : 'outline'}
+                      variant={settleMethod === 'cash' ? 'default' : 'ghost'}
                       onClick={() => setSettleMethod('cash')}
+                      className="h-8"
                     >
                       Tunai di Kasir
                     </Button>
                     <Button
                       type="button"
                       size="sm"
-                      variant={settleMethod === 'transfer' ? 'default' : 'outline'}
+                      variant={settleMethod === 'transfer' ? 'default' : 'ghost'}
                       onClick={() => setSettleMethod('transfer')}
+                      className="h-8"
                     >
                       Transfer Bank
                     </Button>
                   </div>
                   <Field>
-                    <FieldLabel htmlFor="pendingCashAmt">
+                    <FieldLabel htmlFor="pendingCashAmt" className="text-xs font-bold text-slate-800">
                       Nominal Diterima ({settleMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'})
                       (Rp)
                     </FieldLabel>
@@ -726,6 +771,7 @@ export function CheckinDeskPanel({
                       required
                       value={cashInput}
                       onChange={(e) => setCashInput(e.target.value)}
+                      className="h-10 bg-white"
                     />
                   </Field>
                   <label className="flex items-center gap-2 text-xs font-medium text-amber-950">
@@ -740,13 +786,18 @@ export function CheckinDeskPanel({
                     />
                     <span>Buka cetak struk thermal setelah pembayaran dicatat</span>
                   </label>
-                  <Button type="submit" disabled={isCashPending} className="w-full">
-                    {isCashPending ? 'Menyimpan...' : 'Catat Pembayaran Kasir'}
-                  </Button>
+                  <div className="flex flex-col-reverse gap-2 border-t border-amber-200/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                    <Button type="button" variant="outline" onClick={() => setSelected(null)}>
+                      Batal
+                    </Button>
+                    <Button type="submit" disabled={isCashPending} className="sm:min-w-[200px]">
+                      {isCashPending ? 'Menyimpan...' : 'Catat Pembayaran Kasir'}
+                    </Button>
+                  </div>
                 </form>
               ) : (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                     <RefereeNameField
                       id="checkinDeskReferee"
                       name="refereeNameDisplay"
@@ -755,37 +806,51 @@ export function CheckinDeskPanel({
                       showStatusBadge
                       onChange={setRefereeInput}
                       suggestions={refereeSuggestions}
-                      helperText="Otomatis tersimpan dan dihitung ke Jam Kerja Wasit saat Anda memproses pelunasan / check-in."
+                      helperText="Otomatis tersimpan ke Jam Kerja Wasit saat Anda memproses pelunasan / check-in."
                     />
                   </div>
+
                   {selected.remainingAmount > 0 ? (
                     <form
                       action={settleAction}
-                      className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4"
+                      className="space-y-3.5 rounded-xl border border-blue-200 bg-blue-50/60 p-4"
                     >
                       <input type="hidden" name="bookingCode" value={selected.code} />
                       <input type="hidden" name="paymentMethod" value={settleMethod} />
                       <input type="hidden" name="refereeName" value={refereeInput} />
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold uppercase tracking-wide text-blue-950">
+                          Pelunasan Sisa Tagihan &amp; Check-in
+                        </p>
+                        <span className="rounded-full bg-blue-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                          Disarankan
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-blue-200 bg-white p-1">
                         <Button
                           type="button"
                           size="sm"
-                          variant={settleMethod === 'cash' ? 'default' : 'outline'}
+                          variant={settleMethod === 'cash' ? 'default' : 'ghost'}
                           onClick={() => setSettleMethod('cash')}
+                          className="h-8"
                         >
                           Tunai di Kasir
                         </Button>
                         <Button
                           type="button"
                           size="sm"
-                          variant={settleMethod === 'transfer' ? 'default' : 'outline'}
+                          variant={settleMethod === 'transfer' ? 'default' : 'ghost'}
                           onClick={() => setSettleMethod('transfer')}
+                          className="h-8"
                         >
                           Transfer Bank
                         </Button>
                       </div>
                       <Field>
-                        <FieldLabel htmlFor="settleCashInput">
+                        <FieldLabel
+                          htmlFor="settleCashInput"
+                          className="text-xs font-bold text-slate-800"
+                        >
                           Nominal Pelunasan (
                           {settleMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'}) (Rp)
                         </FieldLabel>
@@ -798,6 +863,7 @@ export function CheckinDeskPanel({
                           required
                           value={cashInput}
                           onChange={(e) => setCashInput(e.target.value)}
+                          className="h-10 bg-white"
                         />
                       </Field>
                       <label className="flex items-center gap-2 text-xs font-medium text-blue-950">
@@ -815,7 +881,7 @@ export function CheckinDeskPanel({
                       <Button
                         type="submit"
                         disabled={isSettlePending || isCheckInPending}
-                        className="w-full"
+                        className="h-10 w-full font-bold"
                       >
                         <Wallet className="mr-1.5 size-4" />
                         {isSettlePending
@@ -825,36 +891,48 @@ export function CheckinDeskPanel({
                     </form>
                   ) : null}
 
-                  <form action={checkInAction} className="flex flex-wrap justify-end gap-2">
+                  <form
+                    action={checkInAction}
+                    className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
                     <input type="hidden" name="bookingCode" value={selected.code} />
                     <input type="hidden" name="refereeName" value={refereeInput} />
-                    {selected.paidAmount > 0 || selected.paymentStatus === 'PAID' ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="border-emerald-300 bg-emerald-50 font-semibold text-emerald-800 hover:bg-emerald-100"
-                        onClick={() => {
-                          const target = selected;
-                          setSelected(null);
-                          setReceiptTarget({ booking: target });
-                        }}
-                      >
-                        <Printer className="mr-1.5 size-4" />
-                        Cetak Struk
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="outline" onClick={() => setSelected(null)}>
+                        Batal
                       </Button>
-                    ) : null}
-                    <Button type="button" variant="outline" onClick={() => setSelected(null)}>
-                      Batal
-                    </Button>
+                      {selected.paidAmount > 0 || selected.paymentStatus === 'PAID' ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="border-emerald-300 bg-emerald-50 font-semibold text-emerald-800 hover:bg-emerald-100"
+                          onClick={() => {
+                            const target = selected;
+                            setSelected(null);
+                            setReceiptTarget({ booking: target });
+                          }}
+                        >
+                          <Printer className="mr-1.5 size-4" />
+                          Cetak Struk
+                        </Button>
+                      ) : null}
+                    </div>
                     <Button
                       type="submit"
                       variant={selected.remainingAmount > 0 ? 'outline' : 'default'}
                       disabled={isCheckInPending || isSettlePending}
+                      className={cn(
+                        'font-bold',
+                        selected.remainingAmount > 0
+                          ? 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                          : 'bg-emerald-600 text-white hover:bg-emerald-700',
+                      )}
                     >
+                      <CheckCircle2 className="mr-1.5 size-4" />
                       {isCheckInPending
                         ? 'Memproses...'
                         : selected.remainingAmount > 0
-                          ? 'Check-in Tanpa Pelunasan Sekarang'
+                          ? 'Check-in Saja (Tanpa Pelunasan)'
                           : 'Konfirmasi Check-in'}
                     </Button>
                   </form>

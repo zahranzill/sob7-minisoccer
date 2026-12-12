@@ -38,6 +38,7 @@ export async function createCanteenItemAction(input: {
   initialStock: number;
   minStock: number;
   notes?: string;
+  stockDate?: string;
 }): Promise<InventoryActionResult<CanteenItemRecord>> {
   try {
     const actor = await requireRole(['admin']);
@@ -72,6 +73,7 @@ export async function adjustCanteenStockAction(input: {
   quantity: number;
   reason: string;
   notes?: string;
+  stockDate?: string;
 }): Promise<InventoryActionResult<CanteenItemRecord>> {
   try {
     const actor = await requireRole(['admin']);
@@ -141,6 +143,7 @@ export async function adjustWaterStockAction(input: {
   movementType: 'IN' | 'OUT';
   quantity: number;
   notes?: string;
+  stockDate?: string;
 }): Promise<InventoryActionResult<WaterStockState>> {
   try {
     const actor = await requireRole(['admin']);
@@ -241,6 +244,7 @@ async function executeInventoryMutation<T>(
 export async function resetCanteenItemStockAction(input: {
   itemId: string;
   notes?: string;
+  stockDate?: string;
 }): Promise<InventoryActionResult<{ previousStock: number; item: CanteenItemRecord }>> {
   return executeInventoryMutation(
     (actor, meta) => resetCanteenItemStock(actor, input, meta),
@@ -253,6 +257,7 @@ export async function resetCanteenItemStockAction(input: {
 
 export async function resetAllCanteenStockAction(input?: {
   notes?: string;
+  stockDate?: string;
 }): Promise<InventoryActionResult<{ resetCount: number; items: CanteenItemRecord[] }>> {
   return executeInventoryMutation(
     (actor, meta) => resetAllCanteenStock(actor, input ?? {}, meta),
@@ -274,6 +279,7 @@ export async function deleteCanteenItemAction(input: {
 
 export async function resetWaterStockAction(input?: {
   notes?: string;
+  stockDate?: string;
 }): Promise<InventoryActionResult<{ previousCartons: number; state: WaterStockState }>> {
   return executeInventoryMutation(
     (actor, meta) => resetWaterStock(actor, input ?? {}, meta),

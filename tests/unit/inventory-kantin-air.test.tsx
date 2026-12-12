@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type { AuthUser } from '@/modules/auth/session';
 import * as inventoryActions from '@/modules/inventory/actions';
+import { addIsoDays } from '@/lib/format';
+import { getJakartaParts } from '@/modules/booking/pricing';
+import { buildCanteenSalesReportPdf } from '@/modules/inventory/canteen-pdf';
 import {
   adjustCanteenStock,
   adjustWaterStock,
@@ -11,6 +14,8 @@ import {
   createCanteenItem,
   deductBookingWaterInTx,
   deleteCanteenItem,
+  getCanteenInventoryOverview,
+  getWaterStockOverview,
   removeCanteenItemPhoto,
   resetAllCanteenStock,
   resetCanteenItemStock,
@@ -90,6 +95,9 @@ function createInventoryMockPool(options?: {
     stock_before: number;
     stock_after: number;
     reason: string;
+    notes?: string | null;
+    stock_date: string;
+    created_at: Date;
   }> = [];
   const waterState = {
     item_name: 'Air Mineral (Dus)',
@@ -109,6 +117,9 @@ function createInventoryMockPool(options?: {
     shortfall_cartons: number;
     stock_before: number;
     stock_after: number;
+    notes?: string | null;
+    stock_date: string;
+    created_at: Date;
   }> = [];
   const auditLogs: Array<{ action: string; entity: string; afterData: unknown }> = [];
 
@@ -236,7 +247,8 @@ function createInventoryMockPool(options?: {
 
     if (norm.startsWith('INSERT INTO canteen_stock_movements')) {
       const id = `mov-${canteenMovements.length + 1}`;
-      if (params.length === 4) {
+      const todayFallback = getJakartaParts(new Date()).localDate;
+      if (norm.includes("'STOK_AWAL'")) {
         canteenMovements.push({
           id,
           item_id: params[0] as string,
@@ -245,6 +257,9 @@ function createInventoryMockPool(options?: {
           stock_before: 0,
           stock_after: params[1] as number,
           reason: 'STOK_AWAL',
+          notes: (params[2] as string | null) ?? null,
+          stock_date: (params[4] as string | undefined) ?? todayFallback,
+          created_at: new Date(),
         });
       } else {
         canteenMovements.push({
@@ -255,9 +270,124 @@ function createInventoryMockPool(options?: {
           stock_before: params[3] as number,
           stock_after: params[4] as number,
           reason: params[5] as string,
+          notes: (params[6] as string | null) ?? null,
+          stock_date: (params[8] as string | undefined) ?? todayFallback,
+          created_at: new Date(),
         });
       }
       return ok([{ id }], 1);
+    }
+
+    if (norm.includes('FROM canteen_items ORDER BY is_active DESC')) {
+      return ok(
+        canteenItems.map((item) => ({ ...item })),
+        canteenItems.length,
+      );
+    }
+
+    if (norm.includes('FROM canteen_stock_movements m INNER JOIN canteen_items i')) {
+      const [fromDate, toDate] = params as [string, string];
+      const filtered = canteenMovements
+        .filter((m) => m.stock_date >= fromDate && m.stock_date <= toDate)
+        .map((m) => {
+          const item = canteenItems.find((i) => i.id === m.item_id);
+          return {
+            id: m.id,
+            item_id: m.item_id,
+            item_name: item?.name ?? 'Barang',
+            item_unit: item?.unit ?? 'pcs',
+            movement_type: m.movement_type,
+            quantity: m.quantity,
+            stock_before: m.stock_before,
+            stock_after: m.stock_after,
+            reason: m.reason,
+            notes: m.notes ?? null,
+            stock_date: m.stock_date,
+            created_by_name: 'Admin Kasir',
+            created_at: m.created_at,
+          };
+        });
+      return ok(filtered, filtered.length);
+    }
+
+    if (norm.includes('FROM canteen_stock_movements WHERE stock_date >= $1::date GROUP BY item_id, stock_date')) {
+      const [sinceDate] = params as [string];
+      const buckets = new Map<
+        string,
+        { item_id: string; stock_date: string; in_qty: number; out_qty: number; movement_count: number }
+      >();
+      for (const m of canteenMovements) {
+        if (m.stock_date < sinceDate) continue;
+        const key = `${m.item_id}|${m.stock_date}`;
+        const cur = buckets.get(key) ?? {
+          item_id: m.item_id,
+          stock_date: m.stock_date,
+          in_qty: 0,
+          out_qty: 0,
+          movement_count: 0,
+        };
+        if (m.movement_type === 'IN') cur.in_qty += m.quantity;
+        if (m.movement_type === 'OUT') cur.out_qty += m.quantity;
+        cur.movement_count += 1;
+        buckets.set(key, cur);
+      }
+      const rows = Array.from(buckets.values());
+      return ok(rows, rows.length);
+    }
+
+    if (norm.includes('FROM water_stock_state WHERE id = 1 LIMIT 1')) {
+      return ok([{ ...waterState }], 1);
+    }
+
+    if (norm.includes('FROM water_stock_movements m LEFT JOIN users u')) {
+      const [selectedDate] = params as [string];
+      const filtered = waterMovements
+        .filter((m) => m.stock_date === selectedDate)
+        .map((m) => ({
+          ...m,
+          created_by_name: 'Admin Kasir',
+        }));
+      return ok(filtered, filtered.length);
+    }
+
+    if (norm.includes('FROM water_stock_movements WHERE stock_date >= $1::date GROUP BY stock_date')) {
+      const [sinceDate] = params as [string];
+      const buckets = new Map<
+        string,
+        {
+          stock_date: string;
+          in_cartons: number;
+          booking_out_cartons: number;
+          manual_out_cartons: number;
+          shortfall_cartons: number;
+          bookings_count: number;
+        }
+      >();
+      for (const m of waterMovements) {
+        if (m.stock_date < sinceDate) continue;
+        const cur = buckets.get(m.stock_date) ?? {
+          stock_date: m.stock_date,
+          in_cartons: 0,
+          booking_out_cartons: 0,
+          manual_out_cartons: 0,
+          shortfall_cartons: 0,
+          bookings_count: 0,
+        };
+        if (m.movement_type === 'IN') cur.in_cartons += m.actual_cartons;
+        if (m.movement_type === 'BOOKING_DEDUCTION') {
+          cur.booking_out_cartons += m.actual_cartons;
+          cur.shortfall_cartons += m.shortfall_cartons;
+          cur.bookings_count += 1;
+        }
+        if (m.movement_type === 'OUT') cur.manual_out_cartons += m.actual_cartons;
+        buckets.set(m.stock_date, cur);
+      }
+      const rows = Array.from(buckets.values());
+      return ok(rows, rows.length);
+    }
+
+    if (norm.includes('FROM bookings b LEFT JOIN water_stock_movements wm')) {
+      return ok([], 0);
     }
 
     if (
@@ -289,6 +419,7 @@ function createInventoryMockPool(options?: {
 
     if (norm.startsWith('INSERT INTO water_stock_movements')) {
       const id = `wm-${waterMovements.length + 1}`;
+      const todayFallback = getJakartaParts(new Date()).localDate;
       if (norm.includes("'BOOKING_DEDUCTION'")) {
         const [
           triggerEvent,
@@ -300,7 +431,23 @@ function createInventoryMockPool(options?: {
           shortfallCartons,
           stockBefore,
           stockAfter,
-        ] = params as [string, string, string, number, number, number, number, number, number];
+          notes,
+          ,
+          stockDate,
+        ] = params as [
+          string,
+          string,
+          string,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          string | null,
+          string | null,
+          string | undefined,
+        ];
         if (
           waterMovements.some(
             (m) => m.booking_id === bookingId && m.movement_type === 'BOOKING_DEDUCTION',
@@ -320,16 +467,23 @@ function createInventoryMockPool(options?: {
           shortfall_cartons: shortfallCartons,
           stock_before: stockBefore,
           stock_after: stockAfter,
+          notes,
+          stock_date: stockDate ?? todayFallback,
+          created_at: new Date(),
         });
         return ok([{ id }], 1);
       }
 
-      const [movementType, quantity, stockBefore, stockAfter] = params as [
-        'IN' | 'OUT',
-        number,
-        number,
-        number,
-      ];
+      const [movementType, quantity, stockBefore, stockAfter, notes, , stockDate] =
+        params as [
+          'IN' | 'OUT',
+          number,
+          number,
+          number,
+          string | null,
+          string | null,
+          string | undefined,
+        ];
       waterMovements.push({
         id,
         movement_type: movementType,
@@ -342,6 +496,9 @@ function createInventoryMockPool(options?: {
         shortfall_cartons: 0,
         stock_before: stockBefore,
         stock_after: stockAfter,
+        notes,
+        stock_date: stockDate ?? todayFallback,
+        created_at: new Date(),
       });
       return ok([{ id }], 1);
     }
@@ -1191,5 +1348,158 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
         `/api/admin/canteen/${createdItemId}/photo?v=2`,
       );
     });
+  });
+
+  it('menghitung stok kantin harian yang berbeda per tanggal dan membangun PDF laporan penjualan kantin', async () => {
+    const mock = createInventoryMockPool();
+    const today = getJakartaParts(new Date()).localDate;
+    const yesterday = addIsoDays(today, -1);
+
+    const created = await createCanteenItem(
+      adminUser,
+      {
+        name: 'Mizone Cranberry',
+        category: 'Minuman',
+        unit: 'botol',
+        initialStock: 20,
+        minStock: 5,
+        stockDate: yesterday,
+      },
+      {},
+      mock.pool,
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    await adjustCanteenStock(
+      adminUser,
+      {
+        itemId: created.data.id,
+        movementType: 'OUT',
+        quantity: 6,
+        reason: 'Terjual di Kantin',
+        stockDate: yesterday,
+      },
+      {},
+      mock.pool,
+    );
+
+    await adjustCanteenStock(
+      adminUser,
+      {
+        itemId: created.data.id,
+        movementType: 'OUT',
+        quantity: 4,
+        reason: 'Terjual di Kantin',
+        stockDate: today,
+      },
+      {},
+      mock.pool,
+    );
+
+    const yesterdayOverview = await getCanteenInventoryOverview(
+      adminUser,
+      { date: yesterday },
+      mock.pool,
+    );
+    expect(yesterdayOverview.ok).toBe(true);
+    if (!yesterdayOverview.ok) return;
+    expect(yesterdayOverview.data.items[0]).toMatchObject({
+      openingStock: 0,
+      dayIn: 20,
+      dayOut: 6,
+      closingStock: 14,
+      currentStock: 10,
+    });
+    expect(yesterdayOverview.data.summary).toMatchObject({
+      closingUnits: 14,
+      todayInCount: 20,
+      todayOutCount: 6,
+    });
+
+    const todayOverview = await getCanteenInventoryOverview(adminUser, { date: today }, mock.pool);
+    expect(todayOverview.ok).toBe(true);
+    if (!todayOverview.ok) return;
+    expect(todayOverview.data.items[0]).toMatchObject({
+      openingStock: 14,
+      dayIn: 0,
+      dayOut: 4,
+      closingStock: 10,
+      currentStock: 10,
+    });
+    expect(todayOverview.data.dailyRecap).toHaveLength(7);
+
+    const pdfBuffer = buildCanteenSalesReportPdf(todayOverview.data, { exportedByRole: 'admin' });
+    const pdfText = pdfBuffer.toString('latin1');
+    expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
+    expect(pdfText).toContain('LAPORAN PENJUALAN & STOK KANTIN');
+    expect(pdfText).toContain('Mizone Cranberry');
+    expect(pdfText).toContain('%%EOF');
+  });
+
+  it('menghitung laporan stok air dus harian setiap hari termasuk hari tanpa mutasi dan menampilkannya di UI', async () => {
+    const mock = createInventoryMockPool({ initialWaterCartons: 0 });
+    const today = getJakartaParts(new Date()).localDate;
+    const yesterday = addIsoDays(today, -1);
+    const twoDaysAgo = addIsoDays(today, -2);
+
+    await adjustWaterStock(
+      adminUser,
+      { movementType: 'IN', quantity: 25, notes: 'Restock 2 hari lalu', stockDate: twoDaysAgo },
+      {},
+      mock.pool,
+    );
+    await adjustWaterStock(
+      adminUser,
+      { movementType: 'OUT', quantity: 5, notes: 'Terpakai turnamen', stockDate: yesterday },
+      {},
+      mock.pool,
+    );
+    // Hari ini sengaja TIDAK ada mutasi sama sekali ("meskipun ada yang berkurang atau tidak")
+
+    const waterToday = await getWaterStockOverview(adminUser, { date: today }, mock.pool);
+    expect(waterToday.ok).toBe(true);
+    if (!waterToday.ok) return;
+
+    expect(waterToday.data.dailyRecap).toHaveLength(7);
+    const recapToday = waterToday.data.dailyRecap?.find((r) => r.date === today);
+    const recapYesterday = waterToday.data.dailyRecap?.find((r) => r.date === yesterday);
+    const recapTwoDaysAgo = waterToday.data.dailyRecap?.find((r) => r.date === twoDaysAgo);
+
+    expect(recapTwoDaysAgo).toMatchObject({
+      openingCartons: 0,
+      inCartons: 25,
+      totalOutCartons: 0,
+      closingCartons: 25,
+    });
+    expect(recapYesterday).toMatchObject({
+      openingCartons: 25,
+      inCartons: 0,
+      manualOutCartons: 5,
+      closingCartons: 20,
+    });
+    expect(recapToday).toMatchObject({
+      openingCartons: 20,
+      inCartons: 0,
+      totalOutCartons: 0,
+      closingCartons: 20,
+    });
+
+    const { unmount } = render(<WaterStockPanel overview={waterToday.data} />);
+    expect(screen.getByText(/Laporan Stok Air Harian \(7 Hari Terakhir\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Tidak ada mutasi/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Ada mutasi/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByLabelText('Pilih tanggal stok')).toHaveValue(today);
+    unmount();
+
+    const canteenToday = await getCanteenInventoryOverview(adminUser, { date: today }, mock.pool);
+    expect(canteenToday.ok).toBe(true);
+    if (!canteenToday.ok) return;
+    render(<CanteenInventoryPanel overview={canteenToday.data} />);
+    expect(screen.getByRole('link', { name: /Export PDF Harian/i })).toHaveAttribute(
+      'href',
+      `/api/admin/canteen/export?date=${today}`,
+    );
+    expect(screen.getByRole('link', { name: /Export PDF 7 Hari/i })).toBeInTheDocument();
   });
 });
