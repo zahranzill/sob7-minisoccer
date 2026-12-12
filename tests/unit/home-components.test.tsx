@@ -65,6 +65,9 @@ describe('Homepage UI components', () => {
     expect(screen.getByText(/8 Slot Kosong Hari Ini/i)).toBeInTheDocument();
     expect(screen.getByText(/Free Wasit & Minuman 1 Karton/i)).toBeInTheDocument();
     expect(screen.getByText(/Fleksibel \/ Min\. 8v8/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Durasi 1–2 Jam/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hold Slot 5 Menit/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Konfirmasi Otomatis/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/7v7/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Format Arena/i)).not.toBeInTheDocument();
 
