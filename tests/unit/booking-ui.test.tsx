@@ -243,6 +243,11 @@ describe('CustomerBookingsTabs', () => {
 
     render(<CustomerBookingsTabs bookings={bookings} whatsappNumber="6285284661686" />);
 
+    const tabList = screen.getByRole('tablist');
+    expect(tabList.className).toContain('grid-cols-2');
+    expect(tabList.className).toContain('group-data-horizontal/tabs:h-auto');
+    expect(tabList.className).not.toContain('group-data-horizontal/tabs:h-8');
+
     const pendingTab = screen.getByRole('tab', { name: /Menunggu Pembayaran DP/i });
     expect(pendingTab.className).toContain('whitespace-normal');
 

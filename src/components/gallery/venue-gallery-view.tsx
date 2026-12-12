@@ -5,14 +5,10 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   Calendar,
-  Car,
   ChevronLeft,
   ChevronRight,
   Maximize2,
   MessageCircle,
-  Moon,
-  Store,
-  Trees,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { GalleryCategory, VenueGalleryItem } from '@/lib/gallery-data';
@@ -132,104 +128,23 @@ export function VenueGalleryView({
   }, [lightboxId, handleNextPhoto, handlePrevPhoto]);
 
   return (
-    <div className="space-y-10">
-      {/* Ringkasan Sorotan Area */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => setActiveCategory('lapangan')}
-          className="rounded-2xl border border-emerald-200 bg-white p-4 text-left shadow-xs transition-all hover:border-emerald-300 hover:shadow-md"
-        >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <Trees className="size-4" />
-            </span>
-            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
-              {categoryCounts.lapangan} Foto
-            </Badge>
-          </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">Lapangan Siang Hari</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Rumput sintetis dua warna, gawang, jaring pengaman &amp; papan skor.
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveCategory('malam')}
-          className="rounded-2xl border border-indigo-200 bg-white p-4 text-left shadow-xs transition-all hover:border-indigo-300 hover:shadow-md"
-        >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
-              <Moon className="size-4" />
-            </span>
-            <Badge className="bg-indigo-100 text-indigo-800 hover:bg-indigo-100">
-              {categoryCounts.malam} Foto
-            </Badge>
-          </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">Lapangan Malam (LED)</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Pencahayaan lampu sorot LED penuh untuk pertandingan senja &amp; malam.
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveCategory('parkir')}
-          className="rounded-2xl border border-amber-200 bg-white p-4 text-left shadow-xs transition-all hover:border-amber-300 hover:shadow-md"
-        >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-              <Car className="size-4" />
-            </span>
-            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
-              {categoryCounts.parkir} Foto
-            </Badge>
-          </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">Tempat Parkir Luas</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Pelataran parkir paving block siang-malam &amp; akses menuju bangunan utama.
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveCategory('all')}
-          className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 text-left shadow-xs transition-all hover:border-teal-300 hover:bg-white hover:shadow-md"
-        >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
-              <Store className="size-4" />
-            </span>
-            <Badge className="bg-teal-100 text-teal-800 hover:bg-teal-100">
-              {categoryCounts.all} Foto
-            </Badge>
-          </div>
-          <p className="mt-3 text-sm font-extrabold text-slate-900">
-            Semua Foto Arena &amp; Fasilitas
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Lapangan, bench, parkir, mushola, toilet, kamar ganti &amp; kantin lengkap.
-          </p>
-        </button>
-      </div>
-
-      {/* Filter Tab + Grid Galeri */}
-      <section className="space-y-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6 sm:space-y-8">
+      {/* Filter Tab + Grid Galeri Ringkas */}
+      <section className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-display text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
-              Dokumentasi Lapangan &amp; Fasilitas
+            <h2 className="font-display text-lg font-black tracking-tight text-slate-900 sm:text-xl">
+              Foto Lapangan &amp; Fasilitas ({filteredItems.length})
             </h2>
-            <p className="text-xs text-slate-600 sm:text-sm">
-              Klik salah satu foto untuk melihat tampilan penuh resolusi tinggi.
+            <p className="text-xs text-slate-500">
+              Ketuk foto untuk memperbesar agar terlihat lebih jelas.
             </p>
           </div>
 
           <div
             role="tablist"
             aria-label="Filter kategori galeri"
-            className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-1.5"
+            className="flex gap-1.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100/80 p-1 sm:flex-wrap"
           >
             {availableTabs.map((tab) => {
               const selected = activeCategory === tab;
@@ -241,7 +156,7 @@ export function VenueGalleryView({
                   aria-selected={selected}
                   onClick={() => setActiveCategory(tab)}
                   className={cn(
-                    'rounded-xl px-3 py-1.5 text-xs font-bold transition-all',
+                    'shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3 sm:text-xs',
                     selected
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-600 hover:bg-white hover:text-blue-700',
@@ -254,21 +169,21 @@ export function VenueGalleryView({
           </div>
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4">
           {filteredItems.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setLightboxId(item.id)}
-              className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="group flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white text-left shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-blue-600 sm:rounded-2xl"
             >
-              <div className="relative aspect-video w-full overflow-hidden bg-slate-100">
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
                 {item.isLocalAsset ? (
                   <Image
                     src={item.src}
                     alt={item.title}
                     fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                     className="object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
@@ -279,30 +194,27 @@ export function VenueGalleryView({
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 )}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/50 to-transparent" />
                 <span
                   className={cn(
-                    'absolute left-3 top-3 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold shadow-xs backdrop-blur-sm',
+                    'absolute left-2 top-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-xs backdrop-blur-sm',
                     getCategoryBadgeClass(item.category),
                   )}
                 >
                   {item.categoryLabel}
                 </span>
-                <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-black/55 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-sm transition-colors group-hover:bg-blue-600">
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-2 right-2 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-black/55 text-white backdrop-blur-sm transition-colors group-hover:bg-blue-600"
+                >
                   <Maximize2 className="size-3" />
-                  Perbesar
                 </span>
               </div>
 
-              <div className="flex flex-1 flex-col justify-between p-4">
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-blue-700 sm:text-base">
-                    {item.title}
-                  </h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                    {item.description}
-                  </p>
-                </div>
+              <div className="p-2.5 sm:p-3">
+                <h3 className="line-clamp-2 text-xs font-bold leading-snug text-slate-900 group-hover:text-blue-700 sm:text-sm">
+                  {item.title}
+                </h3>
               </div>
             </button>
           ))}
@@ -352,9 +264,9 @@ export function VenueGalleryView({
         </div>
       </div>
 
-      {/* Modal Lightbox Foto */}
+      {/* Modal Lightbox Foto Diperbesar */}
       <Dialog open={activePhoto !== null} onOpenChange={(open) => !open && setLightboxId(null)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[94vh] overflow-y-auto p-4 sm:max-w-4xl sm:p-6">
           {activePhoto ? (
             <>
               <DialogHeader>
@@ -368,19 +280,21 @@ export function VenueGalleryView({
                     </span>
                   ) : null}
                 </div>
-                <DialogTitle className="text-lg font-extrabold text-slate-900">
+                <DialogTitle className="text-base font-extrabold text-slate-900 sm:text-lg">
                   {activePhoto.title}
                 </DialogTitle>
-                <DialogDescription>{activePhoto.description}</DialogDescription>
+                <DialogDescription className="text-xs sm:text-sm">
+                  {activePhoto.description}
+                </DialogDescription>
               </DialogHeader>
 
-              <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+              <div className="relative h-[55vh] min-h-[250px] max-h-[560px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
                 {activePhoto.isLocalAsset ? (
                   <Image
                     src={activePhoto.src}
                     alt={activePhoto.title}
                     fill
-                    sizes="(max-width: 768px) 100vw, 760px"
+                    sizes="(max-width: 768px) 100vw, 880px"
                     className="object-contain"
                   />
                 ) : (

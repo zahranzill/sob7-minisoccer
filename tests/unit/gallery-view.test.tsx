@@ -68,6 +68,10 @@ describe('VenueGalleryView & gallery data', () => {
     expect(screen.queryByText(/7v7/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Status Dokumentasi Fasilitas')).not.toBeInTheDocument();
     expect(screen.queryByText('Menyusul')).not.toBeInTheDocument();
+    expect(screen.queryByText('Lapangan Siang Hari')).not.toBeInTheDocument();
+    expect(screen.queryByText('Lapangan Malam (LED)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tempat Parkir Luas')).not.toBeInTheDocument();
+    expect(screen.queryByText('Semua Foto Arena & Fasilitas')).not.toBeInTheDocument();
     expect(screen.getByText('Tempat Pemain Cadangan Beratap')).toBeInTheDocument();
     expect(screen.getByText('Area Parkir Paving Block Luas')).toBeInTheDocument();
 

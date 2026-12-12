@@ -317,61 +317,73 @@ export function CustomerBookingsTabs({
           </div>
         </div>
       ) : null}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3.5">
-        <div className="flex items-center justify-between rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:border-t-blue-500 dark:bg-slate-900 sm:block sm:px-5 sm:py-4">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400">
-            <CalendarDays className="size-3.5 shrink-0" />
-            <span>Sudah Dibooking</span>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+        <div className="rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white px-3 py-2.5 shadow-sm dark:border-slate-800 dark:border-t-blue-500 dark:bg-slate-900 sm:px-5 sm:py-4">
+          <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-blue-700 dark:text-sky-400 sm:gap-1.5 sm:text-xs">
+            <CalendarDays className="hidden size-3.5 shrink-0 sm:inline" />
+            <span className="leading-tight">Sudah Dibooking</span>
           </p>
-          <p className="font-display text-2xl font-black text-slate-900 dark:text-slate-100 sm:mt-1.5 sm:text-3xl">
+          <p className="mt-1 font-display text-xl font-black text-slate-900 dark:text-slate-100 sm:mt-1.5 sm:text-3xl">
             {upcoming.length}
           </p>
         </div>
-        <div className="flex items-center justify-between rounded-2xl border border-amber-200/80 border-t-4 border-t-amber-500 bg-gradient-to-b from-amber-50/60 to-white px-4 py-3 shadow-sm dark:border-amber-500/30 dark:from-amber-950/35 dark:to-slate-900 sm:block sm:px-5 sm:py-4">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-            <Clock className="size-3.5 shrink-0" />
-            <span>Belum Bayar DP</span>
+        <div className="rounded-2xl border border-amber-200/80 border-t-4 border-t-amber-500 bg-gradient-to-b from-amber-50/60 to-white px-3 py-2.5 shadow-sm dark:border-amber-500/30 dark:from-amber-950/35 dark:to-slate-900 sm:px-5 sm:py-4">
+          <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 sm:gap-1.5 sm:text-xs">
+            <Clock className="hidden size-3.5 shrink-0 sm:inline" />
+            <span className="leading-tight">Belum Bayar DP</span>
           </p>
-          <p className="font-display text-2xl font-black text-amber-800 dark:text-amber-200 sm:mt-1.5 sm:text-3xl">
+          <p className="mt-1 font-display text-xl font-black text-amber-800 dark:text-amber-200 sm:mt-1.5 sm:text-3xl">
             {awaitingPayment.length}
           </p>
         </div>
-        <div className="flex items-center justify-between rounded-2xl border border-emerald-200/80 border-t-4 border-t-emerald-500 bg-gradient-to-b from-emerald-50/60 to-white px-4 py-3 shadow-sm dark:border-emerald-500/30 dark:from-emerald-950/35 dark:to-slate-900 sm:block sm:px-5 sm:py-4">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-            <CheckCircle2 className="size-3.5 shrink-0" />
-            <span>Pertandingan Selesai</span>
+        <div className="rounded-2xl border border-emerald-200/80 border-t-4 border-t-emerald-500 bg-gradient-to-b from-emerald-50/60 to-white px-3 py-2.5 shadow-sm dark:border-emerald-500/30 dark:from-emerald-950/35 dark:to-slate-900 sm:px-5 sm:py-4">
+          <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300 sm:gap-1.5 sm:text-xs">
+            <CheckCircle2 className="hidden size-3.5 shrink-0 sm:inline" />
+            <span className="leading-tight">Selesai</span>
           </p>
-          <p className="font-display text-2xl font-black text-emerald-800 dark:text-emerald-200 sm:mt-1.5 sm:text-3xl">
+          <p className="mt-1 font-display text-xl font-black text-emerald-800 dark:text-emerald-200 sm:mt-1.5 sm:text-3xl">
             {completed.length}
           </p>
         </div>
       </div>
 
-      <Tabs defaultValue="upcoming" className="space-y-4 sm:space-y-5">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-xl bg-slate-100/90 p-1.5 dark:bg-slate-800/80 sm:inline-flex sm:w-auto sm:flex-wrap sm:gap-1 sm:p-1">
+      <Tabs defaultValue="upcoming" className="gap-4 sm:gap-5">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-2xl border border-slate-200/90 bg-slate-100/90 p-1.5 group-data-horizontal/tabs:h-auto dark:border-slate-800 dark:bg-slate-800/80 md:grid-cols-4">
           <TabsTrigger
             value="upcoming"
-            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
+            className="flex h-auto min-h-11 w-full items-center justify-center gap-1.5 whitespace-normal rounded-xl px-2.5 py-2 text-center text-xs font-bold leading-snug text-slate-600 transition-all data-active:bg-blue-600 data-active:text-white data-active:shadow-sm sm:text-sm"
           >
-            Sudah Dibooking ({upcoming.length})
+            <span>Sudah Dibooking</span>
+            <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+              {upcoming.length}
+            </span>
           </TabsTrigger>
           <TabsTrigger
             value="pending"
-            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
+            className="flex h-auto min-h-11 w-full items-center justify-center gap-1.5 whitespace-normal rounded-xl px-2.5 py-2 text-center text-xs font-bold leading-snug text-slate-600 transition-all data-active:bg-blue-600 data-active:text-white data-active:shadow-sm sm:text-sm"
           >
-            Menunggu Pembayaran DP ({awaitingPayment.length})
+            <span>Menunggu Pembayaran DP</span>
+            <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+              {awaitingPayment.length}
+            </span>
           </TabsTrigger>
           <TabsTrigger
             value="completed"
-            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
+            className="flex h-auto min-h-11 w-full items-center justify-center gap-1.5 whitespace-normal rounded-xl px-2.5 py-2 text-center text-xs font-bold leading-snug text-slate-600 transition-all data-active:bg-blue-600 data-active:text-white data-active:shadow-sm sm:text-sm"
           >
-            Selesai ({completed.length})
+            <span>Selesai</span>
+            <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+              {completed.length}
+            </span>
           </TabsTrigger>
           <TabsTrigger
             value="closed"
-            className="h-auto min-h-10 whitespace-normal rounded-lg px-2.5 py-2 text-center text-xs leading-tight sm:min-h-0 sm:whitespace-nowrap sm:px-3 sm:py-1.5 sm:text-sm"
+            className="flex h-auto min-h-11 w-full items-center justify-center gap-1.5 whitespace-normal rounded-xl px-2.5 py-2 text-center text-xs font-bold leading-snug text-slate-600 transition-all data-active:bg-blue-600 data-active:text-white data-active:shadow-sm sm:text-sm"
           >
-            Dibatalkan/Kedaluwarsa ({closed.length})
+            <span>Dibatalkan / Kedaluwarsa</span>
+            <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+              {closed.length}
+            </span>
           </TabsTrigger>
         </TabsList>
 
