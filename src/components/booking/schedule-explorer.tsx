@@ -60,8 +60,17 @@ const SHORT_MONTHS = [
   'Des',
 ];
 
-type StatusFilter = 'all' | 'available' | 'peak';
-type TimePeriodFilter = 'all' | 'morning' | 'afternoon' | 'night';
+function formatFullJakartaDate(isoDate: string): string {
+  const dt = new Date(`${isoDate}T12:00:00+07:00`);
+  if (Number.isNaN(dt.getTime())) return formatJakartaDate(`${isoDate}T12:00:00+07:00`);
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(dt);
+}
 
 function buildDateStrip(
   todayIso: string,
@@ -104,8 +113,6 @@ export function ScheduleExplorer({
   const [selectedHours, setSelectedHours] = useState<number[]>([]);
   const [lateNightHours, setLateNightHours] = useState<1 | 2 | 3>(1);
   const [selectionWarning, setSelectionWarning] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [periodFilter, setPeriodFilter] = useState<TimePeriodFilter>('all');
   const [calendarOpen, setCalendarOpen] = useState(false);
 
   const dateStripRef = useRef<HTMLDivElement | null>(null);
@@ -213,43 +220,33 @@ export function ScheduleExplorer({
     };
   }, [activeSchedule.slots]);
 
-  const filteredSlots = useMemo(() => {
-    return activeSchedule.slots.filter((slot) => {
-      if (statusFilter === 'available' && slot.status !== 'AVAILABLE') return false;
-      if (statusFilter === 'peak' && !slot.isPeak) return false;
-      if (periodFilter === 'morning' && slot.hour >= 12) return false;
-      if (periodFilter === 'afternoon' && (slot.hour < 12 || slot.hour >= 18)) return false;
-      if (periodFilter === 'night' && slot.hour < 18) return false;
-      return true;
-    });
-  }, [activeSchedule.slots, statusFilter, periodFilter]);
-
   const slotGroups = useMemo(() => {
+    const slots = activeSchedule.slots;
     const groups = [
       {
         id: 'morning',
         title: 'Sesi Pagi',
         rangeLabel: 'Sebelum 12:00 WIB',
         icon: Sunrise,
-        slots: filteredSlots.filter((s) => s.hour < 12),
+        slots: slots.filter((s) => s.hour < 12),
       },
       {
         id: 'afternoon',
         title: 'Sesi Siang & Sore',
         rangeLabel: '12:00 – 17:59 WIB',
         icon: Sun,
-        slots: filteredSlots.filter((s) => s.hour >= 12 && s.hour < 18),
+        slots: slots.filter((s) => s.hour >= 12 && s.hour < 18),
       },
       {
         id: 'night',
         title: 'Sesi Malam (Lampu Stadion)',
         rangeLabel: '18:00 WIB – Selesai',
         icon: Moon,
-        slots: filteredSlots.filter((s) => s.hour >= 18),
+        slots: slots.filter((s) => s.hour >= 18),
       },
     ];
     return groups.filter((g) => g.slots.length > 0);
-  }, [filteredSlots]);
+  }, [activeSchedule.slots]);
 
   const selectedSlots = activeSchedule.slots.filter((s) => validSelectedHours.includes(s.hour));
   const isLateNight22Selected =
@@ -310,9 +307,11 @@ export function ScheduleExplorer({
 
   const tomorrowIso = addIsoDays(todayIso, 1);
   const maxDateIso = addIsoDays(todayIso, activeSchedule.maxAdvanceDays);
-  const readableSelectedDate = formatJakartaDate(`${selectedDate}T12:00:00+07:00`);
+  const readableSelectedDate = formatFullJakartaDate(selectedDate);
   const relativeBadge =
     selectedDate === todayIso ? 'Hari Ini' : selectedDate === tomorrowIso ? 'Besok' : null;
+  const canGoPrevDay = selectedDate > todayIso;
+  const canGoNextDay = selectedDate < maxDateIso;
 
   const scrollDateStrip = (offsetPx: number) => {
     dateStripRef.current?.scrollBy({ left: offsetPx, behavior: 'smooth' });
@@ -320,68 +319,79 @@ export function ScheduleExplorer({
 
   return (
     <div className="space-y-5 pb-40 sm:space-y-6 sm:pb-32">
-      {/* Elevated Date Picker Card */}
-      <div className="overflow-hidden rounded-3xl border border-blue-100 bg-white shadow-xl shadow-blue-950/[0.05]">
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#040b1f] via-blue-600 to-emerald-400" />
-        <div className="p-4 sm:p-6">
-          <div className="flex flex-col justify-between gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-center">
-            <div className="space-y-1">
+      {/* Redesigned High-Clarity Day & Date Picker */}
+      <div className="overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-xl shadow-blue-950/[0.06]">
+        {/* Header Tanggal Aktif */}
+        <div className="bg-gradient-to-br from-[#040b1f] via-[#0b2369] to-[#1d4ed8] px-4 py-4 text-white sm:px-6 sm:py-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200">
+              <CalendarIcon className="h-3.5 w-3.5 text-emerald-300" />
+              Pilih Hari &amp; Tanggal Main
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-blue-100">
+              {isFetching ? (
+                <RefreshCw className="h-3 w-3 animate-spin text-sky-200" />
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              )}
+              {isFetching ? 'Memperbarui...' : 'Live'}
+            </span>
+          </div>
+
+          <div className="mt-2.5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg font-black text-slate-900 sm:text-xl">
+                <h2 className="font-display text-xl font-black tracking-tight text-white sm:text-2xl">
                   {readableSelectedDate}
                 </h2>
-                {relativeBadge && (
-                  <Badge className="bg-blue-600 text-white hover:bg-blue-700">
+                {relativeBadge ? (
+                  <span className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-950">
                     {relativeBadge}
-                  </Badge>
-                )}
-                {!activeSchedule.isOpen ? (
-                  <Badge variant="secondary">Tutup</Badge>
-                ) : (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-200 bg-emerald-50 text-emerald-700"
-                  >
-                    {dayStats.availableCount} slot tersedia
-                  </Badge>
-                )}
+                  </span>
+                ) : null}
               </div>
-              <p className="text-xs text-slate-500">
-                {activeSchedule.isOpen && dayStats.minPrice !== null
-                  ? `Tarif mulai ${formatIdr(dayStats.minPrice)}/jam • Maks ${activeSchedule.maxBookingHours} jam • ${
-                      activeSchedule.dpMode === 'FIXED' &&
-                      (activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount) >
-                        activeSchedule.dpMinAmount
-                        ? `DP ${formatIdr(activeSchedule.dpMinAmount)}/jam (07–17) / ${formatIdr(
-                            activeSchedule.dpNightMinAmount ?? activeSchedule.dpMinAmount,
-                          )}/jam (17+)`
-                        : `DP mulai ${formatIdr(activeSchedule.dpMinAmount)}/jam`
-                    } • Free wasit & minuman 1 karton`
-                  : 'Pilih tanggal lain pada kalender untuk melihat ketersediaan'}
-              </p>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/90">
+                {!activeSchedule.isOpen ? (
+                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-white">
+                    Lapangan Tutup
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-emerald-500/20 border border-emerald-300/35 px-2.5 py-0.5 font-bold text-emerald-200">
+                    {dayStats.availableCount} slot tersedia
+                  </span>
+                )}
+                {activeSchedule.isOpen && dayStats.minPrice !== null ? (
+                  <span>
+                    Mulai <strong className="text-white">{formatIdr(dayStats.minPrice)}/jam</strong>{' '}
+                    · Maks {activeSchedule.maxBookingHours} jam
+                  </span>
+                ) : null}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedDate !== todayIso && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => selectNewDate(todayIso)}
-                  className="rounded-xl border-blue-200 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-                >
-                  Ke Hari Ini
-                </Button>
-              )}
+            {/* Kontrol Pindah Hari & Kalender */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canGoPrevDay}
+                aria-label="Hari sebelumnya"
+                onClick={() => selectNewDate(addIsoDays(selectedDate, -1), true)}
+                className="h-9 rounded-xl border-white/20 bg-white/10 px-2.5 text-white hover:bg-white/20 hover:text-white disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
 
               <Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
                 <DialogTrigger
                   render={
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
-                      className="rounded-xl border-slate-200 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                      className="h-9 flex-1 rounded-xl bg-white px-3.5 text-xs font-extrabold text-blue-950 shadow-sm hover:bg-blue-50 sm:flex-none"
                     />
                   }
                 >
@@ -413,190 +423,165 @@ export function ScheduleExplorer({
                 </DialogContent>
               </Dialog>
 
-              <div className="hidden items-center gap-1 sm:flex">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canGoNextDay}
+                aria-label="Hari berikutnya"
+                onClick={() => selectNewDate(addIsoDays(selectedDate, 1), true)}
+                className="h-9 rounded-xl border-white/20 bg-white/10 px-2.5 text-white hover:bg-white/20 hover:text-white disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+
+              {selectedDate !== todayIso ? (
                 <Button
                   type="button"
                   variant="outline"
-                  size="icon-sm"
-                  aria-label="Geser tanggal ke kiri"
-                  onClick={() => scrollDateStrip(-280)}
-                  className="rounded-xl"
+                  size="sm"
+                  onClick={() => selectNewDate(todayIso, true)}
+                  className="h-9 rounded-xl border-emerald-300/40 bg-emerald-400/20 px-3 text-xs font-bold text-emerald-100 hover:bg-emerald-400/30 hover:text-white"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  Hari Ini
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Geser tanggal ke kanan"
-                  onClick={() => scrollDateStrip(280)}
-                  className="rounded-xl"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+              ) : null}
             </div>
           </div>
 
-          {/* Strip Pemilih Tanggal */}
+          {/* Progress Ketersediaan */}
+          {activeSchedule.isOpen && dayStats.totalOpenCount > 0 ? (
+            <div className="mt-3.5 flex items-center gap-2.5">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-sky-300 to-emerald-400 transition-all duration-500"
+                  style={{ width: `${dayStats.pct}%` }}
+                />
+              </div>
+              <span className="font-mono text-[11px] font-semibold text-blue-100">
+                {dayStats.pct}% kosong
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Strip Kartu Hari yang Jelas & Mudah Dipilih */}
+        <div className="bg-slate-50/70 px-3.5 py-3.5 sm:px-6 sm:py-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Ketuk Tanggal untuk Ganti Hari
+            </p>
+            <div className="hidden items-center gap-1 sm:flex">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Geser tanggal ke kiri"
+                onClick={() => scrollDateStrip(-280)}
+                className="h-7 w-7 rounded-lg bg-white"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Geser tanggal ke kanan"
+                onClick={() => scrollDateStrip(280)}
+                className="h-7 w-7 rounded-lg bg-white"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+
           <div
             ref={dateStripRef}
-            className="mt-4 flex gap-2.5 overflow-x-auto pb-1.5"
+            className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 sm:gap-2.5"
             aria-label="Pemilih tanggal"
           >
             {dateStrip.map((d) => {
               const active = d.iso === selectedDate;
               const isToday = d.iso === todayIso;
+              const isTomorrow = d.iso === tomorrowIso;
               return (
                 <button
                   key={d.iso}
                   type="button"
                   data-date-iso={d.iso}
+                  aria-pressed={active}
                   onClick={() => selectNewDate(d.iso)}
                   className={cn(
-                    'group relative flex min-w-[74px] shrink-0 flex-col items-center rounded-2xl border px-3 py-3 text-center transition-all duration-200',
+                    'group relative flex min-w-[74px] shrink-0 snap-start flex-col items-center rounded-2xl border-2 px-2.5 py-2.5 text-center transition-all duration-150 sm:min-w-[84px] sm:px-3 sm:py-3',
                     active
-                      ? 'border-blue-600 bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-lg shadow-blue-600/25 -translate-y-0.5'
+                      ? 'border-blue-600 bg-blue-600 text-white shadow-lg shadow-blue-600/25 ring-2 ring-blue-200'
                       : d.isWeekend
-                        ? 'border-blue-100 bg-blue-50/40 text-slate-800 hover:border-blue-300 hover:bg-blue-50'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-slate-50',
+                        ? 'border-amber-200/80 bg-amber-50/70 text-slate-800 hover:border-blue-400 hover:bg-white'
+                        : 'border-slate-200 bg-white text-slate-800 hover:border-blue-400 hover:bg-blue-50/40',
                   )}
                 >
-                  {isToday && (
-                    <span
-                      aria-label="Hari ini"
-                      className={cn(
-                        'absolute right-2 top-2 h-1.5 w-1.5 rounded-full',
-                        active ? 'bg-emerald-300' : 'bg-emerald-500',
-                      )}
-                    />
-                  )}
                   <span
                     className={cn(
-                      'text-[11px] font-semibold uppercase tracking-wide',
-                      active ? 'text-blue-100' : d.isWeekend ? 'text-blue-600' : 'text-slate-500',
+                      'text-[11px] font-extrabold uppercase tracking-wider',
+                      active
+                        ? 'text-blue-100'
+                        : d.isWeekend
+                          ? 'text-amber-700'
+                          : 'text-slate-500',
                     )}
                   >
                     {d.day}
                   </span>
-                  <span className="mt-0.5 text-xl font-black leading-tight tabular-nums">
+                  <span className="mt-0.5 font-display text-2xl font-black leading-none tabular-nums">
                     {d.num}
                   </span>
                   <span
                     className={cn(
-                      'text-[11px] font-medium',
+                      'mt-1 text-[11px] font-semibold',
                       active ? 'text-blue-100' : 'text-slate-500',
                     )}
                   >
                     {d.month}
                   </span>
+                  {isToday || isTomorrow ? (
+                    <span
+                      className={cn(
+                        'mt-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold uppercase leading-none tracking-wide',
+                        active
+                          ? 'bg-emerald-400 text-slate-950'
+                          : isToday
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-blue-100 text-blue-700',
+                      )}
+                    >
+                      {isToday ? 'Hari Ini' : 'Besok'}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
           </div>
-
-          {/* Occupancy Progress Bar */}
-          {activeSchedule.isOpen && dayStats.totalOpenCount > 0 && (
-            <div className="mt-4 flex items-center gap-3 pt-1">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-500"
-                  style={{ width: `${dayStats.pct}%` }}
-                />
-              </div>
-              <span className="font-mono text-[11px] font-semibold text-slate-500">
-                {dayStats.pct}% tersedia
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Filter Bar + Legend + Sync Status */}
-      <div className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:space-y-4 sm:p-4">
-        <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center lg:gap-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
-              {(
-                [
-                  { id: 'all', label: 'Semua Jam' },
-                  { id: 'available', label: `Tersedia (${dayStats.availableCount})` },
-                  { id: 'peak', label: 'Tarif Malam' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={cn(
-                    'truncate rounded-xl border px-2 py-2 text-center text-[11px] font-semibold transition-all sm:px-3 sm:py-1.5 sm:text-xs',
-                    statusFilter === tab.id
-                      ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
-                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700',
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <span className="mx-1 hidden h-4 w-px bg-slate-200 sm:inline-block" />
-
-            <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
-              {(
-                [
-                  { id: 'all', label: 'Semua Sesi' },
-                  { id: 'morning', label: 'Pagi' },
-                  { id: 'afternoon', label: 'Siang–Sore' },
-                  { id: 'night', label: 'Malam' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setPeriodFilter(tab.id)}
-                  className={cn(
-                    'truncate rounded-xl border px-1.5 py-2 text-center text-[11px] font-medium transition-all sm:px-3 sm:py-1.5 sm:text-xs',
-                    periodFilter === tab.id
-                      ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100',
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="inline-flex items-center gap-2 self-start rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600 lg:self-auto">
-            {isFetching ? (
-              <RefreshCw className="h-3.5 w-3.5 animate-spin text-blue-600" />
-            ) : (
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            )}
-            <span>{isFetching ? 'Memperbarui jadwal...' : 'Sinkron otomatis tiap 7 detik'}</span>
-          </div>
         </div>
 
-        {/* Legend */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+        {/* Legend Ringkas */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 bg-white px-4 py-2.5 text-[11px] text-slate-600 sm:px-6 sm:text-xs">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-blue-300 bg-white" /> Tersedia
+            <span className="h-2.5 w-2.5 rounded border border-blue-400 bg-white" /> Tersedia
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-blue-600 bg-blue-600" /> Dipilih
+            <span className="h-2.5 w-2.5 rounded bg-blue-600" /> Dipilih
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-amber-300 bg-amber-100" /> Ditahan
+            <span className="h-2.5 w-2.5 rounded border border-amber-300 bg-amber-100" /> Ditahan
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded bg-slate-800" /> Sudah Dipesan
+            <span className="h-2.5 w-2.5 rounded bg-slate-800" /> Dipesan
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-rose-300 bg-rose-100" /> Diblokir Admin
+            <span className="h-2.5 w-2.5 rounded border border-rose-300 bg-rose-100" /> Diblokir
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded bg-slate-200" /> Tidak Tersedia
+            <span className="h-2.5 w-2.5 rounded bg-slate-200" /> Tidak Tersedia
           </span>
         </div>
       </div>
@@ -628,31 +613,14 @@ export function ScheduleExplorer({
       )}
 
       {/* Grid Slot 1 Jam Dikelompokkan Per Sesi Waktu */}
-      {!activeSchedule.isOpen ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center space-y-3">
+      {!activeSchedule.isOpen || slotGroups.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-2.5 sm:p-12">
           <p className="text-base font-bold text-slate-800">
             Lapangan tutup pada {readableSelectedDate}.
           </p>
           <p className="text-sm text-slate-500">
             Silakan pilih tanggal lain melalui daftar tanggal di atas atau kalender.
           </p>
-        </div>
-      ) : slotGroups.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center space-y-4">
-          <p className="text-base font-semibold text-slate-800">
-            Tidak ada slot yang sesuai filter pada {readableSelectedDate}.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setStatusFilter('all');
-              setPeriodFilter('all');
-            }}
-          >
-            <RotateCcw className="mr-2 h-4 w-4" />
-            Tampilkan Semua Jam
-          </Button>
         </div>
       ) : (
         <div className="space-y-8">

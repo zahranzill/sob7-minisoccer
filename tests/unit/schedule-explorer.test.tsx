@@ -75,15 +75,22 @@ function renderSchedule(options: { isAuthenticated?: boolean; maxBookingHours?: 
 }
 
 describe('ScheduleExplorer component', () => {
-  it('groups slots by time of day and supports status/period filters', () => {
+  it('groups slots by time of day with redesigned date picker and without filter bar below dates', () => {
     renderSchedule();
+
+    expect(screen.getByText(/Pilih Hari & Tanggal Main/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pilih Kalender/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hari sebelumnya' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hari berikutnya' })).not.toBeDisabled();
+
+    // Filter bar di bawah pemilih tanggal telah dihilangkan
+    expect(screen.queryByRole('button', { name: 'Semua Jam' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Semua Sesi' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tarif Malam' })).not.toBeInTheDocument();
 
     expect(screen.getByText('Sesi Pagi')).toBeInTheDocument();
     expect(screen.getByText('Sesi Siang & Sore')).toBeInTheDocument();
     expect(screen.getByText('Sesi Malam (Lampu Stadion)')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tarif Malam' }));
-    expect(screen.queryByText('Sesi Pagi')).not.toBeInTheDocument();
     expect(screen.getByText('19:00 - 20:00')).toBeInTheDocument();
   });
 

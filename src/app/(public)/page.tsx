@@ -1,18 +1,13 @@
-import { Suspense } from 'react';
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { Calendar } from 'lucide-react';
-import { formatIdr, formatJakartaDate, getOperatingHoursRangeInfo } from '@/lib/format';
+import { formatIdr, getOperatingHoursRangeInfo } from '@/lib/format';
 import { buildWhatsAppUrl } from '@/lib/whatsapp';
 import { getHomeOverviewFromDb } from '@/modules/booking/schedule';
-import {
-  AthleticTicker,
-  FacilitiesSection,
-  HowItWorksSection,
-} from '@/components/home/how-it-works-and-facilities';
+import { AthleticTicker, HowItWorksSection } from '@/components/home/how-it-works-and-facilities';
 import { ClosingCtaSection } from '@/components/home/closing-cta-section';
 import { HeroShowcase } from '@/components/home/hero-showcase';
-import { LiveAvailabilityTabs } from '@/components/home/live-availability-tabs';
 import { PricingAndHoursSection } from '@/components/home/pricing-and-hours-section';
 import { Button } from '@/components/ui/button';
 
@@ -150,7 +145,7 @@ async function HomeContent() {
   ];
 
   return (
-    <div className="space-y-14 pb-20">
+    <div className="space-y-9 pb-14 sm:space-y-14 sm:pb-20">
       <HeroShowcase
         venueName={settings.name}
         description={
@@ -181,29 +176,6 @@ async function HomeContent() {
 
       <AthleticTicker items={tickerItems} />
 
-      <LiveAvailabilityTabs
-        days={[
-          {
-            key: 'today',
-            title: 'Hari Ini',
-            date: today.date,
-            dateLabel: formatJakartaDate(`${today.date}T12:00:00+07:00`),
-            isOpen: today.isOpen,
-            slots: today.slots,
-          },
-          {
-            key: 'tomorrow',
-            title: 'Besok',
-            date: tomorrow.date,
-            dateLabel: formatJakartaDate(`${tomorrow.date}T12:00:00+07:00`),
-            isOpen: tomorrow.isOpen,
-            slots: tomorrow.slots,
-          },
-        ]}
-      />
-
-      <HowItWorksSection holdMinutes={settings.holdMinutes} />
-
       <PricingAndHoursSection
         pricingRules={pricingRules}
         operatingHours={operatingHours}
@@ -212,9 +184,10 @@ async function HomeContent() {
         dpMinPercent={settings.dpMinPercent}
         dpMinAmount={settings.dpMinAmount}
         dpNightMinAmount={settings.dpNightMinAmount}
+        showOperatingHours={false}
       />
 
-      <FacilitiesSection facilities={settings.facilities} />
+      <HowItWorksSection holdMinutes={settings.holdMinutes} />
 
       <ClosingCtaSection
         venueName={settings.name}

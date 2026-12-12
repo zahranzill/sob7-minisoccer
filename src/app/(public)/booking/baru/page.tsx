@@ -118,7 +118,7 @@ export default function BookingBaruPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <div className="min-h-screen bg-slate-50/60 pb-14">
+    <div className="min-h-screen bg-slate-50/60 pb-10 sm:pb-14">
       <section className="relative overflow-hidden bg-gradient-to-br from-[#020817] via-[#0a1d56] to-[#1d4ed8] text-white">
         <div
           aria-hidden="true"
@@ -128,13 +128,13 @@ export default function BookingBaruPage({
           aria-hidden="true"
           className="pointer-events-none absolute -bottom-24 left-10 h-64 w-64 rounded-full bg-emerald-400/15 blur-3xl"
         />
-        <div className="container relative z-10 mx-auto px-4 py-9 sm:py-11">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-sky-100 backdrop-blur">
+        <div className="container relative z-10 mx-auto px-4 py-5 sm:py-9">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-100 backdrop-blur sm:px-3 sm:py-1 sm:text-xs">
             <CalendarCheck2 className="size-3.5 text-emerald-300" />
             SOB.7 Mini Soccer &middot; Konfirmasi Jadwal
           </span>
-          <div className="mt-3 flex items-center gap-3.5">
-            <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white p-1.5 shadow-md sm:flex">
+          <div className="mt-2 flex items-center gap-3 sm:mt-3 sm:gap-3.5">
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white p-1.5 shadow-md sm:flex">
               <Image
                 src="/images/sob7-brand-icon.png"
                 alt="SOB.7"
@@ -143,18 +143,17 @@ export default function BookingBaruPage({
                 className="h-full w-full object-contain"
               />
             </div>
-            <h1 className="font-display text-3xl font-black tracking-tight sm:text-4xl">
-              Ringkasan Booking
+            <h1 className="font-display text-2xl font-black tracking-tight sm:text-3xl">
+              Ringkasan &amp; Pembayaran
             </h1>
           </div>
-          <p className="mt-2 max-w-2xl text-sm text-blue-100/90 sm:text-base">
-            Periksa kembali jam main Anda, pilih bayar DP atau Lunas di awal, lalu lanjutkan ke
-            transfer rekening Owner dan unggah bukti pembayaran.
+          <p className="mt-1 max-w-2xl text-xs text-blue-100/90 sm:mt-1.5 sm:text-sm">
+            Cek jadwal main, pilih DP atau Lunas, lalu buat booking untuk transfer bank.
           </p>
         </div>
       </section>
 
-      <div className="container mx-auto -mt-5 relative z-20 space-y-6 px-4">
+      <div className="container relative z-20 mx-auto -mt-4 space-y-4 px-3 sm:-mt-5 sm:space-y-5 sm:px-4">
         <BookingFlowStepper currentStep={2} />
 
         <Suspense

@@ -314,4 +314,37 @@ describe('Homepage UI components', () => {
     expect(screen.getByText('Lampu Malam')).toBeInTheDocument();
     expect(screen.getByText('Toilet / Kamar Mandi Bersih')).toBeInTheDocument();
   });
+
+  it('renders only Daftar Harga without Jam Operasional weekly list when showOperatingHours is false', () => {
+    render(
+      <PricingAndHoursSection
+        pricingRules={[
+          {
+            id: 'rule-1',
+            fieldId: 1,
+            dayType: 'WEEKDAY',
+            startTime: '07:00:00',
+            endTime: '14:00:00',
+            pricePerHour: 325_000,
+            isPeak: false,
+            label: 'Pagi',
+            validFrom: '2026-01-01',
+            validTo: null,
+            isActive: true,
+          },
+        ]}
+        operatingHours={[{ dayOfWeek: 1, openTime: '07:00:00', closeTime: '23:00:00', isOpen: true }]}
+        todayDayOfWeek={1}
+        dpMode="FIXED"
+        dpMinPercent={30}
+        dpMinAmount={100_000}
+        dpNightMinAmount={150_000}
+        showOperatingHours={false}
+      />,
+    );
+
+    expect(screen.getByText('Daftar Harga Sewa Lapangan')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cek Jadwal & Booking/i })).toBeInTheDocument();
+    expect(screen.queryByText('Jam Operasional')).not.toBeInTheDocument();
+  });
 });

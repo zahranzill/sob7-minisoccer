@@ -1,12 +1,14 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Clock, Flame, Sparkles, Tag } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, Calendar, Clock, Flame, Sparkles, Tag } from 'lucide-react';
 import { cn } from 'cn';
 import { formatIdr, getOperatingHoursRangeInfo } from '@/lib/format';
 import { calculateMinimumDp } from '@/modules/booking/pricing';
 import type { OperatingHourRecord, PricingRuleRecord } from '@/modules/venue/types';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { ScrollReveal, SpotlightCard } from './motion-primitives';
 
 const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -19,6 +21,7 @@ export function PricingAndHoursSection({
   dpMinPercent,
   dpMinAmount,
   dpNightMinAmount,
+  showOperatingHours = true,
 }: {
   pricingRules: PricingRuleRecord[];
   operatingHours: OperatingHourRecord[];
@@ -27,6 +30,7 @@ export function PricingAndHoursSection({
   dpMinPercent: number;
   dpMinAmount: number;
   dpNightMinAmount?: number;
+  showOperatingHours?: boolean;
 }) {
   const sessionCards = useMemo(() => {
     const slotsMap = new Map<
@@ -69,12 +73,12 @@ export function PricingAndHoursSection({
 
   return (
     <section className="container mx-auto px-4">
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className={cn('grid gap-6', showOperatingHours ? 'lg:grid-cols-12' : 'grid-cols-1')}>
         {/* Daftar Tarif Resmi */}
-        <ScrollReveal className="lg:col-span-7" delayMs={40}>
+        <ScrollReveal className={showOperatingHours ? 'lg:col-span-7' : 'w-full'} delayMs={40}>
           <SpotlightCard className="flex h-full flex-col justify-between p-4 sm:p-7">
             <div>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700">
                     <Tag className="h-3.5 w-3.5" />
@@ -90,15 +94,36 @@ export function PricingAndHoursSection({
                   </p>
                 </div>
 
-                <Badge
-                  variant="secondary"
-                  className="shrink-0 self-start border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800"
-                >
-                  Weekday &amp; Weekend
-                </Badge>
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                  <Badge
+                    variant="secondary"
+                    className="shrink-0 border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800"
+                  >
+                    Weekday &amp; Weekend
+                  </Badge>
+                  {!showOperatingHours ? (
+                    <Link href="/jadwal">
+                      <Button
+                        size="sm"
+                        className="rounded-xl bg-blue-600 font-bold text-white shadow-sm hover:bg-blue-700"
+                      >
+                        <Calendar className="mr-1.5 h-3.5 w-3.5" />
+                        Cek Jadwal &amp; Booking
+                        <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                      </Button>
+                    </Link>
+                  ) : null}
+                </div>
               </div>
 
-              <div className="mt-5 flex flex-col gap-3">
+              <div
+                className={cn(
+                  'mt-4 sm:mt-5',
+                  showOperatingHours
+                    ? 'flex flex-col gap-3'
+                    : 'grid gap-3 md:grid-cols-3 md:gap-4',
+                )}
+              >
                 {sessionCards.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
                     Tarif sewa lapangan belum dikonfigurasi.
@@ -142,7 +167,14 @@ export function PricingAndHoursSection({
                             : 'border-slate-200 bg-slate-50/80 text-slate-900 hover:border-blue-300 hover:bg-white hover:shadow-sm',
                         )}
                       >
-                        <div className="relative z-10 flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
+                        <div
+                          className={cn(
+                            'relative z-10 flex flex-col justify-between gap-3',
+                            showOperatingHours
+                              ? 'sm:flex-row sm:items-center sm:gap-4'
+                              : 'h-full',
+                          )}
+                        >
                           <div className="min-w-0 space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-1.5 sm:justify-start sm:gap-2">
                               <span
@@ -194,7 +226,10 @@ export function PricingAndHoursSection({
 
                           <div
                             className={cn(
-                              'grid grid-cols-2 gap-2.5 border-t pt-2.5 sm:flex sm:shrink-0 sm:items-center sm:gap-4 sm:border-t-0 sm:pt-0',
+                              'grid grid-cols-2 gap-2.5 border-t pt-2.5',
+                              showOperatingHours
+                                ? 'sm:flex sm:shrink-0 sm:items-center sm:gap-4 sm:border-t-0 sm:pt-0'
+                                : '',
                               session.isPeak ? 'border-white/20' : 'border-slate-200/80',
                             )}
                           >
@@ -280,65 +315,71 @@ export function PricingAndHoursSection({
         </ScrollReveal>
 
         {/* Jam Operasional Mingguan */}
-        <ScrollReveal className="lg:col-span-5" delayMs={120}>
-          <SpotlightCard className="h-full p-4 sm:p-7">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700">
-                  <Clock className="h-3.5 w-3.5" />
-                  Jadwal Buka Venue
+        {showOperatingHours ? (
+          <ScrollReveal className="lg:col-span-5" delayMs={120}>
+            <SpotlightCard className="h-full p-4 sm:p-7">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700">
+                    <Clock className="h-3.5 w-3.5" />
+                    Jadwal Buka Venue
+                  </div>
+                  <h2 className="text-xl font-extrabold text-slate-900">Jam Operasional</h2>
                 </div>
-                <h2 className="text-xl font-extrabold text-slate-900">Jam Operasional</h2>
+                <Badge variant="secondary" className="shrink-0 font-semibold">
+                  Setiap Hari
+                </Badge>
               </div>
-              <Badge variant="secondary" className="shrink-0 font-semibold">
-                Setiap Hari
-              </Badge>
-            </div>
 
-            <ul className="mt-5 space-y-2">
-              {operatingHours.map((oh) => {
-                const isToday = oh.dayOfWeek === todayDayOfWeek;
-                return (
-                  <li
-                    key={oh.dayOfWeek}
-                    className={cn(
-                      'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs transition-colors sm:px-3.5 sm:text-sm',
-                      isToday
-                        ? 'border-blue-300 bg-blue-50/90 font-semibold text-blue-900'
-                        : 'border-transparent bg-slate-50/70 text-slate-700 hover:border-slate-200',
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className={cn(
-                          'h-2 w-2 shrink-0 rounded-full',
-                          oh.isOpen ? (isToday ? 'bg-emerald-500' : 'bg-blue-400') : 'bg-slate-300',
-                        )}
-                      />
-                      <span className="truncate">{DAY_NAMES[oh.dayOfWeek]}</span>
-                      {isToday && (
-                        <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                          Hari Ini
-                        </span>
+              <ul className="mt-5 space-y-2">
+                {operatingHours.map((oh) => {
+                  const isToday = oh.dayOfWeek === todayDayOfWeek;
+                  return (
+                    <li
+                      key={oh.dayOfWeek}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs transition-colors sm:px-3.5 sm:text-sm',
+                        isToday
+                          ? 'border-blue-300 bg-blue-50/90 font-semibold text-blue-900'
+                          : 'border-transparent bg-slate-50/70 text-slate-700 hover:border-slate-200',
                       )}
-                    </div>
-                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold sm:text-xs">
-                      {oh.isOpen
-                        ? getOperatingHoursRangeInfo(oh.openTime, oh.closeTime).fullLabel
-                        : 'Tutup'}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={cn(
+                            'h-2 w-2 shrink-0 rounded-full',
+                            oh.isOpen
+                              ? isToday
+                                ? 'bg-emerald-500'
+                                : 'bg-blue-400'
+                              : 'bg-slate-300',
+                          )}
+                        />
+                        <span className="truncate">{DAY_NAMES[oh.dayOfWeek]}</span>
+                        {isToday && (
+                          <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            Hari Ini
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold sm:text-xs">
+                        {oh.isOpen
+                          ? getOperatingHoursRangeInfo(oh.openTime, oh.closeTime).fullLabel
+                          : 'Tutup'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
 
-            <p className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
-              Jam operasional <strong>07:00 – 22:00 WIB (Close Order)</strong>. Booking mulai pukul{' '}
-              <strong>22:00 WIB</strong> dapat dipesan <strong>1 jam (s.d. 23:00)</strong>,{' '}
-              <strong>2 jam (s.d. 24:00)</strong>, hingga <strong>3 jam (s.d. 01:00 WIB)</strong>.
-            </p>
-          </SpotlightCard>
-        </ScrollReveal>
+              <p className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                Jam operasional <strong>07:00 – 22:00 WIB (Close Order)</strong>. Booking mulai pukul{' '}
+                <strong>22:00 WIB</strong> dapat dipesan <strong>1 jam (s.d. 23:00)</strong>,{' '}
+                <strong>2 jam (s.d. 24:00)</strong>, hingga <strong>3 jam (s.d. 01:00 WIB)</strong>.
+              </p>
+            </SpotlightCard>
+          </ScrollReveal>
+        ) : null}
       </div>
     </section>
   );

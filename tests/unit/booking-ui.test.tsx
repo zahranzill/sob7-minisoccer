@@ -89,7 +89,8 @@ describe('BookingCheckoutForm', () => {
     );
 
     expect(screen.getAllByText('Tarif Malam').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Free Wasit & Free Minuman per Karton/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Free Wasit & Free Minuman per Karton/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Jam operasional 07:00/i)).not.toBeInTheDocument();
     expect(screen.getByText(/30 menit sebelum jam main dimulai/i)).toBeInTheDocument();
 
     expect(screen.queryByLabelText(/Nominal DP yang Dibayarkan/i)).not.toBeInTheDocument();
