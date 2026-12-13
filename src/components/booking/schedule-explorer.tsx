@@ -925,38 +925,49 @@ export function ScheduleExplorer({
               ) : null}
             </div>
           ) : (
-            <div className="pointer-events-auto mx-auto flex max-w-4xl items-center justify-between gap-2 rounded-2xl border border-sky-400/35 bg-[#040b1f]/95 px-3 py-2 text-white shadow-2xl shadow-blue-950/40 backdrop-blur-xl sm:gap-3 sm:px-5 sm:py-3">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <span className="truncate font-display text-xs font-black text-white sm:text-sm">
-                    {readableSelectedDate}
-                  </span>
-                  <Badge className="h-5 border-sky-400/30 bg-sky-500/20 px-1.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30 sm:h-auto sm:px-2 sm:py-0.5 sm:text-xs">
-                    {`${formatClockRange(selectedSlots[0]!.hour, effectiveHoursCount)} WIB`} (
-                    {effectiveHoursCount} jam)
-                  </Badge>
-                </div>
-                <p className="truncate text-[11px] text-blue-100/85 sm:text-xs">
-                  Total:{' '}
-                  <strong className="font-display text-xs text-white sm:text-sm">
-                    {formatIdr(totalAmount)}
-                  </strong>{' '}
-                  &bull; DP Min:{' '}
-                  <strong className="text-emerald-300">{formatIdr(minDpAmount)}</strong>
-                </p>
+            <div className="pointer-events-auto mx-auto grid max-w-4xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 rounded-2xl border border-sky-400/35 bg-[#040b1f]/95 px-3 py-2 text-white shadow-2xl shadow-blue-950/40 backdrop-blur-xl sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-3 sm:gap-y-0.5 sm:px-5 sm:py-3">
+              <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="truncate font-display text-xs font-black text-white sm:text-sm">
+                  {readableSelectedDate}
+                </span>
+                <Badge className="h-5 border-sky-400/30 bg-sky-500/20 px-1.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30 sm:h-auto sm:px-2 sm:py-0.5 sm:text-xs">
+                  {`${formatClockRange(selectedSlots[0]!.hour, effectiveHoursCount)} WIB`} (
+                  {effectiveHoursCount} jam)
+                </Badge>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3 sm:row-span-2 sm:row-start-1">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Perkecil ringkasan"
                   onClick={() => setHudMinimized(true)}
-                  className="h-8 w-8 rounded-lg text-blue-200/80 hover:bg-white/10 hover:text-white"
+                  className="h-7 w-7 shrink-0 rounded-lg text-blue-200/80 hover:bg-white/10 hover:text-white sm:h-8 sm:w-8"
                 >
                   <ChevronDown className="h-4 w-4" />
                 </Button>
+              </div>
+
+              <p
+                data-testid="schedule-hud-pricing"
+                className="col-start-1 row-start-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11px] leading-snug text-blue-100/85 sm:text-xs"
+              >
+                <span className="whitespace-nowrap">
+                  Total:{' '}
+                  <strong className="font-display text-xs text-white sm:text-sm">
+                    {formatIdr(totalAmount)}
+                  </strong>
+                </span>
+                <span className="whitespace-nowrap">
+                  DP Min:{' '}
+                  <strong className="font-display text-xs text-emerald-300 sm:text-sm">
+                    {formatIdr(minDpAmount)}
+                  </strong>
+                </span>
+              </p>
+
+              <div className="col-start-2 row-start-2 flex shrink-0 items-center justify-end gap-1.5 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:gap-2">
                 <Button
                   type="button"
                   variant="outline"

@@ -180,6 +180,8 @@ describe('ScheduleExplorer component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /19:00 - 20:00/i }));
     expect(screen.getByTestId('schedule-floating-hud')).toBeInTheDocument();
+    expect(screen.getByTestId('schedule-hud-pricing').className).not.toContain('truncate');
+    expect(screen.getByTestId('schedule-hud-pricing').className).toContain('flex-wrap');
     expect(screen.getByRole('link', { name: 'Lanjutkan' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Perkecil ringkasan' }));
