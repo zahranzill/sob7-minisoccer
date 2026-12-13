@@ -8,8 +8,10 @@ import {
   Ban,
   Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Flame,
   Lock,
@@ -114,6 +116,8 @@ export function ScheduleExplorer({
   const [lateNightHours, setLateNightHours] = useState<1 | 2 | 3>(1);
   const [selectionWarning, setSelectionWarning] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [idleHintDismissed, setIdleHintDismissed] = useState(false);
+  const [hudMinimized, setHudMinimized] = useState(false);
 
   const dateStripRef = useRef<HTMLDivElement | null>(null);
 
@@ -169,6 +173,7 @@ export function ScheduleExplorer({
 
     const current = validSelectedHours;
     if (current.length === 0) {
+      setHudMinimized(false);
       setSelectedHours([slot.hour]);
       return;
     }
@@ -318,7 +323,7 @@ export function ScheduleExplorer({
   };
 
   return (
-    <div className="space-y-5 pb-40 sm:space-y-6 sm:pb-32">
+    <div className="space-y-5 pb-24 sm:space-y-6 sm:pb-28">
       {/* Redesigned High-Clarity Day & Date Picker */}
       <div className="overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-xl shadow-blue-950/[0.06]">
         {/* Header Tanggal Aktif */}
@@ -868,87 +873,126 @@ export function ScheduleExplorer({
       )}
 
       {/* Floating Bottom Matchday HUD Bar */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-2.5 z-40 px-2.5 sm:bottom-3 sm:px-4">
-        <div className="pointer-events-auto container mx-auto flex flex-col gap-2.5 rounded-2xl border border-sky-400/30 bg-[#040b1f]/95 px-4 py-3 text-white shadow-2xl shadow-blue-950/35 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3.5">
+      {(selectedSlots.length > 0 || !idleHintDismissed) && (
+        <div
+          data-testid="schedule-floating-hud"
+          className="pointer-events-none fixed inset-x-0 bottom-2.5 z-40 px-2.5 sm:bottom-3 sm:px-4"
+        >
           {selectedSlots.length === 0 ? (
-            <div className="flex items-center gap-2.5 text-sm text-blue-100/90">
-              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-emerald-400" />
-              <span>
-                Pilih minimal{' '}
-                <strong className="text-white">{activeSchedule.minBookingHours}</strong> slot jam
-                berurutan (maks{' '}
-                <strong className="text-white">{activeSchedule.maxBookingHours}</strong> jam) untuk
-                melanjutkan.
+            <div className="pointer-events-auto mx-auto flex w-fit max-w-[calc(100vw-1.25rem)] items-center gap-2 rounded-full border border-sky-400/35 bg-[#040b1f]/90 px-3.5 py-2 text-xs text-blue-100 shadow-xl shadow-blue-950/35 backdrop-blur-md">
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+              <span className="truncate">
+                Pilih{' '}
+                <strong className="text-white">
+                  {activeSchedule.minBookingHours}–{activeSchedule.maxBookingHours}
+                </strong>{' '}
+                slot jam berurutan
               </span>
+              <button
+                type="button"
+                aria-label="Tutup petunjuk jadwal"
+                onClick={() => setIdleHintDismissed(true)}
+                className="ml-0.5 rounded-full p-0.5 text-blue-200/70 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : hudMinimized ? (
+            <div className="pointer-events-auto mx-auto flex w-fit max-w-[calc(100vw-1.25rem)] items-center gap-2 rounded-full border border-sky-400/35 bg-[#040b1f]/95 py-1.5 pl-3 pr-1.5 text-white shadow-2xl shadow-blue-950/40 backdrop-blur-xl sm:ml-auto sm:mr-0">
+              <button
+                type="button"
+                aria-label="Tampilkan detail pilihan"
+                onClick={() => setHudMinimized(false)}
+                className="flex items-center gap-1.5 text-left text-xs font-semibold text-blue-100 hover:text-white"
+              >
+                <ChevronUp className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                <span>
+                  {effectiveHoursCount} jam &middot;{' '}
+                  <strong className="text-emerald-300">DP {formatIdr(minDpAmount)}</strong>
+                </span>
+              </button>
+              {canProceed ? (
+                <Link
+                  href={continueHref}
+                  className={cn(
+                    buttonVariants({ size: 'sm' }),
+                    'h-8 rounded-full bg-gradient-to-r from-blue-500 to-emerald-500 px-3.5 text-xs font-black text-white shadow-md hover:from-blue-400 hover:to-emerald-400',
+                  )}
+                >
+                  Lanjutkan
+                  <ArrowRight aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
+                </Link>
+              ) : null}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <div className="space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-display text-sm font-black text-white">
+            <div className="pointer-events-auto mx-auto flex max-w-4xl items-center justify-between gap-2 rounded-2xl border border-sky-400/35 bg-[#040b1f]/95 px-3 py-2 text-white shadow-2xl shadow-blue-950/40 backdrop-blur-xl sm:gap-3 sm:px-5 sm:py-3">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <span className="truncate font-display text-xs font-black text-white sm:text-sm">
                     {readableSelectedDate}
                   </span>
-                  <Badge className="border-sky-400/30 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30">
+                  <Badge className="h-5 border-sky-400/30 bg-sky-500/20 px-1.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30 sm:h-auto sm:px-2 sm:py-0.5 sm:text-xs">
                     {`${formatClockRange(selectedSlots[0]!.hour, effectiveHoursCount)} WIB`} (
                     {effectiveHoursCount} jam)
                   </Badge>
                 </div>
-                <p className="text-xs text-blue-100/80">
+                <p className="truncate text-[11px] text-blue-100/85 sm:text-xs">
                   Total:{' '}
-                  <strong className="font-display text-sm text-white">
+                  <strong className="font-display text-xs text-white sm:text-sm">
                     {formatIdr(totalAmount)}
                   </strong>{' '}
                   &bull; DP Min:{' '}
                   <strong className="text-emerald-300">{formatIdr(minDpAmount)}</strong>
                 </p>
               </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Perkecil ringkasan"
+                  onClick={() => setHudMinimized(true)}
+                  className="h-8 w-8 rounded-lg text-blue-200/80 hover:bg-white/10 hover:text-white"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Reset"
+                  onClick={() => {
+                    setSelectedHours([]);
+                    setLateNightHours(1);
+                    setSelectionWarning(null);
+                  }}
+                  className="h-9 rounded-xl border-white/20 bg-white/10 px-2.5 text-xs font-bold text-white hover:bg-white/20 hover:text-white sm:h-10 sm:px-3"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 sm:mr-1.5" />
+                  <span className="hidden sm:inline">Reset</span>
+                </Button>
+
+                {canProceed ? (
+                  <Link
+                    href={continueHref}
+                    className={cn(
+                      buttonVariants({ size: 'sm' }),
+                      'group h-9 rounded-xl bg-gradient-to-r from-blue-500 to-emerald-500 px-3.5 text-xs font-black text-white shadow-lg shadow-blue-500/30 hover:from-blue-400 hover:to-emerald-400 sm:h-10 sm:px-5 sm:text-sm',
+                    )}
+                  >
+                    Lanjutkan
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="ml-1.5 h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1 sm:h-4 sm:w-4"
+                    />
+                  </Link>
+                ) : null}
+              </div>
             </div>
           )}
-
-          <div className="flex items-center gap-2.5">
-            {selectedSlots.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSelectedHours([]);
-                  setLateNightHours(1);
-                  setSelectionWarning(null);
-                }}
-                className="h-11 rounded-xl border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20 hover:text-white"
-              >
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                Reset
-              </Button>
-            )}
-
-            {canProceed ? (
-              <Link
-                href={continueHref}
-                className={cn(
-                  buttonVariants({ size: 'lg' }),
-                  'group h-11 w-full flex-1 rounded-xl bg-gradient-to-r from-blue-500 to-emerald-500 px-6 text-sm font-black text-white shadow-lg shadow-blue-500/30 hover:from-blue-400 hover:to-emerald-400 sm:w-auto sm:flex-initial',
-                )}
-              >
-                Lanjutkan
-                <ArrowRight
-                  aria-hidden="true"
-                  className="ml-2 h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
-                />
-              </Link>
-            ) : (
-              <Button
-                size="lg"
-                disabled
-                className="h-11 w-full rounded-xl bg-white/15 px-6 text-sm font-bold text-white/50 sm:w-auto"
-              >
-                Lanjutkan
-              </Button>
-            )}
-          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

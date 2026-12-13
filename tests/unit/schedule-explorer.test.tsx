@@ -167,4 +167,28 @@ describe('ScheduleExplorer component', () => {
     expect(blockedBtn).toHaveTextContent('Diblokir');
     expect(blockedBtn).toHaveTextContent('Alasan: Perawatan Rumput');
   });
+
+  it('shows compact dismissible floating pill when idle and collapsible summary bar when slots are selected', () => {
+    renderSchedule({ isAuthenticated: true, maxBookingHours: 3 });
+
+    const hud = screen.getByTestId('schedule-floating-hud');
+    expect(hud).toHaveTextContent(/Pilih 1–3 slot jam berurutan/i);
+    expect(screen.queryByRole('button', { name: 'Lanjutkan' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup petunjuk jadwal' }));
+    expect(screen.queryByTestId('schedule-floating-hud')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /19:00 - 20:00/i }));
+    expect(screen.getByTestId('schedule-floating-hud')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lanjutkan' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Perkecil ringkasan' }));
+    expect(screen.getByRole('button', { name: 'Tampilkan detail pilihan' })).toHaveTextContent(
+      /1 jam.*DP Rp\s*150\.000/i,
+    );
+    expect(screen.getByRole('link', { name: 'Lanjutkan' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tampilkan detail pilihan' }));
+    expect(screen.getByRole('button', { name: 'Perkecil ringkasan' })).toBeInTheDocument();
+  });
 });
