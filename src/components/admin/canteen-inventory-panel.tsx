@@ -71,7 +71,7 @@ type StockFilter = 'all' | 'low' | 'inactive';
 
 const CATEGORY_PRESETS = ['Minuman', 'Makanan Ringan', 'Perlengkapan', 'Lainnya'];
 const UNIT_PRESETS = ['pcs', 'botol', 'gelas', 'bungkus', 'dus', 'pack'];
-const OUT_REASON_PRESETS = ['Terjual di Kantin', 'Rusak / Kedaluwarsa', 'Koreksi Stok'];
+const OUT_REASON_PRESETS = ['Rusak / Kedaluwarsa', 'Koreksi Stok', 'Pemakaian Internal'];
 
 function getEffectiveStock(item: CanteenItemRecord): number {
   return item.closingStock ?? item.currentStock;
@@ -500,7 +500,7 @@ export function CanteenInventoryPanel({
   function openAdjustDialog(item: CanteenItemRecord, mode: CanteenMovementType) {
     setAdjustTarget({ item, mode });
     setAdjustQty('1');
-    setAdjustReason(mode === 'IN' ? 'Barang Masuk / Restock' : 'Terjual di Kantin');
+    setAdjustReason(mode === 'IN' ? 'Barang Masuk / Restock' : OUT_REASON_PRESETS[0]!);
     setAdjustNotes('');
   }
 
@@ -1453,7 +1453,7 @@ export function CanteenInventoryPanel({
                             onClick={() => openAdjustDialog(item, 'OUT')}
                           >
                             <ArrowDownCircle className="mr-1 h-3.5 w-3.5" />
-                            Terjual / Keluar
+                            Keluar
                           </Button>
                           <Button
                             type="button"
@@ -1910,7 +1910,7 @@ export function CanteenInventoryPanel({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {adjustTarget?.mode === 'IN' ? 'Catat Barang Masuk' : 'Catat Barang Terjual / Keluar'}
+              {adjustTarget?.mode === 'IN' ? 'Catat Barang Masuk' : 'Catat Barang Keluar'}
             </DialogTitle>
             <DialogDescription>
               {adjustTarget
@@ -1921,7 +1921,7 @@ export function CanteenInventoryPanel({
           <form onSubmit={handleAdjustSubmit} className="space-y-4">
             <Field>
               <FieldLabel htmlFor="canteen-adjust-qty">
-                Jumlah {adjustTarget?.mode === 'IN' ? 'Masuk (+)' : 'Terjual / Keluar (-)'} *
+                Jumlah {adjustTarget?.mode === 'IN' ? 'Masuk (+)' : 'Keluar (-)'} *
               </FieldLabel>
               <Input
                 id="canteen-adjust-qty"

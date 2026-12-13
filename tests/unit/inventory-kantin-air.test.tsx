@@ -1093,10 +1093,12 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       expect(screen.getByRole('button', { name: /Cetak Struk \(Printer Desktop\)/i })).toBeInTheDocument();
     });
 
-    // Tutup dialog struk lalu pastikan tombol manual Terjual / Keluar tetap bekerja
+    // Tutup dialog struk lalu pastikan tombol manual Keluar bekerja tanpa opsi "Terjual di Kantin"
     fireEvent.click(screen.getByRole('button', { name: /Close/i }));
-    fireEvent.click(screen.getAllByRole('button', { name: /Terjual \/ Keluar/i })[0]!);
-    const qtyInput = screen.getByLabelText(/Jumlah Terjual \/ Keluar/i);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Keluar' })[0]!);
+    expect(screen.queryByRole('option', { name: 'Terjual di Kantin' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Rusak / Kedaluwarsa' })).toBeInTheDocument();
+    const qtyInput = screen.getByLabelText(/Jumlah Keluar/i);
     fireEvent.change(qtyInput, { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kurangi Stok' }));
 
@@ -1105,7 +1107,7 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
         itemId: '11111111-1111-4111-8111-000000000001',
         movementType: 'OUT',
         quantity: 1,
-        reason: 'Terjual di Kantin',
+        reason: 'Rusak / Kedaluwarsa',
         notes: undefined,
       });
     });
