@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { requirePageRole } from '@/modules/auth/guards';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { getCanteenInventoryOverview, resolveValidIsoDate } from '@/modules/inventory/service';
+import { getVenueSettings } from '@/modules/venue/service';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
 import { CanteenInventoryPanel } from '@/components/admin/canteen-inventory-panel';
 import { AdminOnlyForbidden } from '@/components/auth/route-guards';
@@ -21,7 +22,10 @@ async function AdminKantinContent({
   const todayDate = getJakartaParts(now).localDate;
   const selectedDate = resolveValidIsoDate(sp.date, todayDate);
 
-  const res = await getCanteenInventoryOverview(check.user, { date: selectedDate }, undefined, now);
+  const [res, venue] = await Promise.all([
+    getCanteenInventoryOverview(check.user, { date: selectedDate }, undefined, now),
+    getVenueSettings().catch(() => null),
+  ]);
   if (!res.ok) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -33,12 +37,23 @@ async function AdminKantinContent({
   return (
     <div className="space-y-6">
       <AdminPageBanner
-        eyebrow="Stok & Inventaris Harian Venue"
-        title="Pengelolaan Kantin Harian"
-        description="Kelola stok kantin per hari yang berbeda di setiap tanggalnya, catat barang masuk maupun terjual/keluar tanpa pembayaran, serta ekspor laporan penjualan PDF."
+        eyebrow="Kasir & Inventaris Harian Venue"
+        title="Pengelolaan Kantin & Kasir"
+        description="Kelola stok dan harga produk kantin per hari, catat penjualan dengan nama pelanggan & pembayaran otomatis, cetak struk thermal, serta ekspor laporan PDF."
       />
 
-      <CanteenInventoryPanel overview={res.data} />
+      <CanteenInventoryPanel
+        overview={res.data}
+        venueInfo={
+          venue
+            ? {
+                name: venue.name,
+                address: venue.address,
+                whatsappNumber: venue.whatsappNumber,
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

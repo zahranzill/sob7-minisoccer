@@ -12,6 +12,7 @@ import {
   adjustWaterStock,
   computeBookingWaterCartons,
   createCanteenItem,
+  createCanteenSale,
   deductBookingWaterInTx,
   deleteCanteenItem,
   getCanteenInventoryOverview,
@@ -20,6 +21,7 @@ import {
   resetAllCanteenStock,
   resetCanteenItemStock,
   resetWaterStock,
+  updateCanteenItem,
   uploadCanteenItemPhoto,
   type CanteenInventoryOverview,
   type WaterStockOverview,
@@ -71,6 +73,7 @@ function createInventoryMockPool(options?: {
     name: string;
     category: string;
     unit: string;
+    unit_price?: number;
     current_stock: number;
     min_stock: number;
     notes: string | null;
@@ -86,7 +89,35 @@ function createInventoryMockPool(options?: {
   }>;
   initialWaterCartons?: number;
 }) {
-  const canteenItems = [...(options?.initialCanteenItems ?? [])];
+  const canteenItems = [...(options?.initialCanteenItems ?? [])].map((i) => ({
+    ...i,
+    unit_price: i.unit_price ?? 0,
+  }));
+  const canteenSales: Array<{
+    id: string;
+    receipt_code: string;
+    customer_name: string;
+    payment_method: 'cash' | 'transfer' | 'qris';
+    total_amount: number;
+    paid_amount: number;
+    change_amount: number;
+    notes: string | null;
+    sale_date: string;
+    cashier_id: string | null;
+    cashier_name: string | null;
+    created_at: Date;
+  }> = [];
+  const canteenSaleItems: Array<{
+    id: string;
+    sale_id: string;
+    item_id: string | null;
+    item_name: string;
+    item_unit: string;
+    unit_price: number;
+    quantity: number;
+    subtotal: number;
+    created_at: Date;
+  }> = [];
   const canteenMovements: Array<{
     id: string;
     item_id: string;
@@ -97,6 +128,7 @@ function createInventoryMockPool(options?: {
     reason: string;
     notes?: string | null;
     stock_date: string;
+    sale_id?: string | null;
     created_at: Date;
   }> = [];
   const waterState = {
@@ -141,6 +173,14 @@ function createInventoryMockPool(options?: {
     }
 
     if (norm.startsWith('SELECT id FROM canteen_items WHERE lower(trim(name))')) {
+      if (norm.includes('AND id <> $2')) {
+        const [name, itemId] = params as [string, string];
+        const dup = canteenItems.find(
+          (item) =>
+            item.id !== itemId && item.name.trim().toLowerCase() === name.trim().toLowerCase(),
+        );
+        return ok(dup ? [{ id: dup.id }] : [], dup ? 1 : 0);
+      }
       const [name] = params as [string];
       const dup = canteenItems.find(
         (item) => item.name.trim().toLowerCase() === name.trim().toLowerCase(),
@@ -149,10 +189,11 @@ function createInventoryMockPool(options?: {
     }
 
     if (norm.startsWith('INSERT INTO canteen_items')) {
-      const [name, category, unit, currentStock, minStock, notes] = params as [
+      const [name, category, unit, unitPrice, currentStock, minStock, notes] = params as [
         string,
         string,
         string,
+        number,
         number,
         number,
         string | null,
@@ -162,6 +203,7 @@ function createInventoryMockPool(options?: {
         name,
         category,
         unit,
+        unit_price: unitPrice,
         current_stock: currentStock,
         min_stock: minStock,
         notes,
@@ -171,6 +213,137 @@ function createInventoryMockPool(options?: {
       };
       canteenItems.push(row);
       return ok([row], 1);
+    }
+
+    if (norm.includes('FROM canteen_items WHERE id = ANY($1::uuid[])')) {
+      const [ids] = params as [string[]];
+      const rows = canteenItems
+        .filter((item) => ids.includes(item.id))
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((item) => ({ ...item }));
+      return ok(rows, rows.length);
+    }
+
+    if (norm.startsWith('UPDATE canteen_items SET name = $1')) {
+      const [name, category, unit, unitPrice, minStock, notes, isActive, itemId] = params as [
+        string,
+        string,
+        string,
+        number,
+        number,
+        string | null,
+        boolean,
+        string,
+      ];
+      const found = canteenItems.find((item) => item.id === itemId);
+      if (found) {
+        found.name = name;
+        found.category = category;
+        found.unit = unit;
+        found.unit_price = unitPrice;
+        found.min_stock = minStock;
+        found.notes = notes;
+        found.is_active = isActive;
+        found.updated_at = new Date();
+      }
+      return ok(found ? [{ ...found }] : [], found ? 1 : 0);
+    }
+
+    if (norm.startsWith('INSERT INTO canteen_sales')) {
+      const [
+        receiptCode,
+        customerName,
+        paymentMethod,
+        totalAmount,
+        paidAmount,
+        changeAmount,
+        notes,
+        saleDate,
+        cashierId,
+        cashierName,
+      ] = params as [
+        string,
+        string,
+        'cash' | 'transfer' | 'qris',
+        number,
+        number,
+        number,
+        string | null,
+        string,
+        string | null,
+        string | null,
+      ];
+      const saleRow = {
+        id: `sale-${canteenSales.length + 1}`,
+        receipt_code: receiptCode,
+        customer_name: customerName,
+        payment_method: paymentMethod,
+        total_amount: totalAmount,
+        paid_amount: paidAmount,
+        change_amount: changeAmount,
+        notes,
+        sale_date: saleDate,
+        cashier_id: cashierId,
+        cashier_name: cashierName,
+        created_at: new Date(),
+      };
+      canteenSales.push(saleRow);
+      return ok([saleRow], 1);
+    }
+
+    if (norm.startsWith('INSERT INTO canteen_sale_items')) {
+      const [saleId, itemId, itemName, itemUnit, unitPrice, quantity, subtotal] = params as [
+        string,
+        string | null,
+        string,
+        string,
+        number,
+        number,
+        number,
+      ];
+      const lineRow = {
+        id: `sline-${canteenSaleItems.length + 1}`,
+        sale_id: saleId,
+        item_id: itemId,
+        item_name: itemName,
+        item_unit: itemUnit,
+        unit_price: unitPrice,
+        quantity,
+        subtotal,
+        created_at: new Date(),
+      };
+      canteenSaleItems.push(lineRow);
+      return ok([lineRow], 1);
+    }
+
+    if (norm.includes('FROM canteen_sales WHERE sale_date >= $1::date AND sale_date <= $2::date')) {
+      const [fromDate, toDate] = params as [string, string];
+      const rows = canteenSales.filter((s) => s.sale_date >= fromDate && s.sale_date <= toDate);
+      return ok(rows, rows.length);
+    }
+
+    if (norm.includes('FROM canteen_sales WHERE sale_date >= $1::date GROUP BY sale_date')) {
+      const [sinceDate] = params as [string];
+      const buckets = new Map<string, { sale_date: string; revenue: number; transactions_count: number }>();
+      for (const s of canteenSales) {
+        if (s.sale_date < sinceDate) continue;
+        const cur = buckets.get(s.sale_date) ?? {
+          sale_date: s.sale_date,
+          revenue: 0,
+          transactions_count: 0,
+        };
+        cur.revenue += s.total_amount;
+        cur.transactions_count += 1;
+        buckets.set(s.sale_date, cur);
+      }
+      const rows = Array.from(buckets.values());
+      return ok(rows, rows.length);
+    }
+
+    if (norm.includes('FROM canteen_sale_items WHERE sale_id = ANY($1::uuid[])')) {
+      const [saleIds] = params as [string[]];
+      const rows = canteenSaleItems.filter((l) => saleIds.includes(l.sale_id));
+      return ok(rows, rows.length);
     }
 
     if (norm.includes('FROM canteen_items WHERE id = $1 FOR UPDATE')) {
@@ -272,6 +445,7 @@ function createInventoryMockPool(options?: {
           reason: params[5] as string,
           notes: (params[6] as string | null) ?? null,
           stock_date: (params[8] as string | undefined) ?? todayFallback,
+          sale_id: (params[9] as string | null | undefined) ?? null,
           created_at: new Date(),
         });
       }
@@ -776,14 +950,15 @@ describe('Canteen & Water Stock Services', () => {
 });
 
 describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
-  it('merender Pengelolaan Kantin tanpa alur pembayaran dan mendukung barang masuk serta terjual/keluar', async () => {
+  it('merender Kasir Penjualan Kantin beserta harga produk, penjumlahan otomatis, nama pelanggan, pembayaran, dan struk thermal', async () => {
     const overview: CanteenInventoryOverview = {
       items: [
         {
-          id: 'item-1',
+          id: '11111111-1111-4111-8111-000000000001',
           name: 'Teh Pucuk Harum',
           category: 'Minuman',
           unit: 'botol',
+          unitPrice: 6_000,
           currentStock: 12,
           minStock: 5,
           notes: 'Kulkas depan',
@@ -791,18 +966,80 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
           createdAt: '2026-12-02T01:00:00Z',
           updatedAt: '2026-12-02T01:00:00Z',
         },
+        {
+          id: '11111111-1111-4111-8111-000000000002',
+          name: 'Pocari Sweat',
+          category: 'Minuman',
+          unit: 'botol',
+          unitPrice: 9_000,
+          currentStock: 8,
+          minStock: 3,
+          notes: null,
+          isActive: true,
+          createdAt: '2026-12-02T01:00:00Z',
+          updatedAt: '2026-12-02T01:00:00Z',
+        },
       ],
       movements: [],
+      sales: [],
       summary: {
-        totalItems: 1,
-        activeItems: 1,
-        totalUnits: 12,
+        totalItems: 2,
+        activeItems: 2,
+        totalUnits: 20,
         lowStockCount: 0,
         outOfStockCount: 0,
         todayInCount: 0,
         todayOutCount: 0,
+        todayRevenue: 0,
+        todayTransactionsCount: 0,
       },
     };
+
+    const saleSpy = vi.spyOn(inventoryActions, 'createCanteenSaleAction').mockResolvedValue({
+      ok: true,
+      data: {
+        sale: {
+          id: 'sale-ui-1',
+          receiptCode: 'KNT-POS001',
+          customerName: 'Tim Garuda FC',
+          paymentMethod: 'cash',
+          totalAmount: 21_000,
+          paidAmount: 50_000,
+          changeAmount: 29_000,
+          notes: null,
+          saleDate: '2026-12-13',
+          cashierName: 'Admin Kasir',
+          createdAt: '2026-12-13T06:00:00Z',
+          items: [
+            {
+              id: 'line-1',
+              saleId: 'sale-ui-1',
+              itemId: '11111111-1111-4111-8111-000000000001',
+              itemName: 'Teh Pucuk Harum',
+              itemUnit: 'botol',
+              unitPrice: 6_000,
+              quantity: 2,
+              subtotal: 12_000,
+            },
+            {
+              id: 'line-2',
+              saleId: 'sale-ui-1',
+              itemId: '11111111-1111-4111-8111-000000000002',
+              itemName: 'Pocari Sweat',
+              itemUnit: 'botol',
+              unitPrice: 9_000,
+              quantity: 1,
+              subtotal: 9_000,
+            },
+          ],
+        },
+        updatedItems: [
+          { ...overview.items[0]!, currentStock: 10 },
+          { ...overview.items[1]!, currentStock: 7 },
+        ],
+      },
+      message: 'Pembayaran struk KNT-POS001 (Tim Garuda FC) berhasil dicatat.',
+    });
 
     const adjustSpy = vi.spyOn(inventoryActions, 'adjustCanteenStockAction').mockResolvedValue({
       ok: true,
@@ -815,27 +1052,62 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
 
     render(<CanteenInventoryPanel overview={overview} />);
 
-    expect(screen.getByText(/Tanpa Pembayaran/i)).toBeInTheDocument();
+    expect(screen.getByText(/Kasir Penjualan & Pembayaran Kantin/i)).toBeInTheDocument();
     expect(screen.getByText('Teh Pucuk Harum')).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText(/Harga|Nominal|Rp/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Rp\s*6\.000/).length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /Terjual \/ Keluar/i }));
+    // Tambah 2 Teh Pucuk (Rp12.000) + 1 Pocari Sweat (Rp9.000) => otomatis total Rp 21.000
+    fireEvent.click(screen.getByRole('button', { name: 'Jual Teh Pucuk Harum' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jual Teh Pucuk Harum' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jual Pocari Sweat' }));
+
+    expect(screen.getByTestId('canteen-pos-total')).toHaveTextContent(/Rp\s*21\.000/);
+
+    fireEvent.change(screen.getByLabelText(/Nama Pelanggan/i), {
+      target: { value: 'Tim Garuda FC' },
+    });
+    fireEvent.change(screen.getByLabelText(/Uang Diterima/i), {
+      target: { value: '50000' },
+    });
+    expect(screen.getByText(/Rp\s*29\.000/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Bayar & Cetak Struk/i }));
+
+    await waitFor(() => {
+      expect(saleSpy).toHaveBeenCalledWith({
+        customerName: 'Tim Garuda FC',
+        paymentMethod: 'cash',
+        paidAmount: 50_000,
+        notes: undefined,
+        items: [
+          { itemId: '11111111-1111-4111-8111-000000000001', quantity: 2 },
+          { itemId: '11111111-1111-4111-8111-000000000002', quantity: 1 },
+        ],
+      });
+    });
+
+    // Dialog cetak struk thermal kantin otomatis terbuka dengan nama pelanggan
+    await waitFor(() => {
+      expect(screen.getByTestId('thermal-receipt-preview')).toHaveTextContent('Tim Garuda FC');
+      expect(screen.getByTestId('thermal-receipt-preview')).toHaveTextContent('KNT-POS001');
+      expect(screen.getByRole('button', { name: /Cetak Struk \(Printer Desktop\)/i })).toBeInTheDocument();
+    });
+
+    // Tutup dialog struk lalu pastikan tombol manual Terjual / Keluar tetap bekerja
+    fireEvent.click(screen.getByRole('button', { name: /Close/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Terjual \/ Keluar/i })[0]!);
     const qtyInput = screen.getByLabelText(/Jumlah Terjual \/ Keluar/i);
-    fireEvent.change(qtyInput, { target: { value: '3' } });
+    fireEvent.change(qtyInput, { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kurangi Stok' }));
 
     await waitFor(() => {
       expect(adjustSpy).toHaveBeenCalledWith({
-        itemId: 'item-1',
+        itemId: '11111111-1111-4111-8111-000000000001',
         movementType: 'OUT',
-        quantity: 3,
+        quantity: 1,
         reason: 'Terjual di Kantin',
         notes: undefined,
       });
-    });
-
-    await waitFor(() => {
-      expect(screen.getAllByText('9').length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -1501,5 +1773,106 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       `/api/admin/canteen/export?date=${today}`,
     );
     expect(screen.getByRole('link', { name: /Export PDF 7 Hari/i })).toBeInTheDocument();
+  });
+
+  it('menyimpan harga produk kantin dan memproses transaksi penjualan kasir multi-item dengan total otomatis & potongan stok', async () => {
+    const mock = createInventoryMockPool();
+
+    const p1 = await createCanteenItem(
+      adminUser,
+      {
+        name: 'Aqua 600ml',
+        category: 'Minuman',
+        unit: 'botol',
+        unitPrice: 5_000,
+        initialStock: 10,
+        minStock: 3,
+      },
+      {},
+      mock.pool,
+    );
+    expect(p1.ok).toBe(true);
+    if (!p1.ok) return;
+    expect(p1.data.unitPrice).toBe(5_000);
+
+    const p1Updated = await updateCanteenItem(
+      adminUser,
+      {
+        itemId: p1.data.id,
+        name: 'Aqua 600ml',
+        category: 'Minuman',
+        unit: 'botol',
+        unitPrice: 6_000,
+        minStock: 3,
+        isActive: true,
+      },
+      {},
+      mock.pool,
+    );
+    expect(p1Updated.ok).toBe(true);
+    if (p1Updated.ok) {
+      expect(p1Updated.data.unitPrice).toBe(6_000);
+    }
+
+    const p2 = await createCanteenItem(
+      adminUser,
+      {
+        name: 'Kopi Cup',
+        category: 'Minuman',
+        unit: 'gelas',
+        unitPrice: 8_000,
+        initialStock: 5,
+        minStock: 2,
+      },
+      {},
+      mock.pool,
+    );
+    expect(p2.ok).toBe(true);
+    if (!p2.ok) return;
+
+    const sale = await createCanteenSale(
+      adminUser,
+      {
+        customerName: 'Tim Persib Legend',
+        paymentMethod: 'cash',
+        paidAmount: 50_000,
+        items: [
+          { itemId: p1.data.id, quantity: 3 },
+          { itemId: p2.data.id, quantity: 2 },
+        ],
+      },
+      {},
+      mock.pool,
+    );
+    expect(sale.ok).toBe(true);
+    if (!sale.ok) return;
+
+    // 3 * 6000 + 2 * 8000 = 18000 + 16000 = 34000; kembalian 16000
+    expect(sale.data.sale.totalAmount).toBe(34_000);
+    expect(sale.data.sale.paidAmount).toBe(50_000);
+    expect(sale.data.sale.changeAmount).toBe(16_000);
+    expect(sale.data.sale.customerName).toBe('Tim Persib Legend');
+    expect(sale.data.sale.receiptCode).toMatch(/^KNT-/);
+
+    const ov = await getCanteenInventoryOverview(adminUser, {}, mock.pool);
+    expect(ov.ok).toBe(true);
+    if (!ov.ok) return;
+    expect(ov.data.summary.todayRevenue).toBe(34_000);
+    expect(ov.data.summary.todayTransactionsCount).toBe(1);
+    expect(ov.data.sales).toHaveLength(1);
+    expect(ov.data.items.find((i) => i.id === p1.data.id)?.currentStock).toBe(7);
+    expect(ov.data.items.find((i) => i.id === p2.data.id)?.currentStock).toBe(3);
+
+    const overSale = await createCanteenSale(
+      adminUser,
+      {
+        customerName: 'Pembeli Lebih',
+        paymentMethod: 'cash',
+        items: [{ itemId: p2.data.id, quantity: 10 }],
+      },
+      {},
+      mock.pool,
+    );
+    expect(overSale).toMatchObject({ ok: false, status: 409, code: 'INSUFFICIENT_STOCK' });
   });
 });

@@ -6,6 +6,7 @@ import {
 } from '@/lib/format';
 import { getBookingSourceLabel, getBookingStatusMeta, getPaymentStatusMeta } from '@/lib/labels';
 import type { AdminBookingItem, AdminBookingPaymentRecord } from '@/modules/admin/booking-service';
+import type { CanteenSalePaymentMethod, CanteenSaleRecord } from '@/modules/inventory/service';
 import type { PaymentRecordItem } from '@/modules/payment/service';
 
 export type ThermalPaperWidth = 58 | 80;
@@ -39,6 +40,32 @@ export interface ThermalReceiptData {
   cashierName: string | null;
   printedAtLabel: string;
   paymentLines: ThermalReceiptPaymentLine[];
+}
+
+export interface CanteenThermalReceiptLine {
+  id: string;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+}
+
+export interface CanteenThermalReceiptData {
+  venueName: string;
+  venueAddress: string;
+  venuePhone: string;
+  receiptCode: string;
+  customerName: string;
+  paymentMethodLabel: string;
+  saleDateLabel: string;
+  cashierName: string | null;
+  printedAtLabel: string;
+  notes: string | null;
+  totalAmount: number;
+  paidAmount: number;
+  changeAmount: number;
+  items: CanteenThermalReceiptLine[];
 }
 
 export type ReceiptSourcePayment = Pick<
@@ -461,10 +488,6 @@ export function renderThermalReceiptHtml(
   receipt: ThermalReceiptData,
   paperWidth: ThermalPaperWidth = 58,
 ): string {
-  const printableWidth = paperWidth === 58 ? '48mm' : '72mm';
-  const baseFontPx = paperWidth === 58 ? '11px' : '12px';
-  const titleFontPx = paperWidth === 58 ? '14px' : '16px';
-
   const paymentRowsHtml =
     receipt.paymentLines.length === 0
       ? `<div class="row"><span>Belum ada pembayaran</span><span>Rp 0</span></div>`
@@ -486,93 +509,7 @@ export function renderThermalReceiptHtml(
 <head>
   <meta charset="utf-8" />
   <title>Struk ${escapeHtml(receipt.bookingCode)} - ${escapeHtml(receipt.venueName)}</title>
-  <style>
-    @page {
-      size: ${paperWidth}mm auto;
-      margin: 0;
-    }
-    * {
-      box-sizing: border-box;
-    }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #000000;
-      font-family: 'Courier New', Consolas, 'Liberation Mono', monospace;
-      font-size: ${baseFontPx};
-      line-height: 1.35;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .ticket {
-      width: ${printableWidth};
-      margin: 0 auto;
-      padding: 3mm 1.5mm 10mm;
-    }
-    .center {
-      text-align: center;
-    }
-    .bold {
-      font-weight: 700;
-    }
-    .title {
-      font-size: ${titleFontPx};
-      font-weight: 900;
-      letter-spacing: 0.4px;
-      margin: 0;
-    }
-    .muted {
-      font-size: 10px;
-      margin: 1px 0;
-    }
-    .sep {
-      border-top: 1px dashed #000000;
-      margin: 6px 0;
-    }
-    .row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 6px;
-      margin: 2px 0;
-    }
-    .row span:last-child {
-      text-align: right;
-      white-space: nowrap;
-    }
-    .wrap-right {
-      text-align: right;
-      word-break: break-word;
-    }
-    .pay-item {
-      margin: 4px 0;
-    }
-    .sub {
-      font-size: 9.5px;
-      margin-top: 1px;
-    }
-    .stamp {
-      margin: 8px 0 6px;
-      padding: 4px 6px;
-      border: 1.5px solid #000000;
-      text-align: center;
-      font-weight: 900;
-      letter-spacing: 0.8px;
-    }
-    .code-box {
-      margin-top: 6px;
-      padding: 4px;
-      border: 1px dashed #000000;
-      text-align: center;
-      font-size: 13px;
-      font-weight: 900;
-      letter-spacing: 1.5px;
-    }
-    .feed {
-      height: 8mm;
-    }
-  </style>
+  <style>${getThermalTicketBaseCss(paperWidth)}</style>
 </head>
 <body>
   <div class="ticket">
@@ -630,15 +567,205 @@ export function renderThermalReceiptHtml(
 </html>`;
 }
 
-export function printThermalReceiptViaDriver(
-  receipt: ThermalReceiptData,
+function formatCanteenMethodLabel(method: CanteenSalePaymentMethod): string {
+  if (method === 'cash') return 'Tunai di Kasir';
+  if (method === 'qris') return 'QRIS Kasir';
+  return 'Transfer Bank / Kasir';
+}
+
+export function buildCanteenThermalReceiptData(params: {
+  sale: CanteenSaleRecord;
+  venueName?: string;
+  venueAddress?: string;
+  venuePhone?: string;
+  printedAt?: Date;
+}): CanteenThermalReceiptData {
+  const {
+    sale,
+    venueName = 'SOB.7 Mini Soccer',
+    venueAddress = 'Jl. Neglasari, Kec. Kadungora, Garut',
+    venuePhone = '6285284661686',
+    printedAt = new Date(),
+  } = params;
+
+  return {
+    venueName,
+    venueAddress,
+    venuePhone,
+    receiptCode: sale.receiptCode,
+    customerName: sale.customerName,
+    paymentMethodLabel: formatCanteenMethodLabel(sale.paymentMethod),
+    saleDateLabel: formatJakartaDateTime(sale.createdAt),
+    cashierName: sale.cashierName ?? null,
+    printedAtLabel: formatJakartaDateTime(printedAt.toISOString()),
+    notes: sale.notes ?? null,
+    totalAmount: sale.totalAmount,
+    paidAmount: sale.paidAmount,
+    changeAmount: sale.changeAmount,
+    items: sale.items.map((item) => ({
+      id: item.id,
+      itemName: item.itemName,
+      unit: item.itemUnit,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      subtotal: item.subtotal,
+    })),
+  };
+}
+
+function getThermalTicketBaseCss(paperWidth: ThermalPaperWidth): string {
+  const printableWidth = paperWidth === 58 ? '48mm' : '72mm';
+  const baseFontPx = paperWidth === 58 ? '11px' : '12px';
+  const titleFontPx = paperWidth === 58 ? '14px' : '16px';
+  return `
+    @page {
+      size: ${paperWidth}mm auto;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #000000;
+      font-family: 'Courier New', Consolas, 'Liberation Mono', monospace;
+      font-size: ${baseFontPx};
+      line-height: 1.35;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .ticket {
+      width: ${printableWidth};
+      margin: 0 auto;
+      padding: 3mm 1.5mm 10mm;
+    }
+    .center { text-align: center; }
+    .bold { font-weight: 700; }
+    .title {
+      font-size: ${titleFontPx};
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      margin: 0;
+    }
+    .muted { font-size: 10px; margin: 1px 0; }
+    .sep { border-top: 1px dashed #000000; margin: 6px 0; }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 6px;
+      margin: 2px 0;
+    }
+    .row span:last-child { text-align: right; white-space: nowrap; }
+    .wrap-right { text-align: right; word-break: break-word; }
+    .pay-item { margin: 4px 0; }
+    .sub { font-size: 9.5px; margin-top: 1px; }
+    .stamp {
+      margin: 8px 0 6px;
+      padding: 4px 6px;
+      border: 1.5px solid #000000;
+      text-align: center;
+      font-weight: 900;
+      letter-spacing: 0.8px;
+    }
+    .code-box {
+      margin-top: 6px;
+      padding: 4px;
+      border: 1px dashed #000000;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
+    }
+    .feed { height: 8mm; }
+  `;
+}
+
+export function renderCanteenThermalReceiptHtml(
+  receipt: CanteenThermalReceiptData,
   paperWidth: ThermalPaperWidth = 58,
-): boolean {
+): string {
+  const itemRowsHtml =
+    receipt.items.length === 0
+      ? `<div class="row"><span>Tidak ada item</span><span>Rp 0</span></div>`
+      : receipt.items
+          .map(
+            (line) => `
+          <div class="pay-item">
+            <div class="row bold">
+              <span>${escapeHtml(line.itemName)}</span>
+              <span>${escapeHtml(formatIdr(line.subtotal))}</span>
+            </div>
+            <div class="sub">${escapeHtml(String(line.quantity))} ${escapeHtml(line.unit)} x ${escapeHtml(formatIdr(line.unitPrice))}</div>
+          </div>`,
+          )
+          .join('');
+
+  return `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Struk Kantin ${escapeHtml(receipt.receiptCode)} - ${escapeHtml(receipt.venueName)}</title>
+  <style>${getThermalTicketBaseCss(paperWidth)}</style>
+</head>
+<body>
+  <div class="ticket">
+    <div class="center">
+      <p class="title">${escapeHtml(receipt.venueName.toUpperCase())}</p>
+      <p class="muted">${escapeHtml(receipt.venueAddress)}</p>
+      <p class="muted">WA/Telp: ${escapeHtml(receipt.venuePhone)}</p>
+      <p class="bold" style="margin:4px 0 0;">STRUK PEMBELIAN KANTIN</p>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="row"><span>Kode Struk</span><span class="bold">${escapeHtml(receipt.receiptCode)}</span></div>
+    <div class="row"><span>Waktu</span><span class="wrap-right">${escapeHtml(receipt.saleDateLabel)}</span></div>
+    ${
+      receipt.cashierName
+        ? `<div class="row"><span>Kasir</span><span class="wrap-right">${escapeHtml(receipt.cashierName)}</span></div>`
+        : ''
+    }
+    <div class="row"><span>Pelanggan</span><span class="bold wrap-right">${escapeHtml(receipt.customerName)}</span></div>
+    <div class="row"><span>Metode</span><span class="wrap-right">${escapeHtml(receipt.paymentMethodLabel)}</span></div>
+
+    <div class="sep"></div>
+
+    <div class="bold" style="margin-bottom:3px;">RINCIAN BELANJA</div>
+    ${itemRowsHtml}
+    ${
+      receipt.notes
+        ? `<div class="sub" style="margin-top:4px;">Catatan: ${escapeHtml(receipt.notes)}</div>`
+        : ''
+    }
+
+    <div class="sep"></div>
+
+    <div class="row bold"><span>Total Belanja</span><span>${escapeHtml(formatIdr(receipt.totalAmount))}</span></div>
+    <div class="row"><span>Dibayar</span><span>${escapeHtml(formatIdr(receipt.paidAmount))}</span></div>
+    <div class="row bold"><span>Kembalian</span><span>${escapeHtml(formatIdr(receipt.changeAmount))}</span></div>
+
+    <div class="stamp">*** LUNAS ***</div>
+
+    <div class="code-box">${escapeHtml(receipt.receiptCode)}</div>
+
+    <div class="center muted" style="margin-top:6px;">
+      Terima kasih telah berbelanja di Kantin ${escapeHtml(receipt.venueName)}!
+    </div>
+
+    <div class="feed"></div>
+  </div>
+</body>
+</html>`;
+}
+
+function printHtmlViaThermalDriver(html: string): boolean {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
     return false;
   }
 
-  const html = renderThermalReceiptHtml(receipt, paperWidth);
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
@@ -685,6 +812,20 @@ export function printThermalReceiptViaDriver(
   popup.focus();
   popup.print();
   return true;
+}
+
+export function printThermalReceiptViaDriver(
+  receipt: ThermalReceiptData,
+  paperWidth: ThermalPaperWidth = 58,
+): boolean {
+  return printHtmlViaThermalDriver(renderThermalReceiptHtml(receipt, paperWidth));
+}
+
+export function printCanteenThermalReceiptViaDriver(
+  receipt: CanteenThermalReceiptData,
+  paperWidth: ThermalPaperWidth = 58,
+): boolean {
+  return printHtmlViaThermalDriver(renderCanteenThermalReceiptHtml(receipt, paperWidth));
 }
 
 function toAscii(text: string): string {
@@ -818,6 +959,90 @@ export function formatEscPosReceipt(
   pushLine('di SOB.7 Mini Soccer!');
 
   // Feed 4 lines & Partial Cut
+  pushCmd(0x1b, 0x64, 0x04);
+  pushCmd(0x1d, 0x56, 0x42, 0x03);
+
+  return new Uint8Array(buf);
+}
+
+export function formatCanteenEscPosReceipt(
+  receipt: CanteenThermalReceiptData,
+  paperWidth: ThermalPaperWidth = 58,
+): Uint8Array {
+  const cols = paperWidth === 58 ? 32 : 48;
+  const divider = `${'-'.repeat(cols)}\n`;
+  const buf: number[] = [];
+
+  const pushCmd = (...cmd: number[]) => buf.push(...cmd);
+  const pushText = (txt: string) => buf.push(...encodeAsciiBytes(txt));
+  const pushLine = (txt = '') => pushText(`${txt}\n`);
+
+  pushCmd(0x1b, 0x40);
+
+  pushCmd(0x1b, 0x61, 0x01);
+  pushCmd(0x1b, 0x45, 0x01);
+  pushCmd(0x1d, 0x21, 0x01);
+  pushLine(toAscii(receipt.venueName.toUpperCase()).slice(0, cols));
+  pushCmd(0x1d, 0x21, 0x00);
+  pushCmd(0x1b, 0x45, 0x00);
+
+  for (const line of wrapAsciiText(receipt.venueAddress, cols)) {
+    pushLine(line);
+  }
+  pushLine(`Telp/WA: ${toAscii(receipt.venuePhone)}`.slice(0, cols));
+  pushCmd(0x1b, 0x45, 0x01);
+  pushLine('STRUK PEMBELIAN KANTIN');
+  pushCmd(0x1b, 0x45, 0x00);
+
+  pushCmd(0x1b, 0x61, 0x00);
+  pushText(divider);
+  pushLine(formatTwoColLine('Kode Struk', receipt.receiptCode, cols));
+  pushLine(formatTwoColLine('Waktu', receipt.saleDateLabel, cols));
+  if (receipt.cashierName) {
+    pushLine(formatTwoColLine('Kasir', receipt.cashierName, cols));
+  }
+  pushLine(formatTwoColLine('Pelanggan', receipt.customerName, cols));
+  pushLine(formatTwoColLine('Metode', receipt.paymentMethodLabel, cols));
+
+  pushText(divider);
+  pushCmd(0x1b, 0x45, 0x01);
+  pushLine('RINCIAN BELANJA');
+  pushCmd(0x1b, 0x45, 0x00);
+
+  for (const item of receipt.items) {
+    pushLine(formatTwoColLine(item.itemName, formatRupiahAscii(item.subtotal), cols));
+    pushLine(
+      `  ${item.quantity} ${toAscii(item.unit)} x ${formatRupiahAscii(item.unitPrice)}`.slice(
+        0,
+        cols,
+      ),
+    );
+  }
+
+  if (receipt.notes) {
+    for (const line of wrapAsciiText(`Catatan: ${receipt.notes}`, cols)) {
+      pushLine(line);
+    }
+  }
+
+  pushText(divider);
+  pushCmd(0x1b, 0x45, 0x01);
+  pushLine(formatTwoColLine('Total Belanja', formatRupiahAscii(receipt.totalAmount), cols));
+  pushCmd(0x1b, 0x45, 0x00);
+  pushLine(formatTwoColLine('Dibayar', formatRupiahAscii(receipt.paidAmount), cols));
+  pushCmd(0x1b, 0x45, 0x01);
+  pushLine(formatTwoColLine('Kembalian', formatRupiahAscii(receipt.changeAmount), cols));
+  pushCmd(0x1b, 0x45, 0x00);
+
+  pushText(divider);
+  pushCmd(0x1b, 0x61, 0x01);
+  pushCmd(0x1b, 0x45, 0x01);
+  pushLine('*** STATUS: LUNAS ***');
+  pushCmd(0x1b, 0x45, 0x00);
+  pushLine('');
+  pushLine('Terima kasih telah berbelanja');
+  pushLine(`di Kantin ${toAscii(receipt.venueName)}!`.slice(0, cols));
+
   pushCmd(0x1b, 0x64, 0x04);
   pushCmd(0x1d, 0x56, 0x42, 0x03);
 

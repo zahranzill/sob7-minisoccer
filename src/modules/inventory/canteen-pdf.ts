@@ -1,4 +1,4 @@
-import { formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
+import { formatIdr, formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
 import {
   CONTENT_W,
   MARGIN_X,
@@ -61,7 +61,17 @@ export function buildCanteenSalesReportPdf(
   });
 
   const soldItemsCount = overview.items.filter((i) => (i.dayOut ?? 0) > 0).length;
+  const totalRevenue =
+    overview.summary.todayRevenue ??
+    (overview.sales ?? []).reduce((sum, sale) => sum + sale.totalAmount, 0);
+  const transactionsCount = overview.summary.todayTransactionsCount ?? (overview.sales?.length ?? 0);
   const kpiCards: KpiCardSpec[] = [
+    {
+      title: 'OMZET PENJUALAN KANTIN',
+      value: formatIdr(totalRevenue),
+      detail: `${transactionsCount} transaksi kasir tercatat`,
+      accent: '#059669',
+    },
     {
       title: 'TERJUAL / KELUAR PERIODE',
       value: `${overview.summary.todayOutCount} unit`,
@@ -69,15 +79,9 @@ export function buildCanteenSalesReportPdf(
       accent: '#e11d48',
     },
     {
-      title: 'BARANG MASUK / RESTOCK',
-      value: `+${overview.summary.todayInCount} unit`,
-      detail: 'Total penambahan stok & stok awal',
-      accent: '#059669',
-    },
-    {
       title: 'STOK AWAL PERIODE',
       value: `${overview.summary.openingUnits ?? 0} unit`,
-      detail: 'Akumulasi saldo awal produk aktif',
+      detail: `+${overview.summary.todayInCount} unit barang masuk`,
       accent: '#0284c7',
     },
     {
@@ -96,14 +100,15 @@ export function buildCanteenSalesReportPdf(
   );
 
   const productCols: TableColumn[] = [
-    { label: 'Nama Barang', width: 180 },
-    { label: 'Kategori', width: 85 },
-    { label: 'Satuan', width: 60 },
-    { label: 'Stok Awal', width: 70, align: 'right' },
-    { label: 'Masuk (+)', width: 70, align: 'right' },
-    { label: 'Terjual / Keluar (-)', width: 95, align: 'right' },
-    { label: 'Stok Akhir', width: 75, align: 'right' },
-    { label: 'Status Stok', width: 135 },
+    { label: 'Nama Barang', width: 155 },
+    { label: 'Kategori', width: 75 },
+    { label: 'Harga', width: 70, align: 'right' },
+    { label: 'Awal', width: 55, align: 'right' },
+    { label: 'Masuk (+)', width: 65, align: 'right' },
+    { label: 'Keluar (-)', width: 70, align: 'right' },
+    { label: 'Akhir', width: 55, align: 'right' },
+    { label: 'Est. Nilai Keluar', width: 105, align: 'right' },
+    { label: 'Status Stok', width: 120 },
   ];
   drawTableHeader(doc, productCols);
 
@@ -123,42 +128,48 @@ export function buildCanteenSalesReportPdf(
     let totalIn = 0;
     let totalOut = 0;
     let totalClosing = 0;
+    let totalEstimatedOutValue = 0;
 
     overview.items.forEach((item, idx) => {
       const opening = item.openingStock ?? item.currentStock;
       const dayIn = item.dayIn ?? 0;
       const dayOut = item.dayOut ?? 0;
       const closing = item.closingStock ?? item.currentStock;
+      const unitPrice = item.unitPrice ?? 0;
+      const outValue = dayOut * unitPrice;
       totalOpening += opening;
       totalIn += dayIn;
       totalOut += dayOut;
       totalClosing += closing;
+      totalEstimatedOutValue += outValue;
 
       const statusMeta = getItemStockStatusText(item);
       drawTableRow(
         doc,
         productCols,
         [
-          item.name,
+          `${item.name} (${item.unit})`,
           item.category,
-          item.unit,
+          unitPrice > 0 ? formatIdr(unitPrice) : '-',
           String(opening),
           dayIn > 0 ? `+${dayIn}` : '0',
           dayOut > 0 ? `-${dayOut}` : '0',
           String(closing),
+          outValue > 0 ? formatIdr(outValue) : '-',
           statusMeta.text,
         ],
         idx,
         {
-          colFonts: ['F2', 'F1', 'F1', 'F1', 'F2', 'F2', 'F2', 'F2'],
+          colFonts: ['F2', 'F1', 'F1', 'F1', 'F2', 'F2', 'F2', 'F2', 'F2'],
           colColors: [
             '#0f172a',
             '#475569',
-            '#475569',
+            '#334155',
             '#334155',
             dayIn > 0 ? '#047857' : '#64748b',
             dayOut > 0 ? '#be123c' : '#64748b',
             '#0f172a',
+            outValue > 0 ? '#047857' : '#64748b',
             statusMeta.color,
           ],
         },
@@ -171,11 +182,12 @@ export function buildCanteenSalesReportPdf(
       [
         'TOTAL KESELURUHAN',
         '-',
-        'unit',
+        '-',
         String(totalOpening),
         totalIn > 0 ? `+${totalIn}` : '0',
         totalOut > 0 ? `-${totalOut}` : '0',
         String(totalClosing),
+        formatIdr(totalEstimatedOutValue),
         `${overview.summary.activeItems} aktif`,
       ],
       overview.items.length,
@@ -232,6 +244,80 @@ export function buildCanteenSalesReportPdf(
         },
       );
     });
+    doc.y += 14;
+  }
+
+  // Bagian 2B: Riwayat Transaksi Pembayaran Kasir Kantin (jika tersedia)
+  const sales = overview.sales ?? [];
+  if (sales.length > 0) {
+    doc.drawSectionTitle(
+      'Transaksi Pembayaran Kasir Kantin',
+      `${sales.length} struk · Total ${formatIdr(totalRevenue)}`,
+    );
+
+    const saleCols: TableColumn[] = [
+      { label: 'Kode Struk', width: 85 },
+      { label: 'Waktu', width: 115 },
+      { label: 'Nama Pelanggan', width: 140 },
+      { label: 'Rincian Produk', width: 195 },
+      { label: 'Metode', width: 65 },
+      { label: 'Total', width: 90, align: 'right' },
+      { label: 'Kasir', width: 80 },
+    ];
+    drawTableHeader(doc, saleCols);
+
+    sales.forEach((sale, idx) => {
+      const itemsText = sale.items.map((l) => `${l.itemName} x${l.quantity}`).join(', ') || '-';
+      const methodLabel =
+        sale.paymentMethod === 'cash'
+          ? 'Tunai'
+          : sale.paymentMethod === 'qris'
+            ? 'QRIS'
+            : 'Transfer';
+
+      drawTableRow(
+        doc,
+        saleCols,
+        [
+          sale.receiptCode,
+          `${sale.saleDate} | ${formatJakartaDateTime(sale.createdAt).split(' ').slice(-2).join(' ')}`,
+          sale.customerName,
+          itemsText,
+          methodLabel,
+          formatIdr(sale.totalAmount),
+          sale.cashierName ?? 'Admin',
+        ],
+        idx,
+        {
+          colFonts: ['F2', 'F1', 'F2', 'F1', 'F1', 'F2', 'F1'],
+          colColors: [
+            '#1d4ed8',
+            '#475569',
+            '#0f172a',
+            '#334155',
+            '#475569',
+            '#047857',
+            '#475569',
+          ],
+        },
+      );
+    });
+
+    drawTableRow(
+      doc,
+      saleCols,
+      [
+        'TOTAL OMZET',
+        '-',
+        `${sales.length} pelanggan`,
+        '-',
+        '-',
+        formatIdr(totalRevenue),
+        '-',
+      ],
+      sales.length,
+      { isTotalRow: true },
+    );
     doc.y += 14;
   }
 
@@ -300,7 +386,7 @@ export function buildCanteenSalesReportPdf(
   }
 
   const streams = doc.buildPageStreams(
-    `SOB.7 Mini Soccer - Laporan Kantin (${periodLabel}) - Tanpa Alur Pembayaran`,
+    `SOB.7 Mini Soccer - Laporan Penjualan & Stok Kantin (${periodLabel})`,
   );
   return serializePdfFromStreams(streams);
 }

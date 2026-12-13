@@ -7,6 +7,7 @@ import {
   adjustCanteenStock,
   adjustWaterStock,
   createCanteenItem,
+  createCanteenSale,
   updateCanteenItem,
   updateWaterStockSettings,
   resetCanteenItemStock,
@@ -14,6 +15,8 @@ import {
   deleteCanteenItem,
   resetWaterStock,
   type CanteenItemRecord,
+  type CanteenSalePaymentMethod,
+  type CanteenSaleRecord,
   type WaterStockState,
 } from './service';
 
@@ -35,6 +38,7 @@ export async function createCanteenItemAction(input: {
   name: string;
   category: string;
   unit: string;
+  unitPrice?: number;
   initialStock: number;
   minStock: number;
   notes?: string;
@@ -108,6 +112,7 @@ export async function updateCanteenItemAction(input: {
   name: string;
   category: string;
   unit: string;
+  unitPrice?: number;
   minStock: number;
   notes?: string;
   isActive?: boolean;
@@ -274,6 +279,26 @@ export async function deleteCanteenItemAction(input: {
   return executeInventoryMutation(
     (actor, meta) => deleteCanteenItem(actor, input, meta),
     (data) => `Barang "${data.name}" berhasil dihapus dari daftar kantin.`,
+  );
+}
+
+export async function createCanteenSaleAction(input: {
+  customerName: string;
+  paymentMethod: CanteenSalePaymentMethod;
+  paidAmount?: number;
+  notes?: string;
+  stockDate?: string;
+  items: Array<{ itemId: string; quantity: number }>;
+}): Promise<
+  InventoryActionResult<{
+    sale: CanteenSaleRecord;
+    updatedItems: CanteenItemRecord[];
+  }>
+> {
+  return executeInventoryMutation(
+    (actor, meta) => createCanteenSale(actor, input, meta),
+    (data) =>
+      `Pembayaran struk ${data.sale.receiptCode} (${data.sale.customerName}) berhasil dicatat.`,
   );
 }
 

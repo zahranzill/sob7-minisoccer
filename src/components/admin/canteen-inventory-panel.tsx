@@ -6,29 +6,35 @@ import {
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
+  Banknote,
   CalendarDays,
   Camera,
-  CheckCircle2,
   FileDown,
   ImageIcon,
+  Minus,
   Package,
   Pencil,
+  Printer,
   RotateCcw,
+  ShoppingCart,
   Trash2,
   Plus,
   Search,
   Sparkles,
   Store,
+  User,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { addIsoDays, formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
+import { addIsoDays, formatIdr, formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
 import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
 import { InventoryDateBar } from '@/components/admin/inventory-date-bar';
+import { CanteenThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
 import {
   adjustCanteenStockAction,
   createCanteenItemAction,
+  createCanteenSaleAction,
   updateCanteenItemAction,
   resetCanteenItemStockAction,
   resetAllCanteenStockAction,
@@ -38,6 +44,8 @@ import type {
   CanteenInventoryOverview,
   CanteenItemRecord,
   CanteenMovementType,
+  CanteenSalePaymentMethod,
+  CanteenSaleRecord,
 } from '@/modules/inventory/service';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -268,7 +276,19 @@ function CanteenPhotoField({
   );
 }
 
-export function CanteenInventoryPanel({ overview }: { overview: CanteenInventoryOverview }) {
+export interface CanteenVenueInfo {
+  name?: string;
+  address?: string;
+  whatsappNumber?: string;
+}
+
+export function CanteenInventoryPanel({
+  overview,
+  venueInfo,
+}: {
+  overview: CanteenInventoryOverview;
+  venueInfo?: CanteenVenueInfo;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -276,10 +296,18 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
     source: CanteenInventoryOverview;
     items: CanteenItemRecord[];
   } | null>(null);
+  const [salesOverride, setSalesOverride] = useState<{
+    source: CanteenInventoryOverview;
+    sales: CanteenSaleRecord[];
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<StockFilter>('all');
 
   const items = itemsOverride?.source === overview ? itemsOverride.items : overview.items;
+  const sales = useMemo(
+    () => (salesOverride?.source === overview ? salesOverride.sales : (overview.sales ?? [])),
+    [salesOverride, overview],
+  );
   const fallbackToday = new Date().toISOString().slice(0, 10);
   const selectedDate = overview.selectedDate ?? fallbackToday;
   const todayDate = overview.todayDate ?? selectedDate;
@@ -298,6 +326,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState('Minuman');
   const [newUnit, setNewUnit] = useState('botol');
+  const [newUnitPrice, setNewUnitPrice] = useState('0');
   const [newInitialStock, setNewInitialStock] = useState('0');
   const [newMinStock, setNewMinStock] = useState('5');
   const [newNotes, setNewNotes] = useState('');
@@ -318,6 +347,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
   const [editName, setEditName] = useState('');
   const [editCategory, setEditCategory] = useState('Minuman');
   const [editUnit, setEditUnit] = useState('pcs');
+  const [editUnitPrice, setEditUnitPrice] = useState('0');
   const [editMinStock, setEditMinStock] = useState('5');
   const [editNotes, setEditNotes] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
@@ -327,6 +357,18 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
 
   // Preview foto produk
   const [photoPreviewTarget, setPhotoPreviewTarget] = useState<CanteenItemRecord | null>(null);
+
+  // Kasir Penjualan & Pembayaran Kantin state
+  const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
+  const [quickAddItemId, setQuickAddItemId] = useState('');
+  const [saleCustomerName, setSaleCustomerName] = useState('');
+  const [salePaymentMethod, setSalePaymentMethod] = useState<CanteenSalePaymentMethod>('cash');
+  const [salePaidInput, setSalePaidInput] = useState('');
+  const [saleNotes, setSaleNotes] = useState('');
+  const [receiptSaleTarget, setReceiptSaleTarget] = useState<{
+    sale: CanteenSaleRecord;
+    justPaidMessage?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -373,14 +415,87 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
       return stock > 0 && stock <= i.minStock;
     }).length;
     const outOfStockCount = active.filter((i) => getEffectiveStock(i) === 0).length;
+    const todayRevenue = sales.reduce((sum, s) => sum + s.totalAmount, 0);
     return {
       activeItems: active.length,
       totalUnits,
       openingUnits,
       lowStockCount,
       outOfStockCount,
+      todayRevenue,
+      todayTransactionsCount: sales.length,
     };
-  }, [items]);
+  }, [items, sales]);
+
+  const sellableItems = useMemo(
+    () => items.filter((item) => item.isActive && item.currentStock > 0),
+    [items],
+  );
+
+  const cartLines = useMemo(() => {
+    const itemById = new Map(items.map((item) => [item.id, item]));
+    return Object.entries(cartQuantities)
+      .map(([itemId, qty]) => {
+        const item = itemById.get(itemId);
+        if (!item || !item.isActive || item.currentStock <= 0 || qty <= 0) return null;
+        const clampedQty = Math.min(qty, item.currentStock);
+        const unitPrice = item.unitPrice ?? 0;
+        return {
+          item,
+          quantity: clampedQty,
+          unitPrice,
+          subtotal: unitPrice * clampedQty,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  }, [items, cartQuantities]);
+
+  const cartTotalAmount = useMemo(
+    () => cartLines.reduce((sum, line) => sum + line.subtotal, 0),
+    [cartLines],
+  );
+  const cartTotalUnits = useMemo(
+    () => cartLines.reduce((sum, line) => sum + line.quantity, 0),
+    [cartLines],
+  );
+  const parsedCashPaid =
+    salePaymentMethod === 'cash' && salePaidInput.trim() !== ''
+      ? Math.max(0, Math.floor(Number(salePaidInput) || 0))
+      : cartTotalAmount;
+  const cashShortfall =
+    salePaymentMethod === 'cash' && parsedCashPaid < cartTotalAmount
+      ? cartTotalAmount - parsedCashPaid
+      : 0;
+  const cashChangeAmount =
+    salePaymentMethod === 'cash' ? Math.max(0, parsedCashPaid - cartTotalAmount) : 0;
+
+  function addItemToCart(item: CanteenItemRecord) {
+    if (!item.isActive || item.currentStock <= 0) {
+      toast.error(`Stok "${item.name}" sedang kosong.`);
+      return;
+    }
+    setCartQuantities((prev) => {
+      const currentQty = prev[item.id] ?? 0;
+      if (currentQty >= item.currentStock) {
+        toast.warning(`Maksimal sesuai stok tersedia (${item.currentStock} ${item.unit}).`);
+        return prev;
+      }
+      return { ...prev, [item.id]: currentQty + 1 };
+    });
+  }
+
+  function updateCartItemQty(item: CanteenItemRecord, nextQty: number) {
+    if (nextQty <= 0) {
+      setCartQuantities((prev) => {
+        const copy = { ...prev };
+        delete copy[item.id];
+        return copy;
+      });
+      return;
+    }
+    const clamped = Math.min(nextQty, item.currentStock);
+    setCartQuantities((prev) => ({ ...prev, [item.id]: clamped }));
+  }
 
   function openAdjustDialog(item: CanteenItemRecord, mode: CanteenMovementType) {
     setAdjustTarget({ item, mode });
@@ -394,12 +509,77 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
     setEditName(item.name);
     setEditCategory(item.category);
     setEditUnit(item.unit);
+    setEditUnitPrice(String(item.unitPrice ?? 0));
     setEditMinStock(String(item.minStock));
     setEditNotes(item.notes ?? '');
     setEditIsActive(item.isActive);
     setEditPhotoFile(null);
     setEditPhotoPreview(null);
     setEditRemovePhoto(false);
+  }
+
+  function handleSaleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (cartLines.length === 0) {
+      toast.error('Pilih minimal 1 produk untuk dijual.');
+      return;
+    }
+    const cleanCustomer = saleCustomerName.trim();
+    if (!cleanCustomer) {
+      toast.error('Masukkan nama pelanggan terlebih dahulu agar muncul di struk.');
+      return;
+    }
+    if (salePaymentMethod === 'cash' && parsedCashPaid < cartTotalAmount) {
+      toast.error(`Uang diterima kurang ${formatIdr(cartTotalAmount - parsedCashPaid)}.`);
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await createCanteenSaleAction({
+        customerName: cleanCustomer,
+        paymentMethod: salePaymentMethod,
+        paidAmount: salePaymentMethod === 'cash' ? parsedCashPaid : cartTotalAmount,
+        notes: saleNotes.trim() || undefined,
+        ...(activeStockDateParam ? { stockDate: activeStockDateParam } : {}),
+        items: cartLines.map((line) => ({
+          itemId: line.item.id,
+          quantity: line.quantity,
+        })),
+      });
+
+      if (!res.ok || !res.data) {
+        toast.error(res.error ?? 'Gagal mencatat pembayaran kantin.');
+        return;
+      }
+
+      const { sale, updatedItems } = res.data;
+      const updatedMap = new Map(updatedItems.map((u) => [u.id, u]));
+      setItemsOverride((prev) => {
+        const base = prev?.source === overview ? prev.items : overview.items;
+        return {
+          source: overview,
+          items: base.map((item) => updatedMap.get(item.id) ?? item),
+        };
+      });
+      setSalesOverride((prev) => {
+        const base = prev?.source === overview ? prev.sales : (overview.sales ?? []);
+        return {
+          source: overview,
+          sales: [sale, ...base],
+        };
+      });
+
+      setCartQuantities({});
+      setSaleCustomerName('');
+      setSalePaidInput('');
+      setSaleNotes('');
+      setReceiptSaleTarget({
+        sale,
+        justPaidMessage: res.message ?? `Pembayaran ${sale.receiptCode} berhasil disimpan.`,
+      });
+      toast.success(res.message ?? 'Pembayaran kantin berhasil dicatat.');
+      router.refresh();
+    });
   }
 
   function handleCreateSubmit(e: React.FormEvent) {
@@ -409,6 +589,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         name: newName,
         category: newCategory,
         unit: newUnit,
+        unitPrice: Number(newUnitPrice || 0),
         initialStock: Number(newInitialStock || 0),
         minStock: Number(newMinStock || 0),
         notes: newNotes.trim() || undefined,
@@ -446,6 +627,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
       }
       setCreateOpen(false);
       setNewName('');
+      setNewUnitPrice('0');
       setNewInitialStock('0');
       setNewMinStock('5');
       setNewNotes('');
@@ -496,6 +678,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         name: editName,
         category: editCategory,
         unit: editUnit,
+        unitPrice: Number(editUnitPrice || 0),
         minStock: Number(editMinStock || 0),
         notes: editNotes.trim() || undefined,
         isActive: editIsActive,
@@ -669,12 +852,12 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
           : 'bg-slate-100 text-slate-600',
     },
     {
-      label: isHistoricalDate ? 'Mutasi Tanggal Dipilih' : 'Mutasi Hari Ini',
-      value: `+${overview.summary.todayInCount} / -${overview.summary.todayOutCount}`,
-      sub: 'Masuk vs terjual/berkurang',
+      label: isHistoricalDate ? 'Omzet Tanggal Dipilih' : 'Omzet Penjualan Hari Ini',
+      value: formatIdr(computedSummary.todayRevenue),
+      sub: `${computedSummary.todayTransactionsCount} struk · +${overview.summary.todayInCount} / -${overview.summary.todayOutCount} unit`,
       icon: Sparkles,
-      tone: 'border-slate-200 bg-white text-slate-900',
-      iconTone: 'bg-sky-50 text-sky-600',
+      tone: 'border-emerald-200 bg-emerald-50/40 text-slate-900',
+      iconTone: 'bg-emerald-100 text-emerald-700',
     },
   ];
 
@@ -722,17 +905,17 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         </div>
       ) : null}
 
-      {/* Info Mode Non-Pembayaran */}
+      {/* Info Kasir & Pembayaran Kantin */}
       <div className="flex flex-col gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
+          <ShoppingCart className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
           <div className="text-xs leading-relaxed text-slate-700 sm:text-sm">
             <p className="font-bold text-slate-900">
-              Mode Pencatatan Stok Kantin (Tanpa Pembayaran)
+              Kasir Penjualan &amp; Pengelolaan Stok Kantin
             </p>
             <p>
-              Gunakan halaman ini khusus untuk mencatat input barang baru, penambahan barang masuk,
-              dan pengurangan stok saat barang terjual atau berkurang.
+              Atur harga per produk, pilih barang yang dibeli pelanggan agar otomatis terjumlahkan,
+              isi nama pelanggan, lalu selesaikan pembayaran dan cetak struk thermal.
             </p>
           </div>
         </div>
@@ -783,6 +966,304 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
         })}
       </div>
 
+      {/* Kasir Penjualan & Pembayaran Kantin (POS) */}
+      <div
+        data-testid="canteen-pos-section"
+        className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-5"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+              <Banknote className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Kasir Penjualan &amp; Pembayaran Kantin
+              </h2>
+              <p className="text-xs text-slate-500">
+                Klik <strong>+ Jual</strong> di daftar produk atau pilih dari menu di bawah, lalu
+                cetak struk thermal setelah pembayaran.
+              </p>
+            </div>
+          </div>
+          {cartLines.length > 0 ? (
+            <Badge className="bg-blue-600 text-xs font-bold text-white">
+              {cartTotalUnits} item &middot; {formatIdr(cartTotalAmount)}
+            </Badge>
+          ) : null}
+        </div>
+
+        <form onSubmit={handleSaleSubmit} className="grid gap-5 lg:grid-cols-12">
+          {/* Kolom Kiri: Pilih & Keranjang Produk */}
+          <div className="space-y-3 lg:col-span-7">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <Field className="flex-1">
+                <FieldLabel htmlFor="canteen-pos-select">Tambah Produk ke Keranjang</FieldLabel>
+                <select
+                  id="canteen-pos-select"
+                  disabled={isFutureDate || sellableItems.length === 0}
+                  value={quickAddItemId}
+                  onChange={(e) => setQuickAddItemId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
+                >
+                  <option value="">
+                    {sellableItems.length === 0
+                      ? 'Belum ada produk aktif dengan stok tersedia'
+                      : '-- Pilih produk untuk dijual --'}
+                  </option>
+                  {sellableItems.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} — {formatIdr(item.unitPrice ?? 0)} / {item.unit} (Stok{' '}
+                      {item.currentStock})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isFutureDate || !quickAddItemId}
+                onClick={() => {
+                  const found = items.find((i) => i.id === quickAddItemId);
+                  if (found) addItemToCart(found);
+                }}
+                className="border-blue-300 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100"
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Tambah Produk
+              </Button>
+            </div>
+
+            {cartLines.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-xs text-slate-500">
+                Belum ada produk dipilih. Klik tombol <strong>+ Jual</strong> pada tabel daftar
+                produk di bawah atau pilih produk dari daftar di atas.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/40">
+                {cartLines.map(({ item, quantity, unitPrice, subtotal }) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:flex-nowrap"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {formatIdr(unitPrice)} / {item.unit} &middot; Sisa stok{' '}
+                        {item.currentStock - quantity}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="outline"
+                        aria-label={`Kurangi ${item.name}`}
+                        onClick={() => updateCartItemQty(item, quantity - 1)}
+                        className="h-7 w-7 rounded-lg"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </Button>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={item.currentStock}
+                        aria-label={`Jumlah beli ${item.name}`}
+                        value={quantity}
+                        onChange={(e) => updateCartItemQty(item, Number(e.target.value) || 0)}
+                        className="h-7 w-14 text-center font-mono text-xs font-bold"
+                      />
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="outline"
+                        aria-label={`Tambah ${item.name}`}
+                        disabled={quantity >= item.currentStock}
+                        onClick={() => updateCartItemQty(item, quantity + 1)}
+                        className="h-7 w-7 rounded-lg"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                    <div className="flex items-center gap-2 pl-1">
+                      <span className="min-w-[84px] text-right font-mono text-sm font-black text-slate-900">
+                        {formatIdr(subtotal)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Hapus ${item.name} dari keranjang`}
+                        onClick={() => updateCartItemQty(item, 0)}
+                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between bg-blue-50/70 px-3.5 py-2.5">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Total Belanja ({cartTotalUnits} item)
+                  </span>
+                  <span
+                    data-testid="canteen-pos-total"
+                    className="font-display text-lg font-black text-blue-700"
+                  >
+                    {formatIdr(cartTotalAmount)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Kolom Kanan: Nama Pelanggan, Pembayaran & Cetak Struk */}
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 lg:col-span-5">
+            <Field>
+              <FieldLabel htmlFor="canteen-sale-customer">
+                Nama Pelanggan (tampil di struk) *
+              </FieldLabel>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  id="canteen-sale-customer"
+                  value={saleCustomerName}
+                  onChange={(e) => setSaleCustomerName(e.target.value)}
+                  placeholder="Contoh: Tim Garuda / Budi"
+                  disabled={isFutureDate}
+                  className="bg-white pl-9"
+                />
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {['Pelanggan Umum', 'Pemain Arena'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={isFutureDate}
+                    onClick={() => setSaleCustomerName(preset)}
+                    className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </Field>
+
+            <Field>
+              <FieldLabel>Metode Pembayaran</FieldLabel>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'cash', label: 'Tunai' },
+                    { id: 'transfer', label: 'Transfer' },
+                    { id: 'qris', label: 'QRIS' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isFutureDate}
+                    onClick={() => setSalePaymentMethod(opt.id)}
+                    className={cn(
+                      'rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors',
+                      salePaymentMethod === opt.id
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </Field>
+
+            {salePaymentMethod === 'cash' ? (
+              <div className="space-y-1.5">
+                <Field>
+                  <FieldLabel htmlFor="canteen-sale-paid">
+                    Uang Diterima (Rp) — kosongkan jika uang pas
+                  </FieldLabel>
+                  <Input
+                    id="canteen-sale-paid"
+                    type="number"
+                    min={0}
+                    step={500}
+                    disabled={isFutureDate}
+                    value={salePaidInput}
+                    onChange={(e) => setSalePaidInput(e.target.value)}
+                    placeholder={
+                      cartTotalAmount > 0 ? `Uang Pas: ${cartTotalAmount}` : 'Nominal bayar'
+                    }
+                    className="bg-white font-mono text-sm font-bold"
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    disabled={cartTotalAmount <= 0 || isFutureDate}
+                    onClick={() => setSalePaidInput('')}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 disabled:opacity-50"
+                  >
+                    Uang Pas
+                  </button>
+                  {[20_000, 50_000, 100_000].map((nom) => (
+                    <button
+                      key={nom}
+                      type="button"
+                      disabled={cartTotalAmount <= 0 || isFutureDate}
+                      onClick={() => setSalePaidInput(String(nom))}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 disabled:opacity-50"
+                    >
+                      {formatIdr(nom)}
+                    </button>
+                  ))}
+                </div>
+                {cartLines.length > 0 ? (
+                  <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
+                    <span className="font-semibold text-slate-600">
+                      {cashShortfall > 0 ? 'Kurang Bayar' : 'Kembalian'}
+                    </span>
+                    <span
+                      className={cn(
+                        'font-mono font-black',
+                        cashShortfall > 0 ? 'text-rose-600' : 'text-emerald-700',
+                      )}
+                    >
+                      {cashShortfall > 0 ? formatIdr(cashShortfall) : formatIdr(cashChangeAmount)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <Field>
+              <FieldLabel htmlFor="canteen-sale-notes">Catatan Struk (Opsional)</FieldLabel>
+              <Input
+                id="canteen-sale-notes"
+                value={saleNotes}
+                onChange={(e) => setSaleNotes(e.target.value)}
+                placeholder="Contoh: Es batu tambahan"
+                disabled={isFutureDate}
+                className="bg-white"
+              />
+            </Field>
+
+            <Button
+              type="submit"
+              disabled={
+                isPending ||
+                isFutureDate ||
+                cartLines.length === 0 ||
+                !saleCustomerName.trim() ||
+                cashShortfall > 0
+              }
+              className="h-10 w-full bg-emerald-600 text-sm font-black text-white shadow-sm hover:bg-emerald-700"
+            >
+              <Printer className="mr-2 h-4 w-4" />
+              {isPending ? 'Memproses...' : `Bayar & Cetak Struk (${formatIdr(cartTotalAmount)})`}
+            </Button>
+          </div>
+        </form>
+      </div>
+
       {/* Pencarian & Filter */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -829,18 +1310,19 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
             <TableHeader>
               <TableRow className="bg-slate-50/80">
                 <TableHead>Barang</TableHead>
+                <TableHead>Harga</TableHead>
                 <TableHead>Kategori</TableHead>
                 <TableHead>
                   {isHistoricalDate ? `Stok (${formattedSelectedDate})` : 'Stok Hari Ini'}
                 </TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Kelola Stok</TableHead>
+                <TableHead className="text-right">Kelola &amp; Jual</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredItems.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-sm text-slate-500">
+                  <TableCell colSpan={6} className="py-10 text-center text-sm text-slate-500">
                     {items.length === 0
                       ? 'Belum ada barang kantin. Klik "Input Barang Baru" untuk mulai mencatat stok.'
                       : 'Tidak ada barang yang sesuai dengan pencarian atau filter ini.'}
@@ -890,6 +1372,12 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                           </div>
                         </div>
                       </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <span className="font-mono text-sm font-extrabold text-slate-900">
+                          {formatIdr(item.unitPrice ?? 0)}
+                        </span>
+                        <span className="ml-1 text-[11px] text-slate-400">/{item.unit}</span>
+                      </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="border-slate-200 bg-slate-50">
                           {item.category}
@@ -932,6 +1420,19 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-wrap justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!item.isActive || item.currentStock <= 0 || isFutureDate}
+                            aria-label={`Jual ${item.name}`}
+                            className="bg-blue-600 font-bold text-white hover:bg-blue-700"
+                            onClick={() => addItemToCart(item)}
+                          >
+                            <ShoppingCart className="mr-1 h-3.5 w-3.5" />
+                            {(cartQuantities[item.id] ?? 0) > 0
+                              ? `+ Jual (${cartQuantities[item.id]})`
+                              : '+ Jual'}
+                          </Button>
                           <Button
                             type="button"
                             size="sm"
@@ -994,6 +1495,113 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                     </TableRow>
                   );
                 })
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Riwayat Transaksi & Struk Pembayaran Kantin */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Printer className="h-4 w-4 text-blue-600" />
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Riwayat Transaksi &amp; Struk Kantin ({formattedSelectedDate})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Daftar pembayaran pelanggan di kasir kantin. Klik Cetak Struk untuk mencetak ulang
+                struk thermal.
+              </p>
+            </div>
+          </div>
+          <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800">
+            {sales.length} transaksi &middot; {formatIdr(computedSummary.todayRevenue)}
+          </Badge>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-slate-200">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-slate-50/80">
+                <TableHead>Kode &amp; Waktu</TableHead>
+                <TableHead>Pelanggan</TableHead>
+                <TableHead>Produk Dibeli</TableHead>
+                <TableHead>Pembayaran</TableHead>
+                <TableHead className="text-right">Struk Thermal</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sales.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-slate-500">
+                    Belum ada transaksi pembayaran kantin pada tanggal {formattedSelectedDate}.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                sales.map((sale) => (
+                  <TableRow key={sale.id}>
+                    <TableCell className="whitespace-nowrap">
+                      <p className="font-mono text-xs font-extrabold text-blue-700">
+                        {sale.receiptCode}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatJakartaDateTime(sale.createdAt)}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <p className="font-bold text-slate-900">{sale.customerName}</p>
+                      <p className="text-[11px] text-slate-500">
+                        Kasir: {sale.cashierName || 'Admin'}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-xs text-slate-700">
+                      <div className="space-y-0.5">
+                        {sale.items.map((line) => (
+                          <div key={line.id}>
+                            <span className="font-semibold">{line.itemName}</span>{' '}
+                            <span className="text-slate-500">
+                              ({line.quantity} {line.itemUnit} &times; {formatIdr(line.unitPrice)})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      {sale.notes ? (
+                        <p className="mt-0.5 text-[11px] text-slate-400">Catatan: {sale.notes}</p>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <p className="font-mono text-sm font-black text-emerald-700">
+                        {formatIdr(sale.totalAmount)}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {sale.paymentMethod === 'cash'
+                          ? `Tunai · Bayar ${formatIdr(sale.paidAmount)}${
+                              sale.changeAmount > 0
+                                ? ` · Kembali ${formatIdr(sale.changeAmount)}`
+                                : ''
+                            }`
+                          : sale.paymentMethod === 'qris'
+                            ? 'QRIS Kasir'
+                            : 'Transfer Bank'}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Cetak struk ${sale.receiptCode}`}
+                        onClick={() => setReceiptSaleTarget({ sale })}
+                        className="border-blue-300 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100"
+                      >
+                        <Printer className="mr-1.5 h-3.5 w-3.5" />
+                        Cetak Struk
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
               )}
             </TableBody>
           </Table>
@@ -1167,7 +1775,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
           <DialogHeader>
             <DialogTitle>Input Barang Kantin Baru</DialogTitle>
             <DialogDescription>
-              Tambahkan barang baru beserta stok awal tanpa pencatatan pembayaran.
+              Tambahkan produk baru beserta harga satuan dan stok awal di kantin.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateSubmit} className="space-y-4">
@@ -1215,7 +1823,20 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
               </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
+              <Field>
+                <FieldLabel htmlFor="canteen-new-price">Harga Satuan (Rp) *</FieldLabel>
+                <Input
+                  id="canteen-new-price"
+                  type="number"
+                  min={0}
+                  step={500}
+                  required
+                  value={newUnitPrice}
+                  onChange={(e) => setNewUnitPrice(e.target.value)}
+                  placeholder="5000"
+                />
+              </Field>
               <Field>
                 <FieldLabel htmlFor="canteen-new-stock">Stok Awal *</FieldLabel>
                 <Input
@@ -1229,7 +1850,7 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="canteen-new-min">Batas Stok Menipis</FieldLabel>
+                <FieldLabel htmlFor="canteen-new-min">Stok Min</FieldLabel>
                 <Input
                   id="canteen-new-min"
                   type="number"
@@ -1430,17 +2051,31 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
                 </select>
               </Field>
             </div>
-            <Field>
-              <FieldLabel htmlFor="canteen-edit-min">Batas Stok Menipis</FieldLabel>
-              <Input
-                id="canteen-edit-min"
-                type="number"
-                min={0}
-                step={1}
-                value={editMinStock}
-                onChange={(e) => setEditMinStock(e.target.value)}
-              />
-            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="canteen-edit-price">Harga Satuan (Rp) *</FieldLabel>
+                <Input
+                  id="canteen-edit-price"
+                  type="number"
+                  min={0}
+                  step={500}
+                  required
+                  value={editUnitPrice}
+                  onChange={(e) => setEditUnitPrice(e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="canteen-edit-min">Batas Stok Menipis</FieldLabel>
+                <Input
+                  id="canteen-edit-min"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={editMinStock}
+                  onChange={(e) => setEditMinStock(e.target.value)}
+                />
+              </Field>
+            </div>
             <Field>
               <FieldLabel htmlFor="canteen-edit-notes">Catatan</FieldLabel>
               <Input
@@ -1669,6 +2304,19 @@ export function CanteenInventoryPanel({ overview }: { overview: CanteenInventory
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Dialog Cetak Struk Thermal Kantin */}
+      <CanteenThermalReceiptDialog
+        open={Boolean(receiptSaleTarget)}
+        onOpenChange={(open) => {
+          if (!open) setReceiptSaleTarget(null);
+        }}
+        sale={receiptSaleTarget?.sale ?? null}
+        justPaidMessage={receiptSaleTarget?.justPaidMessage ?? null}
+        venueName={venueInfo?.name}
+        venueAddress={venueInfo?.address}
+        whatsappNumber={venueInfo?.whatsappNumber}
+      />
     </div>
   );
 }

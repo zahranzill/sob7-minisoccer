@@ -1,10 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { getAppPool } from '@/db/pool';
 import { withDbContext } from '@/db/context';
 import type { BookingStatus, PaymentStatus } from '@/db/types';
 import { writeAuditLog } from '@/lib/audit';
-import { addIsoDays } from '@/lib/format';
+import { addIsoDays, formatIdr } from '@/lib/format';
 import {
   detectSupportedImageMimeType,
   MAX_IMAGE_UPLOAD_BYTES,
@@ -36,6 +37,7 @@ export interface CanteenItemRecord {
   name: string;
   category: string;
   unit: string;
+  unitPrice?: number;
   currentStock: number;
   openingStock?: number;
   dayIn?: number;
@@ -50,6 +52,34 @@ export interface CanteenItemRecord {
   photoUpdatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type CanteenSalePaymentMethod = 'cash' | 'transfer' | 'qris';
+
+export interface CanteenSaleItemRecord {
+  id: string;
+  saleId: string;
+  itemId: string | null;
+  itemName: string;
+  itemUnit: string;
+  unitPrice: number;
+  quantity: number;
+  subtotal: number;
+}
+
+export interface CanteenSaleRecord {
+  id: string;
+  receiptCode: string;
+  customerName: string;
+  paymentMethod: CanteenSalePaymentMethod;
+  totalAmount: number;
+  paidAmount: number;
+  changeAmount: number;
+  notes: string | null;
+  saleDate: string;
+  cashierName: string | null;
+  createdAt: string;
+  items: CanteenSaleItemRecord[];
 }
 
 export interface CanteenMovementRecord {
@@ -76,6 +106,8 @@ export interface CanteenDailyRecapRow {
   closingUnits: number;
   movementCount: number;
   soldItemsCount: number;
+  revenue?: number;
+  transactionsCount?: number;
 }
 
 export interface CanteenInventoryOverview {
@@ -85,6 +117,7 @@ export interface CanteenInventoryOverview {
   todayDate?: string;
   items: CanteenItemRecord[];
   movements: CanteenMovementRecord[];
+  sales?: CanteenSaleRecord[];
   dailyRecap?: CanteenDailyRecapRow[];
   summary: {
     totalItems: number;
@@ -96,6 +129,8 @@ export interface CanteenInventoryOverview {
     outOfStockCount: number;
     todayInCount: number;
     todayOutCount: number;
+    todayRevenue?: number;
+    todayTransactionsCount?: number;
   };
 }
 
@@ -249,6 +284,12 @@ const createCanteenItemSchema = z.object({
   name: z.string().trim().min(2, 'Nama barang minimal 2 karakter').max(120),
   category: z.string().trim().min(2, 'Kategori minimal 2 karakter').max(60).default('Minuman'),
   unit: z.string().trim().min(1, 'Satuan barang wajib diisi').max(30).default('pcs'),
+  unitPrice: z.coerce
+    .number()
+    .int('Harga satuan harus bilangan bulat')
+    .min(0, 'Harga produk tidak boleh negatif')
+    .max(100_000_000)
+    .default(0),
   initialStock: z.coerce
     .number()
     .int('Stok awal harus bilangan bulat')
@@ -282,6 +323,12 @@ const updateCanteenItemSchema = z.object({
   name: z.string().trim().min(2, 'Nama barang minimal 2 karakter').max(120),
   category: z.string().trim().min(2, 'Kategori minimal 2 karakter').max(60),
   unit: z.string().trim().min(1, 'Satuan barang wajib diisi').max(30),
+  unitPrice: z.coerce
+    .number()
+    .int('Harga satuan harus bilangan bulat')
+    .min(0, 'Harga produk tidak boleh negatif')
+    .max(100_000_000)
+    .default(0),
   minStock: z.coerce
     .number()
     .int('Batas minimum harus bilangan bulat')
@@ -289,6 +336,35 @@ const updateCanteenItemSchema = z.object({
     .max(10_000),
   notes: z.string().trim().max(240).optional(),
   isActive: z.boolean().optional(),
+});
+
+const createCanteenSaleSchema = z.object({
+  customerName: z
+    .string()
+    .trim()
+    .min(1, 'Nama pelanggan wajib diisi agar tampil di struk')
+    .max(120, 'Nama pelanggan maksimal 120 karakter'),
+  paymentMethod: z.enum(['cash', 'transfer', 'qris']).default('cash'),
+  paidAmount: z.coerce
+    .number()
+    .int('Nominal bayar harus bilangan bulat')
+    .min(0, 'Nominal bayar tidak boleh negatif')
+    .max(1_000_000_000)
+    .optional(),
+  notes: z.string().trim().max(240).optional(),
+  stockDate: optionalStockDateField,
+  items: z
+    .array(
+      z.object({
+        itemId: z.string().uuid('ID produk kantin tidak valid'),
+        quantity: z.coerce
+          .number()
+          .int('Jumlah beli harus bilangan bulat')
+          .min(1, 'Jumlah beli minimal 1')
+          .max(100_000),
+      }),
+    )
+    .min(1, 'Pilih minimal 1 produk untuk dijual'),
 });
 
 const adjustWaterStockSchema = z.object({
@@ -536,7 +612,7 @@ export async function getCanteenInventoryOverview(
   const data = await withDbContext(
     { userId: actor.id, role: actor.role },
     async (client) => {
-      const [itemsRes, movementsRes, dailyAggRes] = await Promise.all([
+      const [itemsRes, movementsRes, dailyAggRes, salesRes, saleDailyAggRes] = await Promise.all([
         client.query<CanteenItemDbRow>(
           `SELECT ${CANTEEN_ITEM_SELECT_COLUMNS}
            FROM canteen_items
@@ -591,7 +667,102 @@ export async function getCanteenInventoryOverview(
            GROUP BY item_id, stock_date`,
           [querySinceDate],
         ),
+        client.query<{
+          id: string;
+          receipt_code: string;
+          customer_name: string;
+          payment_method: CanteenSalePaymentMethod;
+          total_amount: number;
+          paid_amount: number;
+          change_amount: number;
+          notes: string | null;
+          sale_date: string;
+          cashier_name: string | null;
+          created_at: Date;
+        }>(
+          `SELECT
+             id, receipt_code, customer_name, payment_method,
+             total_amount, paid_amount, change_amount, notes,
+             sale_date::text AS sale_date, cashier_name, created_at
+           FROM canteen_sales
+           WHERE sale_date >= $1::date AND sale_date <= $2::date
+           ORDER BY sale_date DESC, created_at DESC
+           LIMIT 200`,
+          [fromDate, toDate],
+        ),
+        client.query<{
+          sale_date: string;
+          revenue: number;
+          transactions_count: number;
+        }>(
+          `SELECT
+             sale_date::text AS sale_date,
+             COALESCE(SUM(total_amount), 0)::int AS revenue,
+             COUNT(*)::int AS transactions_count
+           FROM canteen_sales
+           WHERE sale_date >= $1::date
+           GROUP BY sale_date`,
+          [querySinceDate],
+        ),
       ]);
+
+      const saleIds = salesRes.rows.map((s) => s.id);
+      const saleItemsBySaleId = new Map<string, CanteenSaleItemRecord[]>();
+      if (saleIds.length > 0) {
+        const saleItemsRes = await client.query<{
+          id: string;
+          sale_id: string;
+          item_id: string | null;
+          item_name: string;
+          item_unit: string;
+          unit_price: number;
+          quantity: number;
+          subtotal: number;
+        }>(
+          `SELECT id, sale_id, item_id, item_name, item_unit, unit_price, quantity, subtotal
+           FROM canteen_sale_items
+           WHERE sale_id = ANY($1::uuid[])
+           ORDER BY created_at ASC, item_name ASC`,
+          [saleIds],
+        );
+        for (const line of saleItemsRes.rows) {
+          const list = saleItemsBySaleId.get(line.sale_id) ?? [];
+          list.push({
+            id: line.id,
+            saleId: line.sale_id,
+            itemId: line.item_id,
+            itemName: line.item_name,
+            itemUnit: line.item_unit,
+            unitPrice: Number(line.unit_price),
+            quantity: Number(line.quantity),
+            subtotal: Number(line.subtotal),
+          });
+          saleItemsBySaleId.set(line.sale_id, list);
+        }
+      }
+
+      const sales: CanteenSaleRecord[] = salesRes.rows.map((s) => ({
+        id: s.id,
+        receiptCode: s.receipt_code,
+        customerName: s.customer_name,
+        paymentMethod: s.payment_method,
+        totalAmount: Number(s.total_amount),
+        paidAmount: Number(s.paid_amount),
+        changeAmount: Number(s.change_amount),
+        notes: s.notes,
+        saleDate: s.sale_date,
+        cashierName: s.cashier_name,
+        createdAt: s.created_at.toISOString(),
+        items: saleItemsBySaleId.get(s.id) ?? [],
+      }));
+
+      const salesDayMap = new Map<string, { revenue: number; transactionsCount: number }>();
+      for (const agg of saleDailyAggRes.rows) {
+        salesDayMap.set(agg.sale_date, {
+          revenue: Number(agg.revenue),
+          transactionsCount: Number(agg.transactions_count),
+        });
+      }
 
       const rawItems: CanteenItemRecord[] = itemsRes.rows.map(toCanteenItemRecord);
 
@@ -683,6 +854,7 @@ export async function getCanteenInventoryOverview(
       const dailyRecap: CanteenDailyRecapRow[] = [];
       for (const d of enumerateIsoDatesDescending(toDate, 7)) {
         const dayStat = globalDayMap.get(d);
+        const saleStat = salesDayMap.get(d);
         const inUnits = dayStat?.inUnits ?? 0;
         const outUnits = dayStat?.outUnits ?? 0;
         const closingUnits = Math.max(0, cursorClosingUnits);
@@ -695,6 +867,8 @@ export async function getCanteenInventoryOverview(
           closingUnits,
           movementCount: dayStat?.movementCount ?? 0,
           soldItemsCount: dayStat?.soldItems.size ?? 0,
+          revenue: saleStat?.revenue ?? 0,
+          transactionsCount: saleStat?.transactionsCount ?? 0,
         });
         cursorClosingUnits = openingUnits;
       }
@@ -719,6 +893,8 @@ export async function getCanteenInventoryOverview(
 
       const todayInCount = items.reduce((sum, item) => sum + (item.dayIn ?? 0), 0);
       const todayOutCount = items.reduce((sum, item) => sum + (item.dayOut ?? 0), 0);
+      const todayRevenue = sales.reduce((sum, s) => sum + s.totalAmount, 0);
+      const todayTransactionsCount = sales.length;
 
       return {
         selectedDate,
@@ -727,6 +903,7 @@ export async function getCanteenInventoryOverview(
         todayDate,
         items,
         movements,
+        sales,
         dailyRecap,
         summary: {
           totalItems: items.length,
@@ -738,6 +915,8 @@ export async function getCanteenInventoryOverview(
           outOfStockCount,
           todayInCount,
           todayOutCount,
+          todayRevenue,
+          todayTransactionsCount,
         },
       };
     },
@@ -767,8 +946,16 @@ export async function createCanteenItem(
     };
   }
 
-  const { name, category, unit, initialStock, minStock, notes, stockDate: rawStockDate } =
-    parsed.data;
+  const {
+    name,
+    category,
+    unit,
+    unitPrice,
+    initialStock,
+    minStock,
+    notes,
+    stockDate: rawStockDate,
+  } = parsed.data;
   const dateCheck = resolveMutationStockDate(rawStockDate);
   if (!dateCheck.ok) {
     return {
@@ -796,11 +983,11 @@ export async function createCanteenItem(
 
         const insRes = await client.query<CanteenItemDbRow>(
           `INSERT INTO canteen_items (
-             name, category, unit, current_stock, min_stock, notes, is_active, created_by
+             name, category, unit, unit_price, current_stock, min_stock, notes, is_active, created_by
            )
-           VALUES ($1, $2, $3, $4, $5, $6, true, $7)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8)
            RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
-          [name, category, unit, initialStock, minStock, notes || null, actor.id],
+          [name, category, unit, unitPrice, initialStock, minStock, notes || null, actor.id],
         );
         const row = insRes.rows[0]!;
 
@@ -832,6 +1019,7 @@ export async function createCanteenItem(
               name: row.name,
               category: row.category,
               unit: row.unit,
+              unitPrice: row.unit_price,
               initialStock: row.current_stock,
               minStock: row.min_stock,
             },
@@ -1033,7 +1221,7 @@ export async function updateCanteenItem(
     };
   }
 
-  const { itemId, name, category, unit, minStock, notes, isActive } = parsed.data;
+  const { itemId, name, category, unit, unitPrice, minStock, notes, isActive } = parsed.data;
 
   try {
     return await withDbContext(
@@ -1044,12 +1232,13 @@ export async function updateCanteenItem(
           name: string;
           category: string;
           unit: string;
+          unit_price: number;
           current_stock: number;
           min_stock: number;
           notes: string | null;
           is_active: boolean;
         }>(
-          `SELECT id, name, category, unit, current_stock, min_stock, notes, is_active
+          `SELECT id, name, category, unit, unit_price, current_stock, min_stock, notes, is_active
            FROM canteen_items
            WHERE id = $1
            FOR UPDATE`,
@@ -1083,12 +1272,22 @@ export async function updateCanteenItem(
            SET name = $1,
                category = $2,
                unit = $3,
-               min_stock = $4,
-               notes = $5,
-               is_active = $6
-           WHERE id = $7
+               unit_price = $4,
+               min_stock = $5,
+               notes = $6,
+               is_active = $7
+           WHERE id = $8
            RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
-          [name, category, unit, minStock, notes ?? null, isActive ?? cur.is_active, itemId],
+          [
+            name,
+            category,
+            unit,
+            unitPrice,
+            minStock,
+            notes ?? null,
+            isActive ?? cur.is_active,
+            itemId,
+          ],
         );
         const updated = updRes.rows[0]!;
 
@@ -1103,6 +1302,7 @@ export async function updateCanteenItem(
               name: cur.name,
               category: cur.category,
               unit: cur.unit,
+              unitPrice: cur.unit_price,
               minStock: cur.min_stock,
               isActive: cur.is_active,
             },
@@ -1110,6 +1310,7 @@ export async function updateCanteenItem(
               name: updated.name,
               category: updated.category,
               unit: updated.unit,
+              unitPrice: updated.unit_price,
               minStock: updated.min_stock,
               isActive: updated.is_active,
             },
@@ -1643,13 +1844,14 @@ const resetWaterStockSchema = z
   .default({});
 
 const CANTEEN_ITEM_SELECT_COLUMNS =
-  'id, name, category, unit, current_stock, min_stock, notes, is_active, (photo_data IS NOT NULL) AS has_photo, photo_file_name, photo_updated_at, created_at, updated_at';
+  'id, name, category, unit, unit_price, current_stock, min_stock, notes, is_active, (photo_data IS NOT NULL) AS has_photo, photo_file_name, photo_updated_at, created_at, updated_at';
 
 type CanteenItemDbRow = {
   id: string;
   name: string;
   category: string;
   unit: string;
+  unit_price?: number | null;
   current_stock: number;
   min_stock: number;
   notes: string | null;
@@ -1673,6 +1875,7 @@ function toCanteenItemRecord(row: CanteenItemDbRow): CanteenItemRecord {
     name: row.name,
     category: row.category,
     unit: row.unit,
+    unitPrice: Math.max(0, Number(row.unit_price ?? 0)),
     currentStock: row.current_stock,
     minStock: row.min_stock,
     notes: row.notes,
@@ -1684,6 +1887,297 @@ function toCanteenItemRecord(row: CanteenItemDbRow): CanteenItemRecord {
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+function generateCanteenReceiptCode(): string {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const bytes = randomBytes(6);
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += alphabet[bytes[i]! % alphabet.length];
+  }
+  return `KNT-${suffix}`;
+}
+
+export async function createCanteenSale(
+  actor: AuthUser,
+  input: unknown,
+  meta: InventoryRequestMeta = {},
+  pool: Pool = getAppPool(),
+): Promise<InventoryServiceResult<{ sale: CanteenSaleRecord; updatedItems: CanteenItemRecord[] }>> {
+  const denied = assertInventoryAccess(actor);
+  if (denied) return denied;
+
+  const parsed = createCanteenSaleSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: parsed.error.issues[0]?.message ?? 'Data transaksi penjualan kantin tidak valid.',
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  const {
+    customerName,
+    paymentMethod,
+    paidAmount: rawPaidAmount,
+    notes,
+    stockDate: rawStockDate,
+    items: requestedLines,
+  } = parsed.data;
+
+  const dateCheck = resolveMutationStockDate(rawStockDate);
+  if (!dateCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: dateCheck.error,
+    };
+  }
+  const effectiveStockDate = dateCheck.stockDate;
+
+  const mergedQtyByItemId = new Map<string, number>();
+  for (const line of requestedLines) {
+    mergedQtyByItemId.set(line.itemId, (mergedQtyByItemId.get(line.itemId) ?? 0) + line.quantity);
+  }
+  const sortedItemIds = Array.from(mergedQtyByItemId.keys()).sort();
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const itemsRes = await client.query<CanteenItemDbRow>(
+        `SELECT ${CANTEEN_ITEM_SELECT_COLUMNS}
+         FROM canteen_items
+         WHERE id = ANY($1::uuid[])
+         ORDER BY id ASC
+         FOR UPDATE`,
+        [sortedItemIds],
+      );
+
+      const itemById = new Map(itemsRes.rows.map((r) => [r.id, r]));
+      const linePlans: Array<{
+        row: CanteenItemDbRow;
+        quantity: number;
+        unitPrice: number;
+        subtotal: number;
+        stockBefore: number;
+        stockAfter: number;
+      }> = [];
+
+      for (const itemId of sortedItemIds) {
+        const row = itemById.get(itemId);
+        const qty = mergedQtyByItemId.get(itemId) ?? 0;
+        if (!row) {
+          return {
+            ok: false as const,
+            status: 404,
+            code: 'ITEM_NOT_FOUND',
+            error: 'Salah satu produk kantin tidak ditemukan.',
+          };
+        }
+        if (!row.is_active) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'ITEM_INACTIVE',
+            error: `Produk "${row.name}" sedang nonaktif dan tidak dapat dijual.`,
+          };
+        }
+        if (qty > row.current_stock) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'INSUFFICIENT_STOCK',
+            error: `Stok "${row.name}" hanya tersisa ${row.current_stock} ${row.unit}, tidak cukup untuk ${qty} ${row.unit}.`,
+          };
+        }
+
+        const unitPrice = Math.max(0, Number(row.unit_price ?? 0));
+        const subtotal = unitPrice * qty;
+        linePlans.push({
+          row,
+          quantity: qty,
+          unitPrice,
+          subtotal,
+          stockBefore: row.current_stock,
+          stockAfter: row.current_stock - qty,
+        });
+      }
+
+      const totalAmount = linePlans.reduce((sum, l) => sum + l.subtotal, 0);
+      const effectivePaidAmount =
+        paymentMethod === 'cash' && rawPaidAmount !== undefined ? rawPaidAmount : totalAmount;
+
+      if (effectivePaidAmount < totalAmount) {
+        return {
+          ok: false as const,
+          status: 400,
+          code: 'INSUFFICIENT_PAYMENT',
+          error: `Nominal bayar (${formatIdr(effectivePaidAmount)}) kurang dari total belanja (${formatIdr(totalAmount)}).`,
+        };
+      }
+
+      const changeAmount = Math.max(0, effectivePaidAmount - totalAmount);
+      const receiptCode = generateCanteenReceiptCode();
+      const cleanNotes = notes?.trim() || null;
+
+      const saleRes = await client.query<{
+        id: string;
+        receipt_code: string;
+        customer_name: string;
+        payment_method: CanteenSalePaymentMethod;
+        total_amount: number;
+        paid_amount: number;
+        change_amount: number;
+        notes: string | null;
+        sale_date: string;
+        cashier_name: string | null;
+        created_at: Date;
+      }>(
+        `INSERT INTO canteen_sales (
+           receipt_code, customer_name, payment_method,
+           total_amount, paid_amount, change_amount,
+           notes, sale_date, cashier_id, cashier_name
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id, receipt_code, customer_name, payment_method,
+                   total_amount, paid_amount, change_amount, notes,
+                   sale_date::text AS sale_date, cashier_name, created_at`,
+        [
+          receiptCode,
+          customerName,
+          paymentMethod,
+          totalAmount,
+          effectivePaidAmount,
+          changeAmount,
+          cleanNotes,
+          effectiveStockDate,
+          actor.id,
+          actor.name,
+        ],
+      );
+      const saleRow = saleRes.rows[0]!;
+
+      const saleItems: CanteenSaleItemRecord[] = [];
+      const updatedItems: CanteenItemRecord[] = [];
+      const movementNote = cleanNotes
+        ? `Struk ${saleRow.receipt_code} · ${customerName} (${cleanNotes})`
+        : `Struk ${saleRow.receipt_code} · Pelanggan: ${customerName}`;
+
+      for (const plan of linePlans) {
+        const lineRes = await client.query<{
+          id: string;
+          sale_id: string;
+          item_id: string | null;
+          item_name: string;
+          item_unit: string;
+          unit_price: number;
+          quantity: number;
+          subtotal: number;
+        }>(
+          `INSERT INTO canteen_sale_items (
+             sale_id, item_id, item_name, item_unit, unit_price, quantity, subtotal
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, sale_id, item_id, item_name, item_unit, unit_price, quantity, subtotal`,
+          [
+            saleRow.id,
+            plan.row.id,
+            plan.row.name,
+            plan.row.unit,
+            plan.unitPrice,
+            plan.quantity,
+            plan.subtotal,
+          ],
+        );
+        const insertedLine = lineRes.rows[0]!;
+        saleItems.push({
+          id: insertedLine.id,
+          saleId: insertedLine.sale_id,
+          itemId: insertedLine.item_id,
+          itemName: insertedLine.item_name,
+          itemUnit: insertedLine.item_unit,
+          unitPrice: Number(insertedLine.unit_price),
+          quantity: Number(insertedLine.quantity),
+          subtotal: Number(insertedLine.subtotal),
+        });
+
+        const updItemRes = await client.query<CanteenItemDbRow>(
+          `UPDATE canteen_items
+           SET current_stock = $1
+           WHERE id = $2
+           RETURNING ${CANTEEN_ITEM_SELECT_COLUMNS}`,
+          [plan.stockAfter, plan.row.id],
+        );
+        updatedItems.push(toCanteenItemRecord(updItemRes.rows[0]!));
+
+        await client.query(
+          `INSERT INTO canteen_stock_movements (
+             item_id, movement_type, quantity, stock_before, stock_after,
+             reason, notes, created_by, stock_date, sale_id
+           )
+           VALUES ($1, 'OUT', $2, $3, $4, 'PENJUALAN', $5, $6, $7, $8)`,
+          [
+            plan.row.id,
+            plan.quantity,
+            plan.stockBefore,
+            plan.stockAfter,
+            movementNote,
+            actor.id,
+            effectiveStockDate,
+            saleRow.id,
+          ],
+        );
+      }
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'CANTEEN_SALE_CREATED',
+          entity: 'canteen_sales',
+          entityId: saleRow.id,
+          afterData: {
+            receiptCode: saleRow.receipt_code,
+            customerName: saleRow.customer_name,
+            paymentMethod: saleRow.payment_method,
+            totalAmount: saleRow.total_amount,
+            paidAmount: saleRow.paid_amount,
+            changeAmount: saleRow.change_amount,
+            itemCount: saleItems.length,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
+
+      return {
+        ok: true as const,
+        data: {
+          sale: {
+            id: saleRow.id,
+            receiptCode: saleRow.receipt_code,
+            customerName: saleRow.customer_name,
+            paymentMethod: saleRow.payment_method,
+            totalAmount: Number(saleRow.total_amount),
+            paidAmount: Number(saleRow.paid_amount),
+            changeAmount: Number(saleRow.change_amount),
+            notes: saleRow.notes,
+            saleDate: saleRow.sale_date,
+            cashierName: saleRow.cashier_name,
+            createdAt: saleRow.created_at.toISOString(),
+            items: saleItems,
+          },
+          updatedItems,
+        },
+      };
+    },
+    pool,
+  );
 }
 
 async function resetCanteenRowToZeroInTx(

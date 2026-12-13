@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildCanteenThermalReceiptData,
   buildThermalReceiptData,
   connectDesktopSerialPrinter,
   disconnectDesktopThermalPrinter,
+  formatCanteenEscPosReceipt,
   formatEscPosReceipt,
   formatEscPosTestPrint,
+  renderCanteenThermalReceiptHtml,
   renderThermalReceiptHtml,
   sendEscPosBytesToDesktopPrinter,
   type ThermalSerialPortLike,
 } from '@/lib/thermal-receipt';
 import type { AdminBookingItem } from '@/modules/admin/booking-service';
+import type { CanteenSaleRecord } from '@/modules/inventory/service';
 
 afterEach(async () => {
   await disconnectDesktopThermalPrinter();
@@ -158,5 +162,74 @@ describe('Thermal receipt formatting & desktop ESC/POS integration', () => {
     expect(sendRes).toEqual({ ok: true, via: 'serial' });
     expect(writtenChunks).toHaveLength(1);
     expect(writtenChunks[0]).toEqual(bytes);
+  });
+
+  it('membangun struk thermal kantin (58mm/80mm & ESC/POS) lengkap dengan nama pelanggan dan rincian belanja', () => {
+    const sampleSale: CanteenSaleRecord = {
+      id: 'sale-1',
+      receiptCode: 'KNT-8A9B2C',
+      customerName: 'Tim <Elang> FC',
+      paymentMethod: 'cash',
+      totalAmount: 26_000,
+      paidAmount: 50_000,
+      changeAmount: 24_000,
+      notes: 'Pakai es batu',
+      saleDate: '2026-12-13',
+      cashierName: 'Kasir Raka',
+      createdAt: '2026-12-13T06:15:00Z',
+      items: [
+        {
+          id: 'line-1',
+          saleId: 'sale-1',
+          itemId: 'item-1',
+          itemName: 'Pocari Sweat',
+          itemUnit: 'botol',
+          unitPrice: 8_000,
+          quantity: 2,
+          subtotal: 16_000,
+        },
+        {
+          id: 'line-2',
+          saleId: 'sale-1',
+          itemId: 'item-2',
+          itemName: 'Teh Pucuk',
+          itemUnit: 'botol',
+          unitPrice: 5_000,
+          quantity: 2,
+          subtotal: 10_000,
+        },
+      ],
+    };
+
+    const receipt = buildCanteenThermalReceiptData({
+      sale: sampleSale,
+      venueName: 'SOB.7 Mini Soccer',
+      venueAddress: 'Jl. Neglasari, Garut',
+      venuePhone: '6285284661686',
+    });
+
+    expect(receipt.receiptCode).toBe('KNT-8A9B2C');
+    expect(receipt.customerName).toBe('Tim <Elang> FC');
+    expect(receipt.paymentMethodLabel).toBe('Tunai di Kasir');
+    expect(receipt.totalAmount).toBe(26_000);
+    expect(receipt.changeAmount).toBe(24_000);
+
+    const html58 = renderCanteenThermalReceiptHtml(receipt, 58);
+    expect(html58).toContain('STRUK PEMBELIAN KANTIN');
+    expect(html58).toContain('KNT-8A9B2C');
+    expect(html58).toContain('Tim &lt;Elang&gt; FC');
+    expect(html58).not.toContain('Tim <Elang> FC');
+    expect(html58).toContain('Pocari Sweat');
+    expect(html58).toContain('*** LUNAS ***');
+
+    const bytes58 = formatCanteenEscPosReceipt(receipt, 58);
+    expect(bytes58[0]).toBe(0x1b);
+    expect(bytes58[1]).toBe(0x40);
+    expect(bytes58.slice(-4)).toEqual(new Uint8Array([0x1d, 0x56, 0x42, 0x03]));
+    const escText = Buffer.from(bytes58).toString('latin1');
+    expect(escText).toContain('STRUK PEMBELIAN KANTIN');
+    expect(escText).toContain('KNT-8A9B2C');
+    expect(escText).toContain('Tim <Elang> FC');
+    expect(escText).toContain('*** STATUS: LUNAS ***');
   });
 });
