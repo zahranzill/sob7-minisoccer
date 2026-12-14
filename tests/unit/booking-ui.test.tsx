@@ -1317,4 +1317,36 @@ describe('BookingReceiptCard & E-Ticket Export PNG', () => {
     expect(viewProofLink).toHaveAttribute('href', '/api/payments/pay-confirmed-proof-1/proof');
     expect(screen.getByAltText(/Bukti pembayaran TIX777/i)).toBeInTheDocument();
   });
+
+  it('menampilkan catatan admin / kasir pada kartu rincian tiket jika tercatat pada pembayaran', () => {
+    render(
+      <BookingReceiptCard
+        overview={{
+          ...sampleOverview,
+          payments: [
+            {
+              id: 'pay-cashier-note-1',
+              bookingId: 'bk-eticket-1',
+              type: 'DP',
+              method: 'cash',
+              provider: 'manual_cashier',
+              providerRef: 'WALKIN-TIX777',
+              amount: 200_000,
+              status: 'PAID',
+              paymentUrl: null,
+              expiresAt: null,
+              paidAt: '2026-12-09T10:05:00Z',
+              createdAt: '2026-12-09T09:58:00Z',
+              cashierNotes: 'Pelanggan bayar DP tunai, pelunasan via transfer saat check-in',
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Catatan Booking / Kasir')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('Pelanggan bayar DP tunai, pelunasan via transfer saat check-in').length,
+    ).toBeGreaterThanOrEqual(2);
+  });
 });

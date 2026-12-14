@@ -20,11 +20,12 @@ import {
   Wrench,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
+import { formatIdr, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
 import { NO_REFEREE_VALUE } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import { updateBookingRefereeAction, type AdminActionState } from '@/modules/admin/actions';
 import { recordFieldMaintenanceAction } from '@/modules/admin/operations-actions';
+import { computeRefereeFee, REFEREE_FEE_PER_HOUR } from '@/modules/admin/operations-constants';
 import type {
   FieldAndRefereeOverview,
   MaintenanceStatusLevel,
@@ -231,10 +232,11 @@ export function FieldOperationsCompactStrip({
             </span>
             <div>
               <h3 className="font-display text-base font-extrabold text-slate-900">
-                Jam Kerja Wasit
+                Jam Kerja &amp; Upah Wasit
               </h3>
               <p className="text-xs text-slate-500">
-                Akumulasi jam memimpin pertandingan (check-in / selesai)
+                Tarif {formatIdr(refereeSummary.feePerHour ?? REFEREE_FEE_PER_HOUR)} / jam
+                (check-in / selesai)
               </p>
             </div>
           </div>
@@ -249,14 +251,20 @@ export function FieldOperationsCompactStrip({
             <p className="mt-0.5 font-display text-lg font-extrabold text-slate-900">
               {formatHoursText(refereeSummary.todayHours)} jam
             </p>
-            <p className="text-[10px] text-slate-500">{refereeSummary.todayMatches} pertandingan</p>
+            <p className="text-[10px] font-semibold text-emerald-700">
+              {formatIdr(refereeSummary.todayFee ?? computeRefereeFee(refereeSummary.todayHours))} ·{' '}
+              {refereeSummary.todayMatches} laga
+            </p>
           </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
             <p className="text-[11px] font-medium text-slate-500">Bulan Ini</p>
             <p className="mt-0.5 font-display text-lg font-extrabold text-slate-900">
               {formatHoursText(refereeSummary.monthHours)} jam
             </p>
-            <p className="text-[10px] text-slate-500">{refereeSummary.monthMatches} pertandingan</p>
+            <p className="text-[10px] font-semibold text-emerald-700">
+              {formatIdr(refereeSummary.monthFee ?? computeRefereeFee(refereeSummary.monthHours))} ·{' '}
+              {refereeSummary.monthMatches} laga
+            </p>
           </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
             <p className="text-[11px] font-medium text-slate-500">Belum Ada Wasit</p>
@@ -295,7 +303,10 @@ export function FieldOperationsCompactStrip({
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-extrabold text-blue-700">
-                      {formatHoursText(ref.totalHours)} jam
+                      {formatHoursText(ref.totalHours)} jam ·{' '}
+                      <span className="text-emerald-700">
+                        {formatIdr(ref.totalFee ?? computeRefereeFee(ref.totalHours))}
+                      </span>
                     </p>
                     <p className="text-[10px] text-slate-500">{ref.totalMatches} laga total</p>
                   </div>
@@ -308,7 +319,10 @@ export function FieldOperationsCompactStrip({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <span className="text-[11px] text-slate-500">
             Total tercatat: {formatHoursText(refereeSummary.totalHoursAllTime)} jam (
-            {refereeSummary.totalMatchesAllTime} laga)
+            {formatIdr(
+              refereeSummary.totalFeeAllTime ?? computeRefereeFee(refereeSummary.totalHoursAllTime),
+            )}{' '}
+            · {refereeSummary.totalMatchesAllTime} laga)
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -804,12 +818,17 @@ export function RefereeWorkloadPanel({
       <div className="rounded-2xl border border-slate-200 border-t-4 border-t-blue-600 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <h2 className="font-display text-lg font-extrabold text-slate-900">
-              Rekap Jam Kerja Wasit
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-lg font-extrabold text-slate-900">
+                Rekap Jam Kerja &amp; Upah Wasit
+              </h2>
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-emerald-800">
+                Tarif {formatIdr(refereeSummary.feePerHour ?? REFEREE_FEE_PER_HOUR)} / jam
+              </span>
+            </div>
             <p className="text-sm text-slate-600">
-              Menghitung total jam bertugas masing-masing wasit dari setiap booking yang sudah
-              check-in maupun selesai bermain.
+              Menghitung total jam bertugas dan akumulasi fee wasit (Rp 30.000 per 1 jam) dari
+              setiap booking yang sudah check-in maupun selesai bermain.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -837,37 +856,49 @@ export function RefereeWorkloadPanel({
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Jumlah Wasit Tercatat</p>
+            <p className="text-xs font-semibold text-slate-500">Jumlah Wasit &amp; Tarif</p>
             <p className="mt-1 font-display text-2xl font-black text-slate-900">
-              {refereeSummary.totalReferees}
+              {refereeSummary.totalReferees} Wasit
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">Wasit aktif bertugas</p>
+            <p className="mt-0.5 text-xs font-semibold text-emerald-700">
+              Fee {formatIdr(refereeSummary.feePerHour ?? REFEREE_FEE_PER_HOUR)} / jam
+            </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Jam Wasit Hari Ini</p>
+            <p className="text-xs font-semibold text-slate-500">Jam &amp; Upah Hari Ini</p>
             <p className="mt-1 font-display text-2xl font-black text-slate-900">
               {formatHoursText(refereeSummary.todayHours)} jam
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {refereeSummary.todayMatches} pertandingan
+            <p className="mt-0.5 text-xs font-bold text-emerald-700">
+              {formatIdr(refereeSummary.todayFee ?? computeRefereeFee(refereeSummary.todayHours))} ·{' '}
+              <span className="font-normal text-slate-500">
+                {refereeSummary.todayMatches} pertandingan
+              </span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Jam Wasit Bulan Ini</p>
+            <p className="text-xs font-semibold text-slate-500">Jam &amp; Upah Bulan Ini</p>
             <p className="mt-1 font-display text-2xl font-black text-slate-900">
               {formatHoursText(refereeSummary.monthHours)} jam
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {refereeSummary.monthMatches} pertandingan
+            <p className="mt-0.5 text-xs font-bold text-emerald-700">
+              {formatIdr(refereeSummary.monthFee ?? computeRefereeFee(refereeSummary.monthHours))} ·{' '}
+              <span className="font-normal text-slate-500">
+                {refereeSummary.monthMatches} pertandingan
+              </span>
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Total Jam Wasit Keseluruhan</p>
-            <p className="mt-1 font-display text-2xl font-black text-blue-700">
-              {formatHoursText(refereeSummary.totalHoursAllTime)} jam
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <p className="text-xs font-semibold text-slate-600">Total Jam &amp; Upah Keseluruhan</p>
+            <p className="mt-1 font-display text-2xl font-black text-emerald-700">
+              {formatIdr(
+                refereeSummary.totalFeeAllTime ??
+                  computeRefereeFee(refereeSummary.totalHoursAllTime),
+              )}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {refereeSummary.totalMatchesAllTime} pertandingan dipimpin
+            <p className="mt-0.5 text-xs text-slate-600">
+              {formatHoursText(refereeSummary.totalHoursAllTime)} jam &middot;{' '}
+              {refereeSummary.totalMatchesAllTime} pertandingan
             </p>
           </div>
         </div>
@@ -936,6 +967,9 @@ export function RefereeWorkloadPanel({
                                   <span className="font-bold text-blue-700">
                                     {formatHoursText(m.hours)} jam
                                   </span>
+                                  <span className="font-mono font-bold text-emerald-700">
+                                    {formatIdr(m.fee ?? computeRefereeFee(m.hours))}
+                                  </span>
                                 </div>
                               </div>
                             ))}
@@ -946,25 +980,37 @@ export function RefereeWorkloadPanel({
                         <p className="font-bold text-slate-900">
                           {formatHoursText(ref.todayHours)} jam
                         </p>
-                        <p className="text-[11px] text-slate-500">{ref.todayMatches} laga</p>
+                        <p className="text-[11px] font-semibold text-emerald-700">
+                          {formatIdr(ref.todayFee ?? computeRefereeFee(ref.todayHours))} ·{' '}
+                          {ref.todayMatches} laga
+                        </p>
                       </TableCell>
                       <TableCell className="text-right">
                         <p className="font-bold text-slate-900">
                           {formatHoursText(ref.monthHours)} jam
                         </p>
-                        <p className="text-[11px] text-slate-500">{ref.monthMatches} laga</p>
+                        <p className="text-[11px] font-semibold text-emerald-700">
+                          {formatIdr(ref.monthFee ?? computeRefereeFee(ref.monthHours))} ·{' '}
+                          {ref.monthMatches} laga
+                        </p>
                       </TableCell>
                       <TableCell className="text-right">
                         <p className="font-bold text-slate-900">
                           {formatHoursText(ref.periodHours)} jam
                         </p>
-                        <p className="text-[11px] text-slate-500">{ref.periodMatches} laga</p>
+                        <p className="text-[11px] font-semibold text-emerald-700">
+                          {formatIdr(ref.periodFee ?? computeRefereeFee(ref.periodHours))} ·{' '}
+                          {ref.periodMatches} laga
+                        </p>
                       </TableCell>
                       <TableCell className="text-right">
                         <p className="font-extrabold text-blue-700">
                           {formatHoursText(ref.totalHours)} jam
                         </p>
-                        <p className="text-[11px] text-slate-500">{ref.totalMatches} laga</p>
+                        <p className="text-[11px] font-extrabold text-emerald-700">
+                          {formatIdr(ref.totalFee ?? computeRefereeFee(ref.totalHours))}
+                        </p>
+                        <p className="text-[10px] text-slate-500">{ref.totalMatches} laga</p>
                       </TableCell>
                       <TableCell className="text-right">
                         <Button

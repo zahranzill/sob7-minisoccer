@@ -106,6 +106,7 @@ export interface AdminBookingPaymentRecord {
   proofMimeType?: string | null;
   proofRejectedReason?: string | null;
   proofViewUrl?: string | null;
+  cashierNotes?: string | null;
 }
 
 export interface AdminBookingHistoryItem {
@@ -2253,6 +2254,7 @@ export async function getAdminBookingDetail(
           proof_file_name: string | null;
           proof_mime_type: string | null;
           proof_rejected_reason: string | null;
+          cashier_notes?: string | null;
         }>(
           `SELECT
              p.id, p.type, p.method, p.provider, p.provider_ref,
@@ -2260,7 +2262,8 @@ export async function getAdminBookingDetail(
              u.name AS received_by_name,
              p.created_at,
              p.proof_submitted_at, p.proof_sender_name, p.proof_notes,
-             p.proof_file_name, p.proof_mime_type, p.proof_rejected_reason
+             p.proof_file_name, p.proof_mime_type, p.proof_rejected_reason,
+             p.raw_payload->>'notes' AS cashier_notes
            FROM payments p
            LEFT JOIN users u ON u.id = p.received_by
            WHERE p.booking_id = $1
@@ -2331,6 +2334,7 @@ export async function getAdminBookingDetail(
           proofViewUrl: p.proof_file_name
             ? `/api/payments/${encodeURIComponent(p.id)}/proof`
             : null,
+          cashierNotes: p.cashier_notes ?? null,
         })),
         statusHistory: historyRes.rows.map((h) => ({
           id: h.id,

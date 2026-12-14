@@ -1,4 +1,4 @@
-import { formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
+import { formatIdr, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
 import { getBookingStatusMeta } from '@/lib/labels';
 import {
   CONTENT_W,
@@ -13,7 +13,12 @@ import {
   type KpiCardSpec,
   type TableColumn,
 } from '@/lib/pdf-canvas';
-import type { FieldAndRefereeOverview, MaintenanceStatusLevel } from './operations-service';
+import {
+  REFEREE_FEE_PER_HOUR,
+  computeRefereeFee,
+  type FieldAndRefereeOverview,
+  type MaintenanceStatusLevel,
+} from './operations-service';
 
 function formatHoursLabel(hours: number): string {
   const clean = Math.round(hours * 100) / 100;
@@ -304,56 +309,62 @@ export function buildRefereeWorkloadPdf(
     : overview.referees;
 
   drawHeaderBanner(doc, {
-    eyebrow: 'SOB.7 MINI SOCCER - REKAPITULASI TUGAS & JAM KERJA WASIT',
+    eyebrow: 'SOB.7 MINI SOCCER - REKAPITULASI TUGAS, JAM KERJA & UPAH WASIT',
     title: docTitle,
-    subtitle: `Periode: ${periodLabel}  |  Peran: ${roleLabel}  |  Dicetak: ${printedAt}`,
+    subtitle: `Periode: ${periodLabel}  |  Tarif: ${formatIdr(REFEREE_FEE_PER_HOUR)}/jam  |  Peran: ${roleLabel}  |  Dicetak: ${printedAt}`,
     badgeText: searchQuery ? `Filter: ${searchQuery}` : `${filteredReferees.length} Wasit`,
     badgeColor: isOwner ? '#b45309' : '#1d4ed8',
     accentColor: isOwner ? '#b45309' : '#1d4ed8',
   });
 
+  const todayFeeTotal = refereeSummary.todayFee ?? computeRefereeFee(refereeSummary.todayHours);
+  const monthFeeTotal = refereeSummary.monthFee ?? computeRefereeFee(refereeSummary.monthHours);
+  const allTimeFeeTotal =
+    refereeSummary.totalFeeAllTime ?? computeRefereeFee(refereeSummary.totalHoursAllTime);
+
   // Bagian 1: Ringkasan Indikator Wasit
-  doc.drawSectionTitle('Ringkasan Jam Kerja Wasit', `Periode ${periodLabel}`);
+  doc.drawSectionTitle('Ringkasan Jam Kerja & Upah Wasit', `Periode ${periodLabel} (${formatIdr(REFEREE_FEE_PER_HOUR)}/jam)`);
   const kpiCards: KpiCardSpec[] = [
     {
       title: 'JUMLAH WASIT TERCATAT',
       value: `${filteredReferees.length} Wasit`,
       detail: searchQuery
         ? `Disaring dari total ${refereeSummary.totalReferees} wasit aktif`
-        : 'Wasit aktif bertugas pada pertandingan',
+        : `Tarif upah wasit: ${formatIdr(REFEREE_FEE_PER_HOUR)} per jam`,
       accent: '#2563eb',
     },
     {
-      title: 'JAM KERJA HARI INI',
+      title: 'HARI INI (JAM & UPAH)',
       value: formatHoursLabel(refereeSummary.todayHours),
-      detail: `${refereeSummary.todayMatches} pertandingan check-in / selesai hari ini`,
+      detail: `${refereeSummary.todayMatches} laga | Upah: ${formatIdr(todayFeeTotal)}`,
       accent: '#0284c7',
     },
     {
-      title: 'JAM KERJA BULAN INI',
+      title: 'BULAN INI (JAM & UPAH)',
       value: formatHoursLabel(refereeSummary.monthHours),
-      detail: `${refereeSummary.monthMatches} pertandingan pada bulan berjalan`,
+      detail: `${refereeSummary.monthMatches} laga | Upah: ${formatIdr(monthFeeTotal)}`,
       accent: '#059669',
     },
     {
-      title: 'TOTAL KESELURUHAN',
-      value: formatHoursLabel(refereeSummary.totalHoursAllTime),
-      detail: `${refereeSummary.totalMatchesAllTime} laga dipimpin | Belum diisi wasit: ${refereeSummary.unassignedCount}`,
+      title: 'TOTAL UPAH KESELURUHAN',
+      value: formatIdr(allTimeFeeTotal),
+      detail: `${formatHoursLabel(refereeSummary.totalHoursAllTime)} (${refereeSummary.totalMatchesAllTime} laga) | Kosong: ${refereeSummary.unassignedCount}`,
       accent: '#d97706',
     },
   ];
   drawKpiCardsRow(doc, kpiCards);
 
   // Bagian 2: Rekap Jam Kerja per Wasit
-  doc.drawSectionTitle('Rekapitulasi Jam Kerja per Wasit', `${filteredReferees.length} Wasit`);
+  doc.drawSectionTitle('Rekapitulasi Jam Kerja & Upah per Wasit', `${filteredReferees.length} Wasit`);
   const refCols: TableColumn[] = [
-    { label: 'No.', width: 38 },
-    { label: 'Nama Wasit', width: 172 },
-    { label: 'Hari Ini', width: 95, align: 'right' },
-    { label: 'Bulan Ini', width: 105, align: 'right' },
-    { label: 'Periode Dipilih', width: 110, align: 'right' },
-    { label: 'Total Keseluruhan', width: 115, align: 'right' },
-    { label: 'Terakhir Bertugas', width: 135 },
+    { label: 'No.', width: 32 },
+    { label: 'Nama Wasit', width: 138 },
+    { label: 'Hari Ini', width: 92, align: 'right' },
+    { label: 'Bulan Ini', width: 95, align: 'right' },
+    { label: 'Periode Dipilih', width: 105, align: 'right' },
+    { label: 'Total Jam', width: 98, align: 'right' },
+    { label: 'Total Upah', width: 105, align: 'right' },
+    { label: 'Terakhir Bertugas', width: 105 },
   ];
   drawTableHeader(doc, refCols);
 
@@ -370,6 +381,7 @@ export function buildRefereeWorkloadPdf(
     );
   } else {
     filteredReferees.forEach((ref, idx) => {
+      const refTotalFee = ref.totalFee ?? computeRefereeFee(ref.totalHours);
       drawTableRow(
         doc,
         refCols,
@@ -380,10 +392,11 @@ export function buildRefereeWorkloadPdf(
           `${ref.monthHours} jam (${ref.monthMatches} laga)`,
           `${ref.periodHours} jam (${ref.periodMatches} laga)`,
           `${ref.totalHours} jam (${ref.totalMatches} laga)`,
+          formatIdr(refTotalFee),
           ref.lastMatchAt ? formatJakartaDateTime(ref.lastMatchAt) : '-',
         ],
         idx,
-        { colFonts: ['F1', 'F2', 'F1', 'F1', 'F1', 'F2', 'F1'] },
+        { colFonts: ['F1', 'F2', 'F1', 'F1', 'F1', 'F2', 'F2', 'F1'] },
       );
     });
 
@@ -399,6 +412,10 @@ export function buildRefereeWorkloadPdf(
     const sumTotalH =
       Math.round(filteredReferees.reduce((s, r) => s + r.totalHours, 0) * 100) / 100;
     const sumTotalM = filteredReferees.reduce((s, r) => s + r.totalMatches, 0);
+    const sumTotalFee = filteredReferees.reduce(
+      (s, r) => s + (r.totalFee ?? computeRefereeFee(r.totalHours)),
+      0,
+    );
 
     drawTableRow(
       doc,
@@ -410,6 +427,7 @@ export function buildRefereeWorkloadPdf(
         `${sumMonthH} jam (${sumMonthM})`,
         `${sumPeriodH} jam (${sumPeriodM})`,
         `${sumTotalH} jam (${sumTotalM})`,
+        formatIdr(sumTotalFee),
         '',
       ],
       0,
@@ -427,6 +445,7 @@ export function buildRefereeWorkloadPdf(
       customerName: m.customerName,
       statusLabel: getBookingStatusMeta(m.status).label,
       hours: m.hours,
+      fee: m.fee ?? computeRefereeFee(m.hours),
     })),
   );
 
@@ -435,12 +454,13 @@ export function buildRefereeWorkloadPdf(
     `${matchRows.length} Pertandingan`,
   );
   const matchCols: TableColumn[] = [
-    { label: 'Nama Wasit', width: 135 },
-    { label: 'Kode', width: 68 },
-    { label: 'Jadwal Main (WIB)', width: 185 },
-    { label: 'Pelanggan / Tim', width: 190 },
-    { label: 'Status', width: 107 },
-    { label: 'Durasi', width: 85, align: 'right' },
+    { label: 'Nama Wasit', width: 125 },
+    { label: 'Kode', width: 65 },
+    { label: 'Jadwal Main (WIB)', width: 175 },
+    { label: 'Pelanggan / Tim', width: 160 },
+    { label: 'Status', width: 90 },
+    { label: 'Durasi', width: 65, align: 'right' },
+    { label: 'Upah Wasit', width: 90, align: 'right' },
   ];
   drawTableHeader(doc, matchCols);
 
@@ -463,9 +483,10 @@ export function buildRefereeWorkloadPdf(
           row.customerName,
           row.statusLabel,
           formatHoursLabel(row.hours),
+          formatIdr(row.fee),
         ],
         idx,
-        { colFonts: ['F2', 'F3', 'F1', 'F1', 'F1', 'F2'] },
+        { colFonts: ['F2', 'F3', 'F1', 'F1', 'F1', 'F2', 'F2'] },
       );
     });
   }

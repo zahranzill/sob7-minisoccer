@@ -1397,6 +1397,108 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
       0,
     );
   });
+
+  it('menampilkan catatan booking/kasir pada detail tiket dan menampilkan nomor rekening owner saat pilih Transfer Bank', () => {
+    const walkinBooking: AdminBookingDetail['booking'] = {
+      id: 'b-walkin-note-1',
+      code: 'WLK888',
+      status: 'CONFIRMED',
+      paymentStatus: 'PARTIAL',
+      source: 'offline',
+      userId: null,
+      customerName: 'Tim Walk-in Garut',
+      customerPhone: '+6281299990000',
+      startAt: '2026-12-10T12:00:00Z',
+      endAt: '2026-12-10T14:00:00Z',
+      totalAmount: 700_000,
+      paidAmount: 200_000,
+      remainingAmount: 500_000,
+      plannedPayAmount: 200_000,
+      expiresAt: null,
+      needsAdminReview: false,
+      reviewNote: null,
+      policyVersion: 'v1',
+      createdAt: '2026-12-10T09:00:00Z',
+    };
+
+    const overviewForReceipt: BookingPaymentOverview = {
+      whatsappNumber: '6285284661686',
+      bankTransferAccount: {
+        bankName: 'Bank Mandiri',
+        accountNumber: '1320099887766',
+        accountHolder: 'OWNER SOB 7 GARUT',
+      },
+      booking: {
+        id: walkinBooking.id,
+        code: walkinBooking.code,
+        status: walkinBooking.status,
+        paymentStatus: walkinBooking.paymentStatus,
+        startAt: walkinBooking.startAt,
+        endAt: walkinBooking.endAt,
+        totalAmount: walkinBooking.totalAmount,
+        paidAmount: walkinBooking.paidAmount,
+        plannedPayAmount: walkinBooking.plannedPayAmount,
+        minDpAmount: 200_000,
+        remainingAmount: walkinBooking.remainingAmount,
+        expiresAt: walkinBooking.expiresAt,
+        needsAdminReview: walkinBooking.needsAdminReview,
+        reviewNote: walkinBooking.reviewNote,
+        policyVersion: walkinBooking.policyVersion,
+        customerName: walkinBooking.customerName,
+        customerPhone: walkinBooking.customerPhone,
+      },
+      activePendingPayment: null,
+      payments: [],
+    };
+
+    const detailWithCashierNotes: AdminBookingDetail = {
+      booking: walkinBooking,
+      payments: [
+        {
+          id: 'pay-wlk-dp-1',
+          type: 'DP',
+          method: 'cash',
+          provider: 'manual_cashier',
+          providerRef: 'WALKIN-WLK888',
+          amount: 200_000,
+          status: 'PAID',
+          paidAt: '2026-12-10T09:00:00Z',
+          receivedBy: 'admin-1',
+          receivedByName: 'Kasir Pagi',
+          createdAt: '2026-12-10T09:00:00Z',
+          cashierNotes: 'Booking di tempat: minta 2 rompi cadangan & bola baru',
+        },
+      ],
+      statusHistory: [],
+      auditLogs: [],
+      whatsappNumber: '6285284661686',
+    };
+
+    render(
+      <AdminBookingDetailPanel
+        detail={detailWithCashierNotes}
+        overviewForReceipt={overviewForReceipt}
+      />,
+    );
+
+    const notesCallout = screen.getByTestId('admin-booking-cashier-notes');
+    expect(notesCallout).toHaveTextContent(
+      'Booking di tempat: minta 2 rompi cadangan & bola baru',
+    );
+    expect(
+      screen.getAllByText('Booking di tempat: minta 2 rompi cadangan & bola baru').length,
+    ).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /Catat Pembayaran \(Tunai \/ Transfer\)/i }));
+    expect(screen.queryByTestId('cash-dialog-owner-bank')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Transfer Bank' }));
+    const bankBox = screen.getByTestId('cash-dialog-owner-bank');
+    expect(bankBox).toHaveTextContent('Bank Mandiri');
+    expect(bankBox).toHaveTextContent('1320099887766');
+    expect(bankBox).toHaveTextContent('OWNER SOB 7 GARUT');
+    expect(screen.getByRole('button', { name: /Salin No\. Rek/i })).toBeInTheDocument();
+  });
 });
 
 describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {

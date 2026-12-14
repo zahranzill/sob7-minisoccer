@@ -5,14 +5,18 @@ import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   Ban,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   FileText,
   Flag,
+  Landmark,
   MessageCircle,
   Printer,
   ShieldCheck,
+  StickyNote,
   UserX,
   Wallet,
   XCircle,
@@ -41,6 +45,7 @@ import {
 } from '@/modules/admin/actions';
 import type { AdminBookingDetail, AdminBookingItem } from '@/modules/admin/booking-service';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
+import { DEFAULT_OWNER_BANK_ACCOUNT } from '@/modules/venue/types';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
 import { BookingReceiptCard } from '@/components/booking/booking-receipt-card';
 import { RefereeNameField } from './referee-name-field';
@@ -77,7 +82,12 @@ export function AdminBookingDetailPanel({
   const [cashOpen, setCashOpen] = useState(false);
   const [cashAmount, setCashAmount] = useState(String(booking.remainingAmount));
   const [cashMethod, setCashMethod] = useState<'cash' | 'transfer'>('cash');
+  const [copiedBankNo, setCopiedBankNo] = useState(false);
   const [autoPrintAfterCash, setAutoPrintAfterCash] = useState(true);
+  const ownerBankAccount = overviewForReceipt.bankTransferAccount ?? DEFAULT_OWNER_BANK_ACCOUNT;
+  const cashierNoteEntries = payments
+    .map((p) => p.cashierNotes?.trim())
+    .filter((note, idx, arr): note is string => Boolean(note) && arr.indexOf(note) === idx);
   const autoPrintRef = useRef(true);
   const handledStatesRef = useRef(new WeakSet<AdminActionState>());
   const latestBookingRef = useRef(booking);
@@ -459,6 +469,19 @@ export function AdminBookingDetailPanel({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
+          {cashierNoteEntries.length > 0 ? (
+            <div
+              data-testid="admin-booking-cashier-notes"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-950"
+            >
+              <StickyNote className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-bold">Catatan Booking / Kasir</p>
+                <p className="mt-0.5 text-amber-900">{cashierNoteEntries.join(' · ')}</p>
+              </div>
+            </div>
+          ) : null}
+
           {booking.status === 'PENDING_PAYMENT' ||
           booking.status === 'CONFIRMED' ||
           booking.status === 'CHECKED_IN' ||
@@ -705,6 +728,11 @@ export function AdminBookingDetailPanel({
                         <strong>{p.receivedByName ?? p.receivedBy}</strong>
                       </p>
                     ) : null}
+                    {p.cashierNotes ? (
+                      <p className="mt-0.5 text-slate-700">
+                        Catatan kasir: <strong>{p.cashierNotes}</strong>
+                      </p>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -777,6 +805,54 @@ export function AdminBookingDetailPanel({
                 </Button>
               </div>
             </Field>
+            {cashMethod === 'transfer' ? (
+              <div
+                data-testid="cash-dialog-owner-bank"
+                className="rounded-xl border border-blue-200 bg-blue-50/80 p-3.5 text-xs text-slate-800"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="flex items-center gap-1.5 font-bold text-blue-950">
+                      <Landmark className="size-3.5 text-blue-600" />
+                      Rekening Owner (Transfer Bank)
+                    </p>
+                    <p className="font-semibold text-slate-700">{ownerBankAccount.bankName}</p>
+                    <p className="font-mono text-base font-black tracking-wide text-slate-950">
+                      {ownerBankAccount.accountNumber}
+                    </p>
+                    <p className="text-slate-600">
+                      a.n. <strong className="text-slate-900">{ownerBankAccount.accountHolder}</strong>
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="shrink-0 border-blue-300 bg-white text-blue-700 hover:bg-blue-100"
+                    onClick={async () => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        await navigator.clipboard.writeText(ownerBankAccount.accountNumber);
+                        setCopiedBankNo(true);
+                        toast.success('Nomor rekening Owner disalin.');
+                        setTimeout(() => setCopiedBankNo(false), 2000);
+                      }
+                    }}
+                  >
+                    {copiedBankNo ? (
+                      <>
+                        <Check className="mr-1 size-3 text-emerald-600" />
+                        Tersalin
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="mr-1 size-3" />
+                        Salin No. Rek
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             <Field>
               <FieldLabel htmlFor="detailCashAmount">
                 Nominal Diterima ({cashMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'}) (Rp)

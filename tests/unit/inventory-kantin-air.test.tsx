@@ -7,6 +7,7 @@ import * as inventoryActions from '@/modules/inventory/actions';
 import { addIsoDays } from '@/lib/format';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { buildCanteenSalesReportPdf } from '@/modules/inventory/canteen-pdf';
+import { buildWaterStockReportPdf } from '@/modules/inventory/water-pdf';
 import {
   adjustCanteenStock,
   adjustWaterStock,
@@ -1761,10 +1762,25 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
 
     const { unmount } = render(<WaterStockPanel overview={waterToday.data} />);
     expect(screen.getByText(/Laporan Stok Air Harian \(7 Hari Terakhir\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Export PDF/i })).toHaveAttribute(
+      'href',
+      `/api/admin/water-stock/export?date=${today}`,
+    );
     expect(screen.getAllByText(/Tidak ada mutasi/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Ada mutasi/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText('Pilih tanggal stok')).toHaveValue(today);
     unmount();
+
+    const waterPdf = buildWaterStockReportPdf(waterToday.data, {
+      exportedByRole: 'admin',
+      now: new Date('2026-12-10T10:00:00Z'),
+    });
+    const waterPdfText = waterPdf.toString('latin1');
+    expect(waterPdfText.startsWith('%PDF-1.4\n')).toBe(true);
+    expect(waterPdfText.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect(waterPdfText).toContain('LAPORAN STOK AIR MINERAL PER DUS');
+    expect(waterPdfText).toContain('Rekapitulasi Harian Stok Air per Dus');
+    expect(waterPdfText).toContain('Alokasi Air Mineral per Booking');
 
     const canteenToday = await getCanteenInventoryOverview(adminUser, { date: today }, mock.pool);
     expect(canteenToday.ok).toBe(true);

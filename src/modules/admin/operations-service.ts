@@ -9,9 +9,11 @@ import { isNoRefereeValue, NO_REFEREE_VALUE } from '@/lib/labels';
 import type { AuthUser } from '@/modules/auth/session';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { jakartaDateHourToDate, parseTstzrangeBounds } from '@/modules/booking/schedule';
+import { computeRefereeFee, REFEREE_FEE_PER_HOUR } from './operations-constants';
 
 export const FIELD_MAINTENANCE_MIN_HOURS = 75;
 export const FIELD_MAINTENANCE_MAX_HOURS = 100;
+export { computeRefereeFee, REFEREE_FEE_PER_HOUR };
 
 export type MaintenanceStatusLevel = 'NORMAL' | 'DUE_SOON' | 'OVERDUE';
 
@@ -91,6 +93,7 @@ export interface RefereeMatchSummaryItem {
   startAt: string;
   endAt: string;
   hours: number;
+  fee?: number;
   status: BookingStatus;
 }
 
@@ -99,12 +102,16 @@ export interface RefereeWorkloadItem {
   refereeName: string;
   todayHours: number;
   todayMatches: number;
+  todayFee?: number;
   monthHours: number;
   monthMatches: number;
+  monthFee?: number;
   periodHours: number;
   periodMatches: number;
+  periodFee?: number;
   totalHours: number;
   totalMatches: number;
+  totalFee?: number;
   lastMatchAt: string | null;
   matches: RefereeMatchSummaryItem[];
 }
@@ -123,14 +130,19 @@ export interface RefereeWorkloadSummary {
   knownReferees: string[];
   summary: {
     totalReferees: number;
+    feePerHour?: number;
     totalHoursAllTime: number;
     totalMatchesAllTime: number;
+    totalFeeAllTime?: number;
     todayHours: number;
     todayMatches: number;
+    todayFee?: number;
     monthHours: number;
     monthMatches: number;
+    monthFee?: number;
     periodHours: number;
     periodMatches: number;
+    periodFee?: number;
     unassignedCount: number;
   };
   referees: RefereeWorkloadItem[];
@@ -560,27 +572,38 @@ export function computeRefereeWorkload(params: {
       startAt: bounds.startAt.toISOString(),
       endAt: bounds.endAt.toISOString(),
       hours,
+      fee: computeRefereeFee(hours),
       status: booking.status,
     });
   }
 
   const referees: RefereeWorkloadItem[] = Array.from(refMap.values())
-    .map((acc) => ({
-      key: acc.key,
-      refereeName: acc.refereeName,
-      todayHours: roundHours(acc.todayHours),
-      todayMatches: acc.todayMatches,
-      monthHours: roundHours(acc.monthHours),
-      monthMatches: acc.monthMatches,
-      periodHours: roundHours(acc.periodHours),
-      periodMatches: acc.periodMatches,
-      totalHours: roundHours(acc.totalHours),
-      totalMatches: acc.totalMatches,
-      lastMatchAt: acc.lastMatchAtMs > 0 ? new Date(acc.lastMatchAtMs).toISOString() : null,
-      matches: acc.matches
-        .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime())
-        .slice(0, 15),
-    }))
+    .map((acc) => {
+      const todayH = roundHours(acc.todayHours);
+      const monthH = roundHours(acc.monthHours);
+      const periodH = roundHours(acc.periodHours);
+      const totalH = roundHours(acc.totalHours);
+      return {
+        key: acc.key,
+        refereeName: acc.refereeName,
+        todayHours: todayH,
+        todayMatches: acc.todayMatches,
+        todayFee: computeRefereeFee(todayH),
+        monthHours: monthH,
+        monthMatches: acc.monthMatches,
+        monthFee: computeRefereeFee(monthH),
+        periodHours: periodH,
+        periodMatches: acc.periodMatches,
+        periodFee: computeRefereeFee(periodH),
+        totalHours: totalH,
+        totalMatches: acc.totalMatches,
+        totalFee: computeRefereeFee(totalH),
+        lastMatchAt: acc.lastMatchAtMs > 0 ? new Date(acc.lastMatchAtMs).toISOString() : null,
+        matches: acc.matches
+          .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime())
+          .slice(0, 15),
+      };
+    })
     .sort((a, b) => {
       if (b.periodHours !== a.periodHours) return b.periodHours - a.periodHours;
       if (b.totalHours !== a.totalHours) return b.totalHours - a.totalHours;
@@ -596,18 +619,28 @@ export function computeRefereeWorkload(params: {
 
   unassignedBookings.sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime());
 
+  const roundedTodayHours = roundHours(todayHoursTotal);
+  const roundedMonthHours = roundHours(monthHoursTotal);
+  const roundedPeriodHours = roundHours(periodHoursTotal);
+  const roundedAllTimeHours = roundHours(totalHoursAllTime);
+
   return {
     knownReferees,
     summary: {
       totalReferees: referees.length,
-      totalHoursAllTime: roundHours(totalHoursAllTime),
+      feePerHour: REFEREE_FEE_PER_HOUR,
+      totalHoursAllTime: roundedAllTimeHours,
       totalMatchesAllTime,
-      todayHours: roundHours(todayHoursTotal),
+      totalFeeAllTime: computeRefereeFee(roundedAllTimeHours),
+      todayHours: roundedTodayHours,
       todayMatches: todayMatchesTotal,
-      monthHours: roundHours(monthHoursTotal),
+      todayFee: computeRefereeFee(roundedTodayHours),
+      monthHours: roundedMonthHours,
       monthMatches: monthMatchesTotal,
-      periodHours: roundHours(periodHoursTotal),
+      monthFee: computeRefereeFee(roundedMonthHours),
+      periodHours: roundedPeriodHours,
       periodMatches: periodMatchesTotal,
+      periodFee: computeRefereeFee(roundedPeriodHours),
       unassignedCount: unassignedBookings.length,
     },
     referees,

@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowDownCircle,
   CalendarDays,
+  FileDown,
   RotateCcw,
   ArrowUpCircle,
   CheckCircle2,
@@ -25,7 +26,7 @@ import {
 } from '@/modules/inventory/actions';
 import type { WaterStockOverview } from '@/modules/inventory/service';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -184,6 +185,19 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
         todayDate={todayDate}
         title="Pilih Tanggal Stok Air per Dus"
         description="Pantau posisi stok awal, penambahan, pemakaian booking, dan sisa akhir dus air pada setiap hari."
+        rightActions={
+          <a
+            href={`/api/admin/water-stock/export?date=${encodeURIComponent(selectedDate)}`}
+            className={buttonVariants({
+              variant: 'default',
+              size: 'sm',
+              className: 'h-9 bg-rose-600 font-bold text-white hover:bg-rose-700',
+            })}
+          >
+            <FileDown className="mr-1.5 h-4 w-4" />
+            Export PDF
+          </a>
+        }
       />
 
       {isFutureDate ? (

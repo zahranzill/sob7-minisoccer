@@ -84,6 +84,9 @@ export function BookingReceiptCard({
   const [copiedCode, setCopiedCode] = useState(false);
   const [eticketPreviewUrl, setEticketPreviewUrl] = useState<string | null>(null);
   const { booking, payments, activePendingPayment } = overview;
+  const ticketNotes = payments
+    .map((p) => p.cashierNotes?.trim())
+    .filter((v, idx, arr): v is string => Boolean(v) && arr.indexOf(v) === idx);
   const { unresolvedRejectedProof } = resolveBookingProofState(
     booking,
     payments,
@@ -342,6 +345,14 @@ export function BookingReceiptCard({
                     Versi {booking.policyVersion}
                   </dd>
                 </div>
+                {ticketNotes.length > 0 ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/75 p-3.5 sm:col-span-2">
+                    <dt className="text-xs font-bold text-amber-900">Catatan Booking / Kasir</dt>
+                    <dd className="mt-0.5 text-sm font-medium text-amber-950">
+                      {ticketNotes.join(' · ')}
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
 
               <div className="mt-6 border-t border-slate-100 pt-5">
@@ -381,6 +392,11 @@ export function BookingReceiptCard({
                             {payment.proofRejectedReason ? (
                               <p className="mt-1 font-medium text-rose-700 dark:text-rose-400">
                                 Alasan penolakan: {payment.proofRejectedReason}
+                              </p>
+                            ) : null}
+                            {payment.cashierNotes ? (
+                              <p className="mt-1 text-slate-700 dark:text-slate-300">
+                                Catatan kasir: <strong>{payment.cashierNotes}</strong>
                               </p>
                             ) : null}
                           </div>

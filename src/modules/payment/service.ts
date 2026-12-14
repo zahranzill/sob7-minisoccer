@@ -55,6 +55,7 @@ export interface PaymentRecordItem {
   proofMimeType?: string | null;
   proofRejectedReason?: string | null;
   proofViewUrl?: string | null;
+  cashierNotes?: string | null;
 }
 
 export interface BankTransferAccountInfo {
@@ -148,12 +149,14 @@ export async function getBookingPaymentOverview(
           proof_file_name: string | null;
           proof_mime_type: string | null;
           proof_rejected_reason: string | null;
+          cashier_notes?: string | null;
         }>(
           `SELECT
              id, booking_id, type, method, provider, provider_ref,
              amount, status, payment_url, expires_at, paid_at, created_at,
              proof_submitted_at, proof_sender_name, proof_notes,
-             proof_file_name, proof_mime_type, proof_rejected_reason
+             proof_file_name, proof_mime_type, proof_rejected_reason,
+             raw_payload->>'notes' AS cashier_notes
            FROM payments
            WHERE booking_id = $1
            ORDER BY created_at DESC`,
@@ -193,6 +196,7 @@ export async function getBookingPaymentOverview(
         proofMimeType: p.proof_mime_type,
         proofRejectedReason: p.proof_rejected_reason,
         proofViewUrl: p.proof_file_name ? `/api/payments/${encodeURIComponent(p.id)}/proof` : null,
+        cashierNotes: p.cashier_notes ?? null,
       }));
 
       const nowMs = Date.now();

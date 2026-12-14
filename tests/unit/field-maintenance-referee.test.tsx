@@ -23,6 +23,7 @@ import {
   getFieldAndRefereeOverview,
   NO_REFEREE_VALUE,
   recordFieldMaintenance,
+  REFEREE_FEE_PER_HOUR,
   type FieldAndRefereeOverview,
   type OperationsBookingInput,
 } from '@/modules/admin/operations-service';
@@ -280,6 +281,9 @@ describe('Pemakaian Lapangan & Pemeliharaan (75-100 Jam)', () => {
     expect(result.summary.totalReferees).toBe(2);
     expect(result.summary.todayHours).toBe(4);
     expect(result.summary.totalHoursAllTime).toBe(5);
+    expect(result.summary.feePerHour).toBe(30_000);
+    expect(result.summary.todayFee).toBe(120_000);
+    expect(result.summary.totalFeeAllTime).toBe(150_000);
     expect(result.summary.unassignedCount).toBe(1);
     expect(result.unassignedBookings.map((u) => u.bookingCode)).toEqual(['REF005']);
     expect(result.knownReferees).not.toContain(NO_REFEREE_VALUE);
@@ -290,19 +294,25 @@ describe('Pemakaian Lapangan & Pemeliharaan (75-100 Jam)', () => {
       refereeName: 'Pak Budi',
       todayHours: 2,
       todayMatches: 1,
+      todayFee: 60_000,
       monthHours: 3,
       monthMatches: 2,
+      monthFee: 90_000,
       totalHours: 3,
       totalMatches: 2,
+      totalFee: 90_000,
     });
 
     const ahmad = result.referees.find((r) => r.key === 'wasit ahmad');
     expect(ahmad).toMatchObject({
       todayHours: 2,
       todayMatches: 1,
+      todayFee: 60_000,
       totalHours: 2,
       totalMatches: 1,
+      totalFee: 60_000,
     });
+    expect(REFEREE_FEE_PER_HOUR).toBe(30_000);
   });
 });
 
@@ -970,7 +980,8 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     render(
       <RefereeWorkloadPanel overview={sampleOverview} fromDate="2026-12-01" toDate="2026-12-04" />,
     );
-    expect(screen.getByText('Rekap Jam Kerja Wasit')).toBeInTheDocument();
+    expect(screen.getByText('Rekap Jam Kerja & Upah Wasit')).toBeInTheDocument();
+    expect(screen.getByText(/Tarif Rp\s*30\.000 \/ jam/i)).toBeInTheDocument();
     const refPdfLink = screen.getByRole('link', { name: /Ekspor PDF/i });
     expect(refPdfLink).toHaveAttribute(
       'href',
@@ -985,6 +996,7 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Lihat Laga' }));
     expect(screen.getByText('MTC001')).toBeInTheDocument();
+    expect(screen.getAllByText(/Rp\s*60\.000/).length).toBeGreaterThanOrEqual(1);
   });
 
   it('menyediakan tombol Tidak Pakai Wasit di daftar booking belum diisi wasit pada panel Wasit', async () => {
@@ -1109,6 +1121,8 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     const refText = assertValidPdfXref(refAdminPdf);
     expect(refText).toContain('LAPORAN REKAP JAM KERJA WASIT');
     expect(refText).toContain('Admin / Kasir');
+    expect(refText).toContain('30.000/jam');
+    expect(refText).toContain('Total Upah');
     expect(refText).toContain('Pak Budi');
     expect(refText).toContain('MTC001');
     expect(refText).toContain('MISS01');
