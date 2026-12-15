@@ -35,6 +35,8 @@ export interface ReportDailyPoint {
   occupancyPercent: number;
   revenue: number;
   dpAmount: number;
+  dpSamePeriodAmount?: number;
+  dpOtherPeriodAmount?: number;
   settlementAmount: number;
   onlineAmount: number;
   cashAmount: number;
@@ -74,6 +76,9 @@ export interface ReportPaymentRow {
   status: PaymentRecordStatus;
   paidAt: string | null;
   receivedByName: string | null;
+  bookingStartAt?: string | null;
+  isOtherPeriodBooking?: boolean;
+  isBookingSettled?: boolean;
 }
 
 export interface ReportSummaryMetrics {
@@ -92,10 +97,70 @@ export interface ReportSummaryMetrics {
   totalBookingValue: number;
   totalRevenue: number;
   dpReceived: number;
+  dpSamePeriodReceived?: number;
+  dpOtherPeriodReceived?: number;
   settlementReceived: number;
   onlineReceived: number;
   cashReceived: number;
   remainingReceivable: number;
+}
+
+export interface ReportCanteenItemRow {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  unitPrice: number;
+  openingStock: number;
+  periodIn: number;
+  periodOut: number;
+  closingStock: number;
+  currentStock: number;
+  minStock: number;
+  isActive: boolean;
+  estimatedRevenue: number;
+}
+
+export interface ReportCanteenSaleRow {
+  id: string;
+  receiptCode: string;
+  customerName: string;
+  paymentMethod: 'cash' | 'transfer' | 'qris';
+  totalAmount: number;
+  saleDate: string;
+  cashierName: string | null;
+  createdAt: string;
+  itemsSummary: string;
+  totalUnits: number;
+}
+
+export interface ReportCanteenDailyRow {
+  date: string;
+  revenue: number;
+  cashRevenue: number;
+  nonCashRevenue: number;
+  transactionsCount: number;
+  inUnits: number;
+  outUnits: number;
+}
+
+export interface ReportCanteenData {
+  summary: {
+    totalRevenue: number;
+    cashRevenue: number;
+    transferRevenue: number;
+    qrisRevenue: number;
+    nonCashRevenue: number;
+    transactionsCount: number;
+    totalInUnits: number;
+    totalOutUnits: number;
+    activeItems: number;
+    totalItems: number;
+    totalCurrentUnits: number;
+  };
+  items: ReportCanteenItemRow[];
+  sales: ReportCanteenSaleRow[];
+  dailySeries: ReportCanteenDailyRow[];
 }
 
 export interface OperationalReportData {
@@ -111,6 +176,7 @@ export interface OperationalReportData {
   bookings: ReportBookingRow[];
   payments: ReportPaymentRow[];
   referees?: ReportRefereeRow[];
+  canteen?: ReportCanteenData;
 }
 
 export type ReportResult<T> =
@@ -221,7 +287,16 @@ export async function getOperationalReport(
   const raw = await withReadonlyQuery(
     { userId: actor.id, role: actor.role },
     async (client) => {
-      const [opHoursRes, blackoutsRes, bookingsRes, paymentsRes] = await Promise.all([
+      const [
+        opHoursRes,
+        blackoutsRes,
+        bookingsRes,
+        paymentsRes,
+        canteenItemsRes,
+        canteenMovementsAggRes,
+        canteenSalesRes,
+        canteenSaleItemsRes,
+      ] = await Promise.all([
         client.query<{
           day_of_week: number;
           open_time: string;
@@ -259,29 +334,20 @@ export async function getOperationalReport(
              total_amount, paid_amount, referee_name
            FROM bookings
            WHERE field_id = 1
-             AND (
-               time_range && $1::tstzrange
-               OR EXISTS (
-                 SELECT 1 FROM payments p
-                 WHERE p.booking_id = bookings.id
-                   AND COALESCE(p.paid_at, p.created_at) >= $2::timestamptz
-                   AND COALESCE(p.paid_at, p.created_at) < $3::timestamptz
-               )
-               OR EXISTS (
-                 SELECT 1 FROM booking_status_history h
-                 WHERE h.booking_id = bookings.id
-                   AND h.to_status IN ('CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'NO_SHOW', 'CANCELLED')
-                   AND h.created_at >= $2::timestamptz
-                   AND h.created_at < $3::timestamptz
-               )
-             )
+             AND status NOT IN ('CANCELLED', 'EXPIRED')
+             AND time_range && $1::tstzrange
            ORDER BY lower(time_range) ASC`,
-          [rangeLiteral, rangeStart.toISOString(), rangeEnd.toISOString()],
+          [rangeLiteral],
         ),
         client.query<{
           id: string;
           booking_code: string;
           customer_name: string;
+          booking_status?: BookingStatus;
+          booking_time_range?: string;
+          booking_total_amount?: number;
+          booking_paid_amount?: number;
+          booking_paid_by_period_end?: number;
           type: PaymentType;
           method: PaymentMethod;
           provider: string | null;
@@ -294,6 +360,17 @@ export async function getOperationalReport(
              p.id,
              b.code AS booking_code,
              b.customer_name,
+             b.status AS booking_status,
+             b.time_range::text AS booking_time_range,
+             b.total_amount AS booking_total_amount,
+             b.paid_amount AS booking_paid_amount,
+             (
+               SELECT COALESCE(SUM(p2.amount), 0)::int
+               FROM payments p2
+               WHERE p2.booking_id = b.id
+                 AND p2.status = 'PAID'
+                 AND COALESCE(p2.paid_at, p2.created_at) < $2::timestamptz
+             ) AS booking_paid_by_period_end,
              p.type,
              p.method,
              p.provider,
@@ -305,10 +382,78 @@ export async function getOperationalReport(
            JOIN bookings b ON b.id = p.booking_id
            LEFT JOIN users u ON u.id = p.received_by
            WHERE b.field_id = 1
+             AND b.status NOT IN ('CANCELLED', 'EXPIRED')
              AND COALESCE(p.paid_at, p.created_at) >= $1::timestamptz
              AND COALESCE(p.paid_at, p.created_at) < $2::timestamptz
            ORDER BY COALESCE(p.paid_at, p.created_at) DESC`,
           [rangeStart.toISOString(), rangeEnd.toISOString()],
+        ),
+        client.query<{
+          id: string;
+          name: string;
+          category: string;
+          unit: string;
+          unit_price: number;
+          current_stock: number;
+          min_stock: number;
+          is_active: boolean;
+        }>(
+          `SELECT id, name, category, unit, unit_price, current_stock, min_stock, is_active
+           FROM canteen_items
+           ORDER BY is_active DESC, lower(name) ASC`,
+        ),
+        client.query<{
+          item_id: string;
+          stock_date: string;
+          in_qty: number;
+          out_qty: number;
+        }>(
+          `SELECT
+             item_id,
+             stock_date::text AS stock_date,
+             COALESCE(SUM(quantity) FILTER (WHERE movement_type = 'IN'), 0)::int AS in_qty,
+             COALESCE(SUM(quantity) FILTER (WHERE movement_type = 'OUT'), 0)::int AS out_qty
+           FROM canteen_stock_movements
+           WHERE stock_date >= $1::date
+           GROUP BY item_id, stock_date`,
+          [period.fromDate],
+        ),
+        client.query<{
+          id: string;
+          receipt_code: string;
+          customer_name: string;
+          payment_method: 'cash' | 'transfer' | 'qris';
+          total_amount: number;
+          sale_date: string;
+          cashier_name: string | null;
+          created_at: Date;
+        }>(
+          `SELECT
+             id, receipt_code, customer_name, payment_method,
+             total_amount, sale_date::text AS sale_date, cashier_name, created_at
+           FROM canteen_sales
+           WHERE sale_date >= $1::date AND sale_date <= $2::date
+           ORDER BY sale_date DESC, created_at DESC
+           LIMIT 500`,
+          [period.fromDate, period.toDate],
+        ),
+        client.query<{
+          sale_id: string;
+          item_id: string | null;
+          item_name: string;
+          item_unit: string;
+          unit_price: number;
+          quantity: number;
+          subtotal: number;
+        }>(
+          `SELECT
+             si.sale_id, si.item_id, si.item_name, si.item_unit,
+             si.unit_price, si.quantity, si.subtotal
+           FROM canteen_sale_items si
+           JOIN canteen_sales s ON s.id = si.sale_id
+           WHERE s.sale_date >= $1::date AND s.sale_date <= $2::date
+           ORDER BY si.created_at ASC, si.item_name ASC`,
+          [period.fromDate, period.toDate],
         ),
       ]);
 
@@ -317,6 +462,10 @@ export async function getOperationalReport(
         blackouts: blackoutsRes.rows,
         bookings: bookingsRes.rows,
         payments: paymentsRes.rows,
+        canteenItems: canteenItemsRes.rows,
+        canteenMovementsAgg: canteenMovementsAggRes.rows,
+        canteenSales: canteenSalesRes.rows,
+        canteenSaleItems: canteenSaleItemsRes.rows,
       };
     },
     readonlyPool,
@@ -357,6 +506,8 @@ export async function getOperationalReport(
       occupancyPercent: 0,
       revenue: 0,
       dpAmount: 0,
+      dpSamePeriodAmount: 0,
+      dpOtherPeriodAmount: 0,
       settlementAmount: 0,
       onlineAmount: 0,
       cashAmount: 0,
@@ -365,35 +516,65 @@ export async function getOperationalReport(
     void dayEnd;
   }
 
+  let totalBookings = 0;
   let activeBookings = 0;
   let confirmedBookings = 0;
   let checkedInBookings = 0;
   let completedBookings = 0;
   let pendingPaymentBookings = 0;
-  let cancelledBookings = 0;
-  let expiredBookings = 0;
+  const cancelledBookings = 0;
+  const expiredBookings = 0;
   let noShowBookings = 0;
   let bookedHours = 0;
   let totalBookingValue = 0;
   let remainingReceivable = 0;
 
   const bookingRows: ReportBookingRow[] = [];
+  const cancelledOrExpiredCodes = new Set<string>();
+  const bookingMetaByCode = new Map<
+    string,
+    {
+      startAt: Date | null;
+      endAt: Date | null;
+      status: BookingStatus;
+      totalAmount: number;
+      paidAmount: number;
+    }
+  >();
 
   for (const row of raw.bookings) {
+    if (row.status === 'CANCELLED' || row.status === 'EXPIRED') {
+      cancelledOrExpiredCodes.add(row.code);
+      continue;
+    }
+
     const bounds = parseTstzrangeBounds(row.time_range);
+    bookingMetaByCode.set(row.code, {
+      startAt: bounds?.startAt ?? null,
+      endAt: bounds?.endAt ?? null,
+      status: row.status,
+      totalAmount: row.total_amount,
+      paidAmount: row.paid_amount,
+    });
+
     const startMs = bounds ? bounds.startAt.getTime() : 0;
     const endMs = bounds ? bounds.endAt.getTime() : 0;
+    const isScheduledInPeriod =
+      !bounds || (endMs > rangeStart.getTime() && startMs < rangeEnd.getTime());
+    if (!isScheduledInPeriod) {
+      continue;
+    }
+
     const clampedStartMs = Math.max(startMs, rangeStart.getTime());
     const clampedEndMs = Math.min(endMs, rangeEnd.getTime());
     const hoursInPeriod = Math.max(0, (clampedEndMs - clampedStartMs) / 3_600_000);
     const totalHours = Math.max(0, (endMs - startMs) / 3_600_000);
 
+    totalBookings += 1;
     if (row.status === 'CONFIRMED') confirmedBookings += 1;
     if (row.status === 'CHECKED_IN') checkedInBookings += 1;
     if (row.status === 'COMPLETED') completedBookings += 1;
     if (row.status === 'PENDING_PAYMENT') pendingPaymentBookings += 1;
-    if (row.status === 'CANCELLED') cancelledBookings += 1;
-    if (row.status === 'EXPIRED') expiredBookings += 1;
     if (row.status === 'NO_SHOW') noShowBookings += 1;
 
     const occupiesSlot =
@@ -402,11 +583,9 @@ export async function getOperationalReport(
       row.status === 'COMPLETED' ||
       row.status === 'NO_SHOW';
 
-    if (row.status !== 'CANCELLED' && row.status !== 'EXPIRED') {
-      activeBookings += 1;
-      if (scope.canViewFinancialSummary) {
-        totalBookingValue += row.total_amount;
-      }
+    activeBookings += 1;
+    if (scope.canViewFinancialSummary) {
+      totalBookingValue += row.total_amount;
     }
 
     if (
@@ -432,9 +611,7 @@ export async function getOperationalReport(
         if (e > s) {
           const point = dailyMap.get(dateStr);
           if (point) {
-            if (row.status !== 'CANCELLED' && row.status !== 'EXPIRED') {
-              point.bookingCount += 1;
-            }
+            point.bookingCount += 1;
             if (occupiesSlot) {
               point.bookedHours += (e - s) / 3_600_000;
             }
@@ -485,12 +662,37 @@ export async function getOperationalReport(
 
   let totalRevenue = 0;
   let dpReceived = 0;
+  let dpSamePeriodReceived = 0;
+  let dpOtherPeriodReceived = 0;
   let settlementReceived = 0;
   let onlineReceived = 0;
   let cashReceived = 0;
   const paymentRows: ReportPaymentRow[] = [];
 
   for (const p of raw.payments) {
+    const meta = bookingMetaByCode.get(p.booking_code);
+    const bStatus = p.booking_status ?? meta?.status;
+    if (
+      cancelledOrExpiredCodes.has(p.booking_code) ||
+      bStatus === 'CANCELLED' ||
+      bStatus === 'EXPIRED'
+    ) {
+      continue;
+    }
+
+    const bBounds = p.booking_time_range
+      ? parseTstzrangeBounds(p.booking_time_range)
+      : meta?.startAt && meta?.endAt
+        ? { startAt: meta.startAt, endAt: meta.endAt }
+        : null;
+    const isBookingInPeriod =
+      !bBounds ||
+      (bBounds.endAt.getTime() > rangeStart.getTime() &&
+        bBounds.startAt.getTime() < rangeEnd.getTime());
+    const bookingTotal = p.booking_total_amount ?? meta?.totalAmount ?? 0;
+    const paidByPeriodEnd = p.booking_paid_by_period_end ?? meta?.paidAmount ?? 0;
+    const isSettledByPeriodEnd = bookingTotal > 0 && paidByPeriodEnd >= bookingTotal;
+
     if (scope.canViewPaymentBreakdown) {
       paymentRows.push({
         id: p.id,
@@ -503,6 +705,9 @@ export async function getOperationalReport(
         status: p.status,
         paidAt: p.paid_at ? p.paid_at.toISOString() : null,
         receivedByName: p.received_by_name,
+        bookingStartAt: bBounds ? bBounds.startAt.toISOString() : null,
+        isOtherPeriodBooking: !isBookingInPeriod,
+        isBookingSettled: isSettledByPeriodEnd,
       });
     }
 
@@ -511,15 +716,24 @@ export async function getOperationalReport(
     }
 
     totalRevenue += p.amount;
-    if (p.type === 'DP') {
-      dpReceived += p.amount;
-    } else {
-      settlementReceived += p.amount;
-    }
     if (p.method === 'online') {
       onlineReceived += p.amount;
     } else {
       cashReceived += p.amount;
+    }
+
+    const isFullOrSettlement =
+      p.type === 'PELUNASAN' || (bookingTotal > 0 && p.amount >= bookingTotal);
+
+    if (isFullOrSettlement) {
+      settlementReceived += p.amount;
+    } else if (!isSettledByPeriodEnd) {
+      dpReceived += p.amount;
+      if (isBookingInPeriod) {
+        dpSamePeriodReceived += p.amount;
+      } else {
+        dpOtherPeriodReceived += p.amount;
+      }
     }
 
     if (p.paid_at) {
@@ -527,10 +741,19 @@ export async function getOperationalReport(
       const point = dailyMap.get(localDate);
       if (point) {
         point.revenue += p.amount;
-        if (p.type === 'DP') point.dpAmount += p.amount;
-        else point.settlementAmount += p.amount;
         if (p.method === 'online') point.onlineAmount += p.amount;
         else point.cashAmount += p.amount;
+
+        if (isFullOrSettlement) {
+          point.settlementAmount += p.amount;
+        } else if (!isSettledByPeriodEnd) {
+          point.dpAmount += p.amount;
+          if (isBookingInPeriod) {
+            point.dpSamePeriodAmount = (point.dpSamePeriodAmount ?? 0) + p.amount;
+          } else {
+            point.dpOtherPeriodAmount = (point.dpOtherPeriodAmount ?? 0) + p.amount;
+          }
+        }
       }
     }
   }
@@ -555,13 +778,181 @@ export async function getOperationalReport(
       ? Math.min(100, Number(((bookedHours / totalAvailableOperatingHours) * 100).toFixed(1)))
       : 0;
 
+  // Agregasi laporan kantin pada periode yang sama
+  const canteenMovByItemDate = new Map<
+    string,
+    Map<string, { inQty: number; outQty: number }>
+  >();
+  const canteenDailyMovMap = new Map<string, { inUnits: number; outUnits: number }>();
+
+  for (const agg of raw.canteenMovementsAgg) {
+    let perItem = canteenMovByItemDate.get(agg.item_id);
+    if (!perItem) {
+      perItem = new Map<string, { inQty: number; outQty: number }>();
+      canteenMovByItemDate.set(agg.item_id, perItem);
+    }
+    perItem.set(agg.stock_date, {
+      inQty: Number(agg.in_qty),
+      outQty: Number(agg.out_qty),
+    });
+
+    if (agg.stock_date >= period.fromDate && agg.stock_date <= period.toDate) {
+      const dMov = canteenDailyMovMap.get(agg.stock_date) ?? { inUnits: 0, outUnits: 0 };
+      dMov.inUnits += Number(agg.in_qty);
+      dMov.outUnits += Number(agg.out_qty);
+      canteenDailyMovMap.set(agg.stock_date, dMov);
+    }
+  }
+
+  const canteenSaleItemsBySaleId = new Map<
+    string,
+    Array<{ itemName: string; quantity: number; subtotal: number; itemId: string | null }>
+  >();
+  const canteenSoldRevenueByItemId = new Map<string, number>();
+
+  for (const line of raw.canteenSaleItems) {
+    const list = canteenSaleItemsBySaleId.get(line.sale_id) ?? [];
+    list.push({
+      itemName: line.item_name,
+      quantity: Number(line.quantity),
+      subtotal: Number(line.subtotal),
+      itemId: line.item_id,
+    });
+    canteenSaleItemsBySaleId.set(line.sale_id, list);
+
+    if (line.item_id) {
+      canteenSoldRevenueByItemId.set(
+        line.item_id,
+        (canteenSoldRevenueByItemId.get(line.item_id) ?? 0) + Number(line.subtotal),
+      );
+    }
+  }
+
+  const canteenItems: ReportCanteenItemRow[] = raw.canteenItems.map((item) => {
+    const perItem = canteenMovByItemDate.get(item.id);
+    let netAfterToDate = 0;
+    let periodIn = 0;
+    let periodOut = 0;
+    if (perItem) {
+      for (const [d, stat] of perItem.entries()) {
+        if (d > period.toDate) {
+          netAfterToDate += stat.inQty - stat.outQty;
+        } else if (d >= period.fromDate && d <= period.toDate) {
+          periodIn += stat.inQty;
+          periodOut += stat.outQty;
+        }
+      }
+    }
+    const closingStock = Math.max(0, Number(item.current_stock) - netAfterToDate);
+    const openingStock = Math.max(0, closingStock - (periodIn - periodOut));
+    const unitPrice = Number(item.unit_price ?? 0);
+    const recordedRevenue = canteenSoldRevenueByItemId.get(item.id);
+
+    return {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      unit: item.unit,
+      unitPrice,
+      openingStock,
+      periodIn,
+      periodOut,
+      closingStock,
+      currentStock: Number(item.current_stock),
+      minStock: Number(item.min_stock),
+      isActive: item.is_active,
+      estimatedRevenue: recordedRevenue ?? periodOut * unitPrice,
+    };
+  });
+
+  let canteenCashRevenue = 0;
+  let canteenTransferRevenue = 0;
+  let canteenQrisRevenue = 0;
+  const canteenDailySalesMap = new Map<
+    string,
+    { revenue: number; cashRevenue: number; nonCashRevenue: number; transactionsCount: number }
+  >();
+
+  const canteenSales: ReportCanteenSaleRow[] = raw.canteenSales.map((s) => {
+    const lines = canteenSaleItemsBySaleId.get(s.id) ?? [];
+    const totalAmount = scope.canViewFinancialSummary ? Number(s.total_amount) : 0;
+    const totalUnits = lines.reduce((sum, l) => sum + l.quantity, 0);
+    const itemsSummary = lines.map((l) => `${l.itemName} x${l.quantity}`).join(', ') || '-';
+
+    if (scope.canViewFinancialSummary) {
+      if (s.payment_method === 'cash') canteenCashRevenue += totalAmount;
+      else if (s.payment_method === 'qris') canteenQrisRevenue += totalAmount;
+      else canteenTransferRevenue += totalAmount;
+
+      const dSale = canteenDailySalesMap.get(s.sale_date) ?? {
+        revenue: 0,
+        cashRevenue: 0,
+        nonCashRevenue: 0,
+        transactionsCount: 0,
+      };
+      dSale.revenue += totalAmount;
+      if (s.payment_method === 'cash') dSale.cashRevenue += totalAmount;
+      else dSale.nonCashRevenue += totalAmount;
+      dSale.transactionsCount += 1;
+      canteenDailySalesMap.set(s.sale_date, dSale);
+    }
+
+    return {
+      id: s.id,
+      receiptCode: s.receipt_code,
+      customerName: s.customer_name,
+      paymentMethod: s.payment_method,
+      totalAmount,
+      saleDate: s.sale_date,
+      cashierName: s.cashier_name,
+      createdAt: s.created_at.toISOString(),
+      itemsSummary,
+      totalUnits,
+    };
+  });
+
+  const canteenTotalRevenue = canteenCashRevenue + canteenTransferRevenue + canteenQrisRevenue;
+  const canteenDailySeries: ReportCanteenDailyRow[] = days.map((d) => {
+    const s = canteenDailySalesMap.get(d);
+    const m = canteenDailyMovMap.get(d);
+    return {
+      date: d,
+      revenue: s?.revenue ?? 0,
+      cashRevenue: s?.cashRevenue ?? 0,
+      nonCashRevenue: s?.nonCashRevenue ?? 0,
+      transactionsCount: s?.transactionsCount ?? 0,
+      inUnits: m?.inUnits ?? 0,
+      outUnits: m?.outUnits ?? 0,
+    };
+  });
+
+  const activeCanteenItems = canteenItems.filter((i) => i.isActive);
+  const canteen: ReportCanteenData = {
+    summary: {
+      totalRevenue: canteenTotalRevenue,
+      cashRevenue: canteenCashRevenue,
+      transferRevenue: canteenTransferRevenue,
+      qrisRevenue: canteenQrisRevenue,
+      nonCashRevenue: canteenTransferRevenue + canteenQrisRevenue,
+      transactionsCount: canteenSales.length,
+      totalInUnits: canteenItems.reduce((sum, i) => sum + i.periodIn, 0),
+      totalOutUnits: canteenItems.reduce((sum, i) => sum + i.periodOut, 0),
+      activeItems: activeCanteenItems.length,
+      totalItems: canteenItems.length,
+      totalCurrentUnits: activeCanteenItems.reduce((sum, i) => sum + i.currentStock, 0),
+    },
+    items: canteenItems,
+    sales: canteenSales,
+    dailySeries: canteenDailySeries,
+  };
+
   return {
     ok: true,
     data: {
       period,
       scope,
       metrics: {
-        totalBookings: raw.bookings.length,
+        totalBookings,
         activeBookings,
         confirmedBookings,
         checkedInBookings,
@@ -576,6 +967,8 @@ export async function getOperationalReport(
         totalBookingValue,
         totalRevenue,
         dpReceived,
+        dpSamePeriodReceived,
+        dpOtherPeriodReceived,
         settlementReceived,
         onlineReceived,
         cashReceived,
@@ -585,6 +978,7 @@ export async function getOperationalReport(
       bookings: bookingRows,
       payments: paymentRows,
       referees,
+      canteen,
     },
   };
 }

@@ -15,6 +15,7 @@ function buildMobileSections(userRole: StaffPanelRole): MobileNavSection[] {
         items: [
           { href: '/admin', label: 'Dashboard Bisnis' },
           { href: '/admin/laporan', label: 'Laporan & Analisis' },
+          { href: '/admin/kantin', label: 'Pengelolaan Kantin' },
           { href: '/admin/pemeliharaan', label: 'Pemeliharaan Lapangan' },
           { href: '/admin/wasit', label: 'Jam Kerja Wasit' },
         ],
@@ -102,7 +103,7 @@ export function AdminHeader({ userRole = 'admin' }: { userRole?: StaffPanelRole 
             </div>
             <p className="hidden text-[11px] text-slate-500 dark:text-slate-400 sm:block">
               {isOwner
-                ? 'Pengawasan perkembangan bisnis, laporan omzet, okupansi, dan kontrol usaha'
+                ? 'Pengawasan perkembangan bisnis, laporan omzet booking & kantin, dan kontrol usaha'
                 : 'Loket check-in, pencatatan booking di tempat, pelunasan, dan laporan harian'}
             </p>
           </div>

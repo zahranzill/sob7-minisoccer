@@ -32,8 +32,6 @@ const BOOKING_STATUS_OPTIONS: BookingStatus[] = [
   'CONFIRMED',
   'CHECKED_IN',
   'COMPLETED',
-  'EXPIRED',
-  'CANCELLED',
   'NO_SHOW',
 ];
 

@@ -9,12 +9,14 @@ import {
   Banknote,
   CalendarDays,
   Camera,
+  CreditCard,
   FileDown,
   ImageIcon,
   Minus,
   Package,
   Pencil,
   Printer,
+  QrCode,
   RotateCcw,
   ShoppingCart,
   Trash2,
@@ -23,6 +25,7 @@ import {
   Sparkles,
   Store,
   User,
+  Wallet,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -969,33 +972,60 @@ export function CanteenInventoryPanel({
       {/* Kasir Penjualan & Pembayaran Kantin (POS) */}
       <div
         data-testid="canteen-pos-section"
-        className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-5"
+        className="overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-sm"
       >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-              <Banknote className="h-4 w-4" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50/90 via-white to-emerald-50/60 px-4 py-3.5 sm:px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+              <Banknote className="h-5 w-5" />
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
                 Kasir Penjualan &amp; Pembayaran Kantin
               </h2>
-              <p className="text-xs text-slate-500">
-                Klik <strong>+ Jual</strong> di daftar produk atau pilih dari menu di bawah, lalu
-                cetak struk thermal setelah pembayaran.
+              <p className="text-xs text-slate-600">
+                Pilih produk di sebelah kiri, lengkapi data pelanggan &amp; pembayaran di sebelah
+                kanan, lalu cetak struk thermal.
               </p>
             </div>
           </div>
-          {cartLines.length > 0 ? (
-            <Badge className="bg-blue-600 text-xs font-bold text-white">
-              {cartTotalUnits} item &middot; {formatIdr(cartTotalAmount)}
-            </Badge>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {cartLines.length > 0 ? (
+              <>
+                <Badge className="bg-blue-600 px-2.5 py-1 text-xs font-bold text-white">
+                  {cartTotalUnits} item &middot; {formatIdr(cartTotalAmount)}
+                </Badge>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCartQuantities({})}
+                  className="h-8 border-rose-200 bg-white text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                >
+                  <Trash2 className="mr-1 h-3.5 w-3.5" />
+                  Kosongkan
+                </Button>
+              </>
+            ) : (
+              <Badge variant="outline" className="border-slate-200 bg-white text-xs text-slate-500">
+                Keranjang Kosong
+              </Badge>
+            )}
+          </div>
         </div>
 
-        <form onSubmit={handleSaleSubmit} className="grid gap-5 lg:grid-cols-12">
-          {/* Kolom Kiri: Pilih & Keranjang Produk */}
-          <div className="space-y-3 lg:col-span-7">
+        <form onSubmit={handleSaleSubmit} className="grid gap-5 p-4 sm:p-5 lg:grid-cols-12">
+          {/* Kolom Kiri: Langkah 1 — Pilih & Keranjang Produk */}
+          <div className="space-y-4 lg:col-span-7">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-black text-white">
+                1
+              </span>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Pilih Produk &amp; Keranjang Belanja
+              </h3>
+            </div>
+
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <Field className="flex-1">
                 <FieldLabel htmlFor="canteen-pos-select">Tambah Produk ke Keranjang</FieldLabel>
@@ -1034,17 +1064,65 @@ export function CanteenInventoryPanel({
               </Button>
             </div>
 
+            {sellableItems.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Pilih Cepat Produk Tersedia
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                  {sellableItems.slice(0, 8).map((item) => {
+                    const inCartQty = cartQuantities[item.id] ?? 0;
+                    const maxed = inCartQty >= item.currentStock;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={isFutureDate || maxed}
+                        onClick={() => addItemToCart(item)}
+                        className={cn(
+                          'group relative flex flex-col justify-between rounded-xl border p-2.5 text-left transition-all',
+                          inCartQty > 0
+                            ? 'border-blue-400 bg-blue-50/70 shadow-xs'
+                            : 'border-slate-200 bg-slate-50/50 hover:border-blue-300 hover:bg-blue-50/40',
+                          (isFutureDate || maxed) && 'cursor-not-allowed opacity-55',
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <p className="line-clamp-1 text-xs font-bold text-slate-900">
+                            {item.name}
+                          </p>
+                          {inCartQty > 0 ? (
+                            <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              {inCartQty}x
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-1">
+                          <span className="font-mono text-xs font-extrabold text-blue-700">
+                            {formatIdr(item.unitPrice ?? 0)}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            Stok {item.currentStock}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             {cartLines.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-xs text-slate-500">
-                Belum ada produk dipilih. Klik tombol <strong>+ Jual</strong> pada tabel daftar
-                produk di bawah atau pilih produk dari daftar di atas.
+                Belum ada produk di keranjang. Klik salah satu kartu produk di atas, tombol{' '}
+                <strong>+ Jual</strong> di daftar barang, atau pilih produk dari dropdown.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/40">
+              <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
                 {cartLines.map(({ item, quantity, unitPrice, subtotal }) => (
                   <div
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:flex-nowrap"
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:flex-nowrap"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
@@ -1100,8 +1178,8 @@ export function CanteenInventoryPanel({
                     </div>
                   </div>
                 ))}
-                <div className="flex items-center justify-between bg-blue-50/70 px-3.5 py-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                <div className="flex items-center justify-between bg-blue-50/80 px-3.5 py-2.5">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     Total Belanja ({cartTotalUnits} item)
                   </span>
                   <span
@@ -1115,8 +1193,28 @@ export function CanteenInventoryPanel({
             )}
           </div>
 
-          {/* Kolom Kanan: Nama Pelanggan, Pembayaran & Cetak Struk */}
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 lg:col-span-5">
+          {/* Kolom Kanan: Langkah 2 — Pelanggan, Ringkasan Tagihan & Pembayaran */}
+          <div className="space-y-3.5 rounded-xl border border-slate-200 bg-slate-50/80 p-4 lg:col-span-5">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-xs font-black text-white">
+                2
+              </span>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Data Pelanggan &amp; Pembayaran
+              </h3>
+            </div>
+
+            {/* Ringkasan Tagihan Kontras di Panel Pembayaran */}
+            <div className="rounded-xl bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-3.5 text-white shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-blue-200">
+                <span>Total Tagihan Kantin</span>
+                <span>{cartTotalUnits} item dipilih</span>
+              </div>
+              <p className="mt-1 font-display text-2xl font-black tracking-tight text-white">
+                {formatIdr(cartTotalAmount)}
+              </p>
+            </div>
+
             <Field>
               <FieldLabel htmlFor="canteen-sale-customer">
                 Nama Pelanggan (tampil di struk) *
@@ -1149,34 +1247,35 @@ export function CanteenInventoryPanel({
 
             <Field>
               <FieldLabel>Metode Pembayaran</FieldLabel>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: 'cash', label: 'Tunai' },
-                    { id: 'transfer', label: 'Transfer' },
-                    { id: 'qris', label: 'QRIS' },
+                    { id: 'cash', label: 'Tunai', Icon: Wallet },
+                    { id: 'transfer', label: 'Transfer', Icon: CreditCard },
+                    { id: 'qris', label: 'QRIS', Icon: QrCode },
                   ] as const
-                ).map((opt) => (
+                ).map(({ id, label, Icon }) => (
                   <button
-                    key={opt.id}
+                    key={id}
                     type="button"
                     disabled={isFutureDate}
-                    onClick={() => setSalePaymentMethod(opt.id)}
+                    onClick={() => setSalePaymentMethod(id)}
                     className={cn(
-                      'rounded-lg border px-2 py-1.5 text-xs font-bold transition-colors',
-                      salePaymentMethod === opt.id
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300',
+                      'flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-xs font-bold transition-all',
+                      salePaymentMethod === id
+                        ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/40',
                     )}
                   >
-                    {opt.label}
+                    <Icon className="h-4 w-4" />
+                    <span>{label}</span>
                   </button>
                 ))}
               </div>
             </Field>
 
             {salePaymentMethod === 'cash' ? (
-              <div className="space-y-1.5">
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
                 <Field>
                   <FieldLabel htmlFor="canteen-sale-paid">
                     Uang Diterima (Rp) — kosongkan jika uang pas
@@ -1192,47 +1291,55 @@ export function CanteenInventoryPanel({
                     placeholder={
                       cartTotalAmount > 0 ? `Uang Pas: ${cartTotalAmount}` : 'Nominal bayar'
                     }
-                    className="bg-white font-mono text-sm font-bold"
+                    className="bg-slate-50 font-mono text-sm font-bold"
                   />
                 </Field>
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     disabled={cartTotalAmount <= 0 || isFutureDate}
                     onClick={() => setSalePaidInput('')}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 disabled:opacity-50"
+                    className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
                   >
                     Uang Pas
                   </button>
-                  {[20_000, 50_000, 100_000].map((nom) => (
+                  {[10_000, 20_000, 50_000, 100_000].map((nom) => (
                     <button
                       key={nom}
                       type="button"
                       disabled={cartTotalAmount <= 0 || isFutureDate}
                       onClick={() => setSalePaidInput(String(nom))}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 disabled:opacity-50"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:bg-slate-50 disabled:opacity-50"
                     >
                       {formatIdr(nom)}
                     </button>
                   ))}
                 </div>
                 {cartLines.length > 0 ? (
-                  <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs">
-                    <span className="font-semibold text-slate-600">
+                  <div
+                    className={cn(
+                      'flex items-center justify-between rounded-lg border px-3 py-2 text-xs',
+                      cashShortfall > 0
+                        ? 'border-rose-200 bg-rose-50 text-rose-800'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-900',
+                    )}
+                  >
+                    <span className="font-bold">
                       {cashShortfall > 0 ? 'Kurang Bayar' : 'Kembalian'}
                     </span>
-                    <span
-                      className={cn(
-                        'font-mono font-black',
-                        cashShortfall > 0 ? 'text-rose-600' : 'text-emerald-700',
-                      )}
-                    >
+                    <span className="font-mono text-sm font-black">
                       {cashShortfall > 0 ? formatIdr(cashShortfall) : formatIdr(cashChangeAmount)}
                     </span>
                   </div>
                 ) : null}
               </div>
-            ) : null}
+            ) : (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-xs text-blue-900">
+                Pembayaran via{' '}
+                <strong>{salePaymentMethod === 'qris' ? 'QRIS Kasir' : 'Transfer Bank'}</strong>{' '}
+                dicatat lunas otomatis sebesar <strong>{formatIdr(cartTotalAmount)}</strong>.
+              </div>
+            )}
 
             <Field>
               <FieldLabel htmlFor="canteen-sale-notes">Catatan Struk (Opsional)</FieldLabel>
@@ -1255,7 +1362,7 @@ export function CanteenInventoryPanel({
                 !saleCustomerName.trim() ||
                 cashShortfall > 0
               }
-              className="h-10 w-full bg-emerald-600 text-sm font-black text-white shadow-sm hover:bg-emerald-700"
+              className="h-11 w-full bg-emerald-600 text-sm font-black text-white shadow-sm hover:bg-emerald-700"
             >
               <Printer className="mr-2 h-4 w-4" />
               {isPending ? 'Memproses...' : `Bayar & Cetak Struk (${formatIdr(cartTotalAmount)})`}

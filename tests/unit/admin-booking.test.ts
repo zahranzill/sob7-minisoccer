@@ -9,6 +9,8 @@ import {
   confirmManualTransferPayment,
   createBlackoutSlot,
   createWalkinBooking,
+  getAdminDashboardSummary,
+  listAdminBookings,
   listAdminCustomers,
   recordCashPayment,
   rejectManualTransferProof,
@@ -1241,5 +1243,60 @@ describe('Phase 7 Admin walk-in, cash payment, blackout, check-in & cancel', () 
     // Idempoten: tetap 8 dus setelah check-in karena sudah dipotong saat pelunasan
     expect(state.waterStock.currentCartons).toBe(8);
     expect(state.waterMovements).toHaveLength(1);
+  });
+
+  it('automatically excludes CANCELLED and EXPIRED bookings in listAdminBookings and scopes dashboard unpaid to today', async () => {
+    const queries: string[] = [];
+    const query = async <T extends QueryResultRow = Record<string, unknown>>(
+      sql: string,
+    ): Promise<QueryResult<T>> => {
+      const norm = sql.replace(/\s+/g, ' ').trim();
+      queries.push(norm);
+      if (
+        norm === 'BEGIN' ||
+        norm === 'COMMIT' ||
+        norm === 'ROLLBACK' ||
+        norm.startsWith("SELECT set_config('app.current_user_id'") ||
+        norm.startsWith('SELECT expire_stale_booking_holds')
+      ) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
+      if (norm.includes('FROM venue_settings')) {
+        return {
+          rows: [{ settlement_deadline_hours: 3 }],
+          rowCount: 1,
+        } as unknown as QueryResult<T>;
+      }
+      if (norm.includes('SUM(GREATEST(total_amount - paid_amount, 0))')) {
+        return { rows: [{ total_unpaid: 250_000 }], rowCount: 1 } as unknown as QueryResult<T>;
+      }
+      if (norm.includes('SUM(p.amount)')) {
+        return { rows: [{ total_revenue: 150_000 }], rowCount: 1 } as unknown as QueryResult<T>;
+      }
+      if (norm.includes('FROM bookings')) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
+      throw new Error(`Unexpected SQL: ${norm}`);
+    };
+    const pool = {
+      connect: vi.fn().mockResolvedValue({ query, release: vi.fn() }),
+    } as unknown as Pool;
+
+    const listRes = await listAdminBookings(adminUser, {}, pool);
+    expect(listRes.ok).toBe(true);
+    const listSql = queries.find((q) => q.includes('FROM bookings')) ?? '';
+    expect(listSql).toContain("status NOT IN ('CANCELLED', 'EXPIRED')");
+
+    queries.length = 0;
+    const dashRes = await getAdminDashboardSummary(adminUser, pool, new Date('2026-12-15T10:00:00Z'));
+    expect(dashRes.ok).toBe(true);
+    const todayBookingsSql =
+      queries.find((q) => q.includes('FROM bookings') && q.includes('ORDER BY lower(time_range) ASC')) ??
+      '';
+    const unpaidSql = queries.find((q) => q.includes('SUM(GREATEST(total_amount - paid_amount, 0))')) ?? '';
+    const revenueSql = queries.find((q) => q.includes('SUM(p.amount)')) ?? '';
+    expect(todayBookingsSql).toContain("status NOT IN ('CANCELLED', 'EXPIRED')");
+    expect(unpaidSql).toContain('time_range && $1::tstzrange');
+    expect(revenueSql).toContain("b.status NOT IN ('CANCELLED', 'EXPIRED')");
   });
 });

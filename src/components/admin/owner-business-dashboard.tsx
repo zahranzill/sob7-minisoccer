@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
-  Activity,
   ArrowUpRight,
   BarChart3,
   Building2,
+  Layers,
+  Package,
   Percent,
   PieChart,
   Tag,
@@ -31,15 +32,26 @@ export function OwnerBusinessDashboard({
 }) {
   const m = monthlyReport.metrics;
   const t = todayReport.metrics;
+  const mCanteenRev = monthlyReport.canteen?.summary.totalRevenue ?? 0;
+  const tCanteenRev = todayReport.canteen?.summary.totalRevenue ?? 0;
+  const mCombinedRev = m.totalRevenue + mCanteenRev;
+  const tCombinedRev = t.totalRevenue + tCanteenRev;
 
   const managementShortcuts = [
     {
       href: '/admin/laporan',
       title: 'Laporan & Ekspor Bisnis',
       description:
-        'Analisis omzet harian/bulanan, rincian pendapatan, serta unduh Excel, CSV & PDF.',
+        'Analisis omzet harian/bulanan, laporan kantin, serta unduh Excel, CSV & PDF.',
       icon: BarChart3,
       accent: 'bg-blue-50 text-blue-700 border-blue-100',
+    },
+    {
+      href: '/admin/kantin',
+      title: 'Daftar Barang & Stok Kantin',
+      description: 'Pantau daftar produk kantin serta ketersediaan stok harian dengan filter cepat.',
+      icon: Package,
+      accent: 'bg-sky-50 text-sky-700 border-sky-100',
     },
     {
       href: '/admin/pengaturan/harga',
@@ -81,8 +93,8 @@ export function OwnerBusinessDashboard({
             </span>
           </div>
           <p className="mt-2.5 text-3xl font-black text-emerald-700">{formatIdr(m.totalRevenue)}</p>
-          <p className="mt-1.5 text-sm text-slate-600">
-            DP: {formatIdr(m.dpReceived)} · Lunas: {formatIdr(m.settlementReceived)}
+          <p className="mt-1.5 text-xs font-semibold text-slate-600">
+            Transfer: {formatIdr(m.onlineReceived)} · Tunai: {formatIdr(m.cashReceived)}
           </p>
           <p className="mt-2 inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
             Hari ini: {formatIdr(t.totalRevenue)}
@@ -93,20 +105,20 @@ export function OwnerBusinessDashboard({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.08 }}
-          className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm"
+          className="rounded-2xl border border-blue-200 bg-white p-5 shadow-sm"
         >
           <div className="flex items-center justify-between text-sm font-bold text-slate-600">
-            <span>Tingkat Okupansi Lapangan</span>
+            <span>Gabungan Booking &amp; Kantin</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-              <Activity className="size-4" />
+              <Layers className="size-4" />
             </span>
           </div>
-          <p className="mt-2.5 text-3xl font-black text-slate-900">{m.occupancyPercent}%</p>
-          <p className="mt-1.5 text-sm text-slate-600">
-            {m.bookedHours} dari {m.availableOperatingHours} jam buka terisi
+          <p className="mt-2.5 text-3xl font-black text-slate-900">{formatIdr(mCombinedRev)}</p>
+          <p className="mt-1.5 text-xs font-semibold text-slate-600">
+            Booking: {formatIdr(m.totalRevenue)} · Kantin: {formatIdr(mCanteenRev)}
           </p>
           <p className="mt-2 inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-            Okupansi hari ini: {t.occupancyPercent}%
+            Hari ini: {formatIdr(tCombinedRev)}
           </p>
         </motion.div>
 
@@ -124,11 +136,11 @@ export function OwnerBusinessDashboard({
           </div>
           <p className="mt-2.5 text-3xl font-black text-slate-900">{m.activeBookings}</p>
           <p className="mt-1.5 text-sm text-slate-600">
-            Selesai: {m.completedBookings} · Terkonfirmasi: {m.confirmedBookings}
+            Selesai: {m.completedBookings} · Check-in: {m.checkedInBookings} · Konfirmasi:{' '}
+            {m.confirmedBookings}
           </p>
           <p className="mt-2 text-xs font-semibold text-slate-600">
-            Batal: {m.cancelledBookings} · Kadaluarsa: {m.expiredBookings} · Tidak hadir:{' '}
-            {m.noShowBookings}
+            Hari ini: {t.activeBookings} booking aktif ({t.bookedHours} jam)
           </p>
         </motion.div>
 
@@ -139,7 +151,7 @@ export function OwnerBusinessDashboard({
           className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm"
         >
           <div className="flex items-center justify-between text-sm font-bold text-slate-600">
-            <span>Nilai Booking &amp; Sisa DP</span>
+            <span>DP, Pelunasan &amp; Sisa Tagihan</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
               <PieChart className="size-4" />
             </span>
@@ -147,28 +159,30 @@ export function OwnerBusinessDashboard({
           <p className="mt-2.5 text-3xl font-black text-slate-900">
             {formatIdr(m.totalBookingValue)}
           </p>
-          <p className="mt-1.5 text-sm font-bold text-amber-700">
-            Piutang / Sisa DP: {formatIdr(m.remainingReceivable)}
+          <p className="mt-1.5 text-xs font-semibold text-slate-600">
+            DP Aktif: {formatIdr(m.dpReceived)} · Pelunasan: {formatIdr(m.settlementReceived)}
           </p>
-          <p className="mt-2 text-xs font-medium text-slate-600">
-            Hari ini: {t.activeBookings} booking aktif ({t.bookedHours} jam)
+          <p className="mt-1.5 text-xs font-bold text-amber-700">
+            Sisa Tagihan Bulan Ini: {formatIdr(m.remainingReceivable)} (Hari ini:{' '}
+            {formatIdr(t.remainingReceivable)})
           </p>
         </motion.div>
       </div>
 
-      {/* Grafik Tren Pendapatan & Okupansi Bulanan */}
+      {/* Grafik Tren Pendapatan Bulanan */}
       <ReportCharts series={monthlyReport.dailySeries} canViewFinancialSummary={true} />
 
       {operationsOverview ? (
         <FieldOperationsCompactStrip overview={operationsOverview} role="owner" />
       ) : null}
 
-      {/* Diagram Donat Sumber Pemesanan & Kanal Pembayaran */}
+      {/* Diagram Donat Sumber Pemesanan, Status & Proporsi DP/Pelunasan */}
       <BusinessMixDiagrams
         bookings={monthlyReport.bookings}
         payments={monthlyReport.payments}
         dailySeries={monthlyReport.dailySeries}
         periodLabel={monthlyReport.period.label}
+        metrics={m}
       />
 
       {/* Akses Cepat Manajemen Pemilik */}
@@ -191,7 +205,7 @@ export function OwnerBusinessDashboard({
           </Link>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {managementShortcuts.map((item) => {
             const Icon = item.icon;
             return (

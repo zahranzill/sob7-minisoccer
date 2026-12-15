@@ -978,10 +978,25 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     unmountMaint();
 
     render(
-      <RefereeWorkloadPanel overview={sampleOverview} fromDate="2026-12-01" toDate="2026-12-04" />,
+      <RefereeWorkloadPanel
+        overview={sampleOverview}
+        fromDate="2026-12-01"
+        toDate="2026-12-04"
+        todayDate="2026-12-04"
+      />,
     );
     expect(screen.getByText('Rekap Jam Kerja & Upah Wasit')).toBeInTheDocument();
     expect(screen.getByText(/Tarif Rp\s*30\.000 \/ jam/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Filter Harian \(Per Tanggal\)/i)).toHaveValue('2026-12-04');
+    expect(screen.getByRole('button', { name: /Terapkan Harian/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Hari Ini \(2026-12-04\)/i })).toHaveAttribute(
+      'href',
+      '/admin/wasit?date=2026-12-04',
+    );
+    expect(screen.getByRole('link', { name: /30 Hari Terakhir/i })).toHaveAttribute(
+      'href',
+      '/admin/wasit',
+    );
     const refPdfLink = screen.getByRole('link', { name: /Ekspor PDF/i });
     expect(refPdfLink).toHaveAttribute(
       'href',
@@ -997,6 +1012,17 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lihat Laga' }));
     expect(screen.getByText('MTC001')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*60\.000/).length).toBeGreaterThanOrEqual(1);
+
+    cleanup();
+    render(
+      <RefereeWorkloadPanel
+        overview={sampleOverview}
+        fromDate="2026-12-04"
+        toDate="2026-12-04"
+        todayDate="2026-12-04"
+      />,
+    );
+    expect(screen.getByText('Filter Harian (Hari Ini): 2026-12-04')).toBeInTheDocument();
   });
 
   it('menyediakan tombol Tidak Pakai Wasit di daftar booking belum diisi wasit pada panel Wasit', async () => {

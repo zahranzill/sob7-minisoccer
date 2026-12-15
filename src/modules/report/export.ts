@@ -19,7 +19,11 @@ function toCsvLines(rows: Array<Array<string | number | null | undefined>>): str
 }
 
 export function buildReportCsv(report: OperationalReportData): string {
-  const { period, metrics, bookings, payments } = report;
+  const { period, metrics, bookings, payments, canteen } = report;
+  const dpSame = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
+  const dpOther = metrics.dpOtherPeriodReceived ?? 0;
+  const canteenRev = canteen?.summary.totalRevenue ?? 0;
+  const combinedRev = metrics.totalRevenue + canteenRev;
 
   const summaryRows: Array<Array<string | number>> = [
     ['Laporan Operasional & Keuangan SOB.7 Mini Soccer'],
@@ -27,22 +31,27 @@ export function buildReportCsv(report: OperationalReportData): string {
     ['Dari Tanggal', period.fromDate],
     ['Sampai Tanggal', period.toDate],
     [],
-    ['RINGKASAN'],
+    ['RINGKASAN BOOKING & KEUANGAN'],
     ['Total Booking', metrics.totalBookings],
-    ['Booking Aktif/Valid', metrics.activeBookings],
     ['Booking Terkonfirmasi', metrics.confirmedBookings],
     ['Booking Sudah Check-in', metrics.checkedInBookings],
     ['Booking Selesai', metrics.completedBookings],
     ['Booking Menunggu Bayar', metrics.pendingPaymentBookings],
-    ['Jam Terisi', metrics.bookedHours],
-    ['Kapasitas Jam Operasional', metrics.availableOperatingHours],
-    ['Okupansi (%)', metrics.occupancyPercent],
-    ['Total Pendapatan Diterima (Rp)', metrics.totalRevenue],
-    ['DP Diterima (Rp)', metrics.dpReceived],
-    ['Pelunasan Diterima (Rp)', metrics.settlementReceived],
-    ['Pembayaran Online (Rp)', metrics.onlineReceived],
-    ['Pembayaran Tunai (Rp)', metrics.cashReceived],
-    ['Sisa Tagihan Belum Lunas (Rp)', metrics.remainingReceivable],
+    ['Total Pendapatan Booking Diterima (Rp)', metrics.totalRevenue],
+    ['Pendapatan Transfer / Online (Rp)', metrics.onlineReceived],
+    ['Pendapatan Cash / Tunai (Rp)', metrics.cashReceived],
+    ['DP Masuk Belum Lunas - Jadwal Periode Ini (Rp)', dpSame],
+    ['DP Masuk Belum Lunas - Jadwal Hari Lain (Rp)', dpOther],
+    ['Pelunasan Masuk Periode Ini (Rp)', metrics.settlementReceived],
+    ['Sisa Tagihan Belum Lunas Periode Ini (Rp)', metrics.remainingReceivable],
+    [],
+    ['RINGKASAN KANTIN & GABUNGAN'],
+    ['Total Pendapatan Kantin (Rp)', canteenRev],
+    ['Kantin Tunai (Rp)', canteen?.summary.cashRevenue ?? 0],
+    ['Kantin Transfer (Rp)', canteen?.summary.transferRevenue ?? 0],
+    ['Kantin QRIS (Rp)', canteen?.summary.qrisRevenue ?? 0],
+    ['Jumlah Transaksi Kantin', canteen?.summary.transactionsCount ?? 0],
+    ['Total Pendapatan Gabungan Booking + Kantin (Rp)', combinedRev],
     [],
     ['RINCIAN PER BOOKING'],
     [
@@ -113,6 +122,31 @@ export function buildReportCsv(report: OperationalReportData): string {
       p.amount,
       p.receivedByName ?? '-',
     ]);
+  }
+
+  if (canteen && canteen.sales.length > 0) {
+    summaryRows.push([]);
+    summaryRows.push(['RINCIAN PENJUALAN KANTIN']);
+    summaryRows.push([
+      'Kode Struk',
+      'Tanggal',
+      'Pelanggan',
+      'Rincian Produk',
+      'Metode Bayar',
+      'Total (Rp)',
+      'Kasir',
+    ]);
+    for (const sale of canteen.sales) {
+      summaryRows.push([
+        sale.receiptCode,
+        sale.saleDate,
+        sale.customerName,
+        sale.itemsSummary,
+        sale.paymentMethod,
+        sale.totalAmount,
+        sale.cashierName ?? 'Admin',
+      ]);
+    }
   }
 
   // UTF-8 BOM agar Excel Windows membaca karakter & simbol dengan tepat
@@ -271,7 +305,11 @@ function buildWorksheetXml(rows: CellValue[][]): string {
 }
 
 export function buildReportXlsx(report: OperationalReportData): Buffer {
-  const { period, metrics, bookings, payments } = report;
+  const { period, metrics, bookings, payments, canteen } = report;
+  const dpSame = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
+  const dpOther = metrics.dpOtherPeriodReceived ?? 0;
+  const canteenRev = canteen?.summary.totalRevenue ?? 0;
+  const combinedRev = metrics.totalRevenue + canteenRev;
 
   const summarySheetRows: CellValue[][] = [
     ['Laporan Operasional & Keuangan SOB.7 Mini Soccer'],
@@ -281,24 +319,25 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     [],
     ['Indikator', 'Nilai'],
     ['Total Booking', metrics.totalBookings],
-    ['Booking Aktif/Valid', metrics.activeBookings],
     ['Booking Terkonfirmasi (CONFIRMED)', metrics.confirmedBookings],
     ['Booking Sudah Check-in (CHECKED_IN)', metrics.checkedInBookings],
     ['Booking Selesai (COMPLETED)', metrics.completedBookings],
     ['Booking Menunggu Bayar (PENDING_PAYMENT)', metrics.pendingPaymentBookings],
-    ['Booking Dibatalkan (CANCELLED)', metrics.cancelledBookings],
-    ['Booking Kedaluwarsa (EXPIRED)', metrics.expiredBookings],
     ['Booking Tidak Hadir (NO_SHOW)', metrics.noShowBookings],
-    ['Jam Terisi', metrics.bookedHours],
-    ['Kapasitas Jam Operasional', metrics.availableOperatingHours],
-    ['Okupansi (%)', metrics.occupancyPercent],
-    ['Total Nilai Booking Aktif (Rp)', metrics.totalBookingValue],
-    ['Total Pendapatan Diterima (Rp)', metrics.totalRevenue],
-    ['DP Diterima (Rp)', metrics.dpReceived],
-    ['Pelunasan Diterima (Rp)', metrics.settlementReceived],
-    ['Pembayaran Online (Rp)', metrics.onlineReceived],
-    ['Pembayaran Tunai (Rp)', metrics.cashReceived],
-    ['Sisa Tagihan Belum Lunas (Rp)', metrics.remainingReceivable],
+    ['Total Nilai Booking Periode Ini (Rp)', metrics.totalBookingValue],
+    ['Total Pendapatan Booking Diterima (Rp)', metrics.totalRevenue],
+    ['Pendapatan Transfer / Online (Rp)', metrics.onlineReceived],
+    ['Pendapatan Cash / Tunai (Rp)', metrics.cashReceived],
+    ['DP Belum Lunas - Jadwal Periode Ini (Rp)', dpSame],
+    ['DP Belum Lunas - Jadwal Hari Lain (Rp)', dpOther],
+    ['Pelunasan Masuk Periode Ini (Rp)', metrics.settlementReceived],
+    ['Sisa Tagihan Belum Lunas Periode Ini (Rp)', metrics.remainingReceivable],
+    ['Total Pendapatan Kantin (Rp)', canteenRev],
+    ['Kantin Tunai (Rp)', canteen?.summary.cashRevenue ?? 0],
+    ['Kantin Transfer (Rp)', canteen?.summary.transferRevenue ?? 0],
+    ['Kantin QRIS (Rp)', canteen?.summary.qrisRevenue ?? 0],
+    ['Jumlah Transaksi Kantin', canteen?.summary.transactionsCount ?? 0],
+    ['Total Pendapatan Gabungan Booking + Kantin (Rp)', combinedRev],
     ...(report.referees && report.referees.length > 0
       ? [
           [],
@@ -364,6 +403,49 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     ]),
   ];
 
+  const canteenSheetRows: CellValue[][] = [
+    ['Laporan Pengelolaan Kantin - Periode ' + period.label],
+    ['Total Omzet Kantin (Rp)', canteenRev],
+    ['Tunai (Rp)', canteen?.summary.cashRevenue ?? 0],
+    ['Transfer (Rp)', canteen?.summary.transferRevenue ?? 0],
+    ['QRIS (Rp)', canteen?.summary.qrisRevenue ?? 0],
+    ['Jumlah Struk', canteen?.summary.transactionsCount ?? 0],
+    [],
+    [
+      'Nama Barang',
+      'Kategori',
+      'Satuan',
+      'Harga (Rp)',
+      'Stok Awal',
+      'Masuk',
+      'Terjual/Keluar',
+      'Stok Akhir',
+      'Est. Omzet (Rp)',
+    ],
+    ...(canteen?.items ?? []).map((item) => [
+      item.name,
+      item.category,
+      item.unit,
+      item.unitPrice,
+      item.openingStock,
+      item.periodIn,
+      item.periodOut,
+      item.closingStock,
+      item.estimatedRevenue,
+    ]),
+    [],
+    ['Kode Struk', 'Tanggal', 'Pelanggan', 'Produk', 'Metode', 'Total (Rp)', 'Kasir'],
+    ...(canteen?.sales ?? []).map((s) => [
+      s.receiptCode,
+      s.saleDate,
+      s.customerName,
+      s.itemsSummary,
+      s.paymentMethod,
+      s.totalAmount,
+      s.cashierName ?? 'Admin',
+    ]),
+  ];
+
   const contentTypesXml =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
@@ -373,6 +455,7 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
     `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
     `<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+    `<Override PartName="/xl/worksheets/sheet4.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
     `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
     `</Types>`;
 
@@ -389,6 +472,7 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     `<sheet name="Ringkasan" sheetId="1" r:id="rId1"/>` +
     `<sheet name="Rincian Booking" sheetId="2" r:id="rId2"/>` +
     `<sheet name="Rincian Pembayaran" sheetId="3" r:id="rId3"/>` +
+    `<sheet name="Laporan Kantin" sheetId="4" r:id="rId4"/>` +
     `</sheets>` +
     `</workbook>`;
 
@@ -398,7 +482,8 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
     `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` +
     `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>` +
-    `<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+    `<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet4.xml"/>` +
+    `<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
     `</Relationships>`;
 
   const stylesXml =
@@ -428,6 +513,10 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     {
       name: 'xl/worksheets/sheet3.xml',
       content: Buffer.from(buildWorksheetXml(paymentSheetRows), 'utf8'),
+    },
+    {
+      name: 'xl/worksheets/sheet4.xml',
+      content: Buffer.from(buildWorksheetXml(canteenSheetRows), 'utf8'),
     },
   ]);
 }

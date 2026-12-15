@@ -28,6 +28,7 @@ import {
   type WaterStockOverview,
 } from '@/modules/inventory/service';
 import { CanteenInventoryPanel } from '@/components/admin/canteen-inventory-panel';
+import { OwnerCanteenStockPanel } from '@/components/admin/owner-canteen-stock-panel';
 import { WaterStockPanel } from '@/components/admin/water-stock-panel';
 import { AdminSidebar } from '@/components/layout/admin-sidebar';
 
@@ -720,7 +721,7 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
     );
   });
 
-  it('menampilkan Pengelolaan Kantin dan Stok Air per Dus di bawah Laporan pada sidebar Admin, dan tersembunyi di Owner', () => {
+  it('menampilkan Pengelolaan Kantin dan Stok Air per Dus di bawah Laporan pada sidebar Admin, dan menampilkan Pengelolaan Kantin di Owner tanpa Stok Air per Dus', () => {
     const qc = new QueryClient();
     const { rerender } = render(
       <QueryClientProvider client={qc}>
@@ -749,8 +750,82 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.queryByRole('link', { name: /Pengelolaan Kantin/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Pengelolaan Kantin/i })).toHaveAttribute(
+      'href',
+      '/admin/kantin',
+    );
     expect(screen.queryByRole('link', { name: /Stok Air per Dus/i })).not.toBeInTheDocument();
+  });
+
+  it('merender OwnerCanteenStockPanel hanya daftar barang dan stok dengan filter tanpa tombol kasir/ubah stok', () => {
+    const nowIso = new Date().toISOString();
+    render(
+      <OwnerCanteenStockPanel
+        items={[
+          {
+            id: 'item-1',
+            name: 'Air Mineral 600ml',
+            category: 'Minuman',
+            unit: 'botol',
+            unitPrice: 5000,
+            currentStock: 24,
+            minStock: 5,
+            notes: null,
+            isActive: true,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          {
+            id: 'item-2',
+            name: 'Kacang Panggang',
+            category: 'Makanan Ringan',
+            unit: 'bungkus',
+            unitPrice: 8000,
+            currentStock: 3,
+            minStock: 5,
+            notes: null,
+            isActive: true,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          {
+            id: 'item-3',
+            name: 'Pocari Sweat',
+            category: 'Minuman',
+            unit: 'botol',
+            unitPrice: 9000,
+            currentStock: 0,
+            minStock: 4,
+            notes: null,
+            isActive: true,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('Air Mineral 600ml')).toBeInTheDocument();
+    expect(screen.getByText('Kacang Panggang')).toBeInTheDocument();
+    expect(screen.getByText('Pocari Sweat')).toBeInTheDocument();
+
+    // Filter status stok: Menipis
+    fireEvent.click(screen.getByRole('button', { name: /Menipis \(1\)/i }));
+    expect(screen.getByText('Kacang Panggang')).toBeInTheDocument();
+    expect(screen.queryByText('Air Mineral 600ml')).not.toBeInTheDocument();
+
+    // Reset ke Semua lalu filter kategori Minuman
+    fireEvent.click(screen.getByRole('button', { name: /Semua \(3\)/i }));
+    fireEvent.change(screen.getByLabelText('Filter kategori barang'), {
+      target: { value: 'Minuman' },
+    });
+    expect(screen.getByText('Air Mineral 600ml')).toBeInTheDocument();
+    expect(screen.queryByText('Kacang Panggang')).not.toBeInTheDocument();
+
+    // Tidak ada kontrol kasir/mutasi pada halaman Owner
+    expect(screen.queryByText(/Input Barang Baru/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bayar & Cetak Struk/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reset Semua/i)).not.toBeInTheDocument();
   });
 });
 
@@ -1054,7 +1129,10 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     render(<CanteenInventoryPanel overview={overview} />);
 
     expect(screen.getByText(/Kasir Penjualan & Pembayaran Kantin/i)).toBeInTheDocument();
-    expect(screen.getByText('Teh Pucuk Harum')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pilih Produk & Keranjang Belanja' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Data Pelanggan & Pembayaran' })).toBeInTheDocument();
+    expect(screen.getByText(/Total Tagihan Kantin/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Teh Pucuk Harum').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Rp\s*6\.000/).length).toBeGreaterThanOrEqual(1);
 
     // Tambah 2 Teh Pucuk (Rp12.000) + 1 Pocari Sweat (Rp9.000) => otomatis total Rp 21.000
@@ -1063,6 +1141,7 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Jual Pocari Sweat' }));
 
     expect(screen.getByTestId('canteen-pos-total')).toHaveTextContent(/Rp\s*21\.000/);
+    expect(screen.getByRole('button', { name: /Kosongkan/i })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Nama Pelanggan/i), {
       target: { value: 'Tim Garuda FC' },

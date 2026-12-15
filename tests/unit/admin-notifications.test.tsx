@@ -584,19 +584,19 @@ describe('OwnerBusinessDashboard UI', () => {
     render(<OwnerBusinessDashboard monthlyReport={sampleMonth} todayReport={sampleMonth} />);
 
     expect(screen.getByText('Omzet Masuk (2026-11)')).toBeInTheDocument();
-    expect(screen.getByText('Tingkat Okupansi Lapangan')).toBeInTheDocument();
+    expect(screen.getByText('Gabungan Booking & Kantin')).toBeInTheDocument();
     expect(screen.getByText('Grafik Perkembangan Pendapatan')).toBeInTheDocument();
-    expect(screen.getByText('Grafik Okupansi Lapangan')).toBeInTheDocument();
     expect(screen.getByText('Sumber Pemesanan Pelanggan')).toBeInTheDocument();
-    expect(screen.getByText('Komposisi Kanal Pembayaran')).toBeInTheDocument();
-    expect(screen.getByText('Transfer / Non-Tunai Kasir')).toBeInTheDocument();
+    expect(screen.getByText('Daftar Barang & Stok Kantin')).toBeInTheDocument();
 
-    // Uji toggle interaktif grafik pendapatan & okupansi
-    fireEvent.click(screen.getByRole('button', { name: 'Online vs Tunai' }));
-    expect(screen.getByText('Transfer & Online')).toBeInTheDocument();
+    // Grafik okupansi, card okupansi, dan komposisi kanal pembayaran sudah dihilangkan
+    expect(screen.queryByText('Tingkat Okupansi Lapangan')).not.toBeInTheDocument();
+    expect(screen.queryByText('Grafik Okupansi Lapangan')).not.toBeInTheDocument();
+    expect(screen.queryByText('Komposisi Kanal Pembayaran')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Jam Terisi' }));
-    expect(screen.getByText('Kapasitas Buka')).toBeInTheDocument();
+    // Uji toggle interaktif grafik pendapatan
+    fireEvent.click(screen.getByRole('button', { name: 'DP Aktif vs Pelunasan' }));
+    expect(screen.getByText('DP Aktif Belum Lunas')).toBeInTheDocument();
 
     // Tidak boleh ada aksi operasional lapangan admin di Dashboard Owner
     expect(screen.queryByText('Catat Pelunasan')).not.toBeInTheDocument();
@@ -858,10 +858,15 @@ describe('Admin UI Modern Dashboard, Detail Aksi & Diagram Lingkaran Laporan', (
     );
 
     expect(screen.getByText('Sumber Pemesanan Pelanggan')).toBeInTheDocument();
-    expect(screen.getByText('Komposisi Kanal Pembayaran')).toBeInTheDocument();
     expect(screen.getByText('Status Pemesanan & Kehadiran')).toBeInTheDocument();
     expect(screen.getByText('Proporsi DP, Pelunasan & Sisa Tagihan')).toBeInTheDocument();
-    expect(screen.getByText('Transfer / Non-Tunai Kasir')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Laporan Kantin/i })).toBeInTheDocument();
+    expect(screen.getByText(/Total Pemasukan Gabungan/i)).toBeInTheDocument();
+
+    // Card okupansi, grafik okupansi, dan komposisi kanal pembayaran dihilangkan
+    expect(screen.queryByText('Okupansi Lapangan')).not.toBeInTheDocument();
+    expect(screen.queryByText('Grafik Okupansi Lapangan')).not.toBeInTheDocument();
+    expect(screen.queryByText('Komposisi Kanal Pembayaran')).not.toBeInTheDocument();
 
     // Tautan ekspor CSV, Excel, dan PDF tersedia sekaligus mengikuti filter booking aktif
     expect(screen.getByRole('link', { name: /Ekspor CSV/i })).toHaveAttribute(

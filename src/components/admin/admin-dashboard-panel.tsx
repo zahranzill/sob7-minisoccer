@@ -176,9 +176,7 @@ export function AdminDashboardPanel({
     const checkedIn = active.filter((b) => b.status === 'CHECKED_IN').length;
     const completed = active.filter((b) => b.status === 'COMPLETED').length;
     const pending = active.filter((b) => b.status === 'PENDING_PAYMENT').length;
-    const closedOrNoShow = todayBookings.filter(
-      (b) => b.status === 'CANCELLED' || b.status === 'EXPIRED' || b.status === 'NO_SHOW',
-    ).length;
+    const closedOrNoShow = todayBookings.filter((b) => b.status === 'NO_SHOW').length;
 
     const unpaidTodayCount = active.filter((b) => b.remainingAmount > 0).length;
     const onlineCount = active.filter((b) => b.source === 'online').length;
@@ -238,7 +236,7 @@ export function AdminDashboardPanel({
       },
       {
         id: 'CLOSED',
-        label: 'Batal / Kedaluwarsa / Tidak Hadir',
+        label: 'Tidak Hadir',
         count: stats.closedOrNoShow,
         color: '#94a3b8',
         dotClass: 'bg-slate-400',

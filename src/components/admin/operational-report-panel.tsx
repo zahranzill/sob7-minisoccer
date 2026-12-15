@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import {
+  Banknote,
   Calendar,
   Download,
   FileSpreadsheet,
   FileText,
+  Layers,
+  Store,
   TrendingUp,
-  Users,
   Wallet,
 } from 'lucide-react';
 import { formatIdr, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
@@ -71,9 +73,17 @@ export function OperationalReportPanel({
   }
   const pdfHref = `/api/admin/reports/export?format=pdf&${pdfParams.toString()}`;
 
-  const { metrics, scope, bookings, payments } = report;
+  const { metrics, scope, bookings, payments, canteen } = report;
 
   const filteredBookings = filterReportBookings(bookings, bookingFilter);
+  const dpSamePeriod = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
+  const dpOtherPeriod = metrics.dpOtherPeriodReceived ?? 0;
+  const canteenRevenue = canteen?.summary.totalRevenue ?? 0;
+  const combinedRevenue = metrics.totalRevenue + canteenRevenue;
+  const canteenPdfHref =
+    report.period.fromDate === report.period.toDate
+      ? `/api/admin/canteen/export?date=${encodeURIComponent(report.period.fromDate)}`
+      : `/api/admin/canteen/export?mode=range&from=${encodeURIComponent(report.period.fromDate)}&to=${encodeURIComponent(report.period.toDate)}`;
 
   return (
     <div className="space-y-6">
@@ -95,7 +105,7 @@ export function OperationalReportPanel({
               className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
             >
               <option value="daily">Harian</option>
-              <option value="monthly">Bulanan</option>
+              <option value="monthly">Bulanan (1 Bulan)</option>
               <option value="range">Rentang Tanggal</option>
             </select>
           </div>
@@ -138,6 +148,12 @@ export function OperationalReportPanel({
           )}
 
           <Button type="submit">Tampilkan</Button>
+          <Link
+            href={`/admin/laporan?mode=monthly&month=${encodeURIComponent(selectedMonth)}`}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            Rekap 1 Bulan ({selectedMonth})
+          </Link>
         </div>
 
         {scope.canExport ? (
@@ -164,31 +180,24 @@ export function OperationalReportPanel({
         ) : null}
       </form>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div
+        className={
+          scope.canViewFinancialSummary
+            ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'
+            : 'grid gap-4 sm:grid-cols-1'
+        }
+      >
         <div className="rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-            <span>Jumlah Booking</span>
+            <span>Jumlah Booking ({report.period.label})</span>
             <Calendar className="size-4 text-blue-600" />
           </div>
           <p className="mt-2 font-display text-3xl font-black text-slate-900">
             {metrics.totalBookings}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1.5 text-xs text-slate-600">
             Check-in: {metrics.checkedInBookings} · Selesai: {metrics.completedBookings} ·
             Konfirmasi: {metrics.confirmedBookings} · Pending: {metrics.pendingPaymentBookings}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-blue-100 border-t-4 border-t-sky-500 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-            <span>Okupansi Lapangan</span>
-            <Users className="size-4 text-sky-600" />
-          </div>
-          <p className="mt-2 font-display text-3xl font-black text-sky-700">
-            {metrics.occupancyPercent}%
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {metrics.bookedHours} jam terisi dari {metrics.availableOperatingHours} jam buka
           </p>
         </div>
 
@@ -196,36 +205,91 @@ export function OperationalReportPanel({
           <>
             <div className="rounded-2xl border border-emerald-200 border-t-4 border-t-emerald-500 bg-white p-5 shadow-sm">
               <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-                <span>Pendapatan Diterima</span>
+                <span>Pendapatan Diterima ({report.period.label})</span>
                 <Wallet className="size-4 text-emerald-600" />
               </div>
               <p className="mt-2 font-display text-2xl font-black text-emerald-700">
                 {formatIdr(metrics.totalRevenue)}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Transfer / Online: {formatIdr(metrics.onlineReceived)} · Tunai:{' '}
-                {formatIdr(metrics.cashReceived)}
-              </p>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 px-2.5 py-1.5">
+                  <p className="text-[11px] font-semibold text-indigo-700">Transfer / Online</p>
+                  <p className="font-bold text-slate-900">{formatIdr(metrics.onlineReceived)}</p>
+                </div>
+                <div className="rounded-lg border border-emerald-100 bg-emerald-50/70 px-2.5 py-1.5">
+                  <p className="text-[11px] font-semibold text-emerald-700">Cash / Tunai</p>
+                  <p className="font-bold text-slate-900">{formatIdr(metrics.cashReceived)}</p>
+                </div>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-amber-200 border-t-4 border-t-amber-500 bg-white p-5 shadow-sm">
               <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-                <span>DP, Pelunasan &amp; Sisa</span>
+                <span>DP, Pelunasan &amp; Sisa ({report.period.label})</span>
                 <TrendingUp className="size-4 text-amber-600" />
               </div>
-              <p className="mt-2 text-sm font-semibold text-slate-800">
-                DP: {formatIdr(metrics.dpReceived)}
-              </p>
-              <p className="text-sm font-semibold text-slate-800">
-                Pelunasan: {formatIdr(metrics.settlementReceived)}
-              </p>
-              <p className="mt-1 text-xs font-bold text-amber-700">
-                Sisa Tagihan: {formatIdr(metrics.remainingReceivable)}
-              </p>
+              <div className="mt-2 space-y-1 text-xs sm:text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">DP Aktif (Jadwal Periode Ini):</span>
+                  <span className="font-bold text-blue-700">{formatIdr(dpSamePeriod)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">DP Jadwal Hari Lain:</span>
+                  <span className="font-bold text-sky-700">{formatIdr(dpOtherPeriod)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Pelunasan Masuk:</span>
+                  <span className="font-bold text-emerald-700">
+                    {formatIdr(metrics.settlementReceived)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-amber-100 pt-1">
+                  <span className="font-semibold text-amber-800">Sisa Tagihan Belum Lunas:</span>
+                  <span className="font-extrabold text-amber-700">
+                    {formatIdr(metrics.remainingReceivable)}
+                  </span>
+                </div>
+              </div>
             </div>
           </>
         ) : null}
       </div>
+
+      {scope.canViewFinancialSummary ? (
+        <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-slate-900 via-[#0a1d56] to-[#12337d] p-5 text-white shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-sky-200">
+                <Layers className="size-5" />
+              </span>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                  Total Pemasukan Gabungan ({report.period.fromDate} s/d {report.period.toDate})
+                </p>
+                <p className="mt-1 font-display text-2xl font-black tracking-tight sm:text-3xl">
+                  {formatIdr(combinedRevenue)}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2">
+                <p className="text-[11px] font-semibold text-blue-100">Pembookingan Lapangan</p>
+                <p className="font-bold text-white">{formatIdr(metrics.totalRevenue)}</p>
+              </div>
+              <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2">
+                <p className="text-[11px] font-semibold text-emerald-200">Pengelolaan Kantin</p>
+                <p className="font-bold text-white">{formatIdr(canteenRevenue)}</p>
+              </div>
+              <div className="col-span-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 sm:col-span-1">
+                <p className="text-[11px] font-semibold text-amber-200">Transaksi Kantin</p>
+                <p className="font-bold text-white">
+                  {canteen?.summary.transactionsCount ?? 0} struk
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <ReportCharts
         series={report.dailySeries}
@@ -238,6 +302,7 @@ export function OperationalReportPanel({
           payments={payments}
           dailySeries={report.dailySeries}
           periodLabel={report.period.label}
+          metrics={metrics}
         />
       ) : null}
 
@@ -249,6 +314,9 @@ export function OperationalReportPanel({
           ) : null}
           <TabsTrigger value="referees">
             Jam Kerja Wasit ({report.referees?.length ?? 0})
+          </TabsTrigger>
+          <TabsTrigger value="canteen">
+            Laporan Kantin ({canteen?.summary.transactionsCount ?? 0})
           </TabsTrigger>
         </TabsList>
 
@@ -427,7 +495,12 @@ export function OperationalReportPanel({
                           <p className="text-xs text-slate-500">{p.customerName}</p>
                         </TableCell>
                         <TableCell className="text-xs font-semibold text-slate-800">
-                          {getPaymentTypeLabel(p.type)}
+                          <span>{getPaymentTypeLabel(p.type)}</span>
+                          {p.type === 'DP' && p.isOtherPeriodBooking ? (
+                            <span className="mt-0.5 block text-[10px] font-bold text-sky-700">
+                              DP Jadwal Hari Lain
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell className="text-xs">
                           {p.method === 'cash'
@@ -486,6 +559,246 @@ export function OperationalReportPanel({
                       </TableCell>
                       <TableCell className="text-right font-bold text-blue-700">
                         {ref.hours} jam
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="canteen" className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <Store className="size-5" />
+              </span>
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Laporan Pengelolaan Kantin ({report.period.fromDate} s/d {report.period.toDate})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Ringkasan omzet kantin, posisi stok produk, dan riwayat penjualan pada periode ini.
+                </p>
+              </div>
+            </div>
+            {scope.canExport ? (
+              <a
+                href={canteenPdfHref}
+                className={buttonVariants({
+                  size: 'sm',
+                  className: 'bg-rose-600 text-white hover:bg-rose-700',
+                })}
+              >
+                <FileText className="mr-1.5 size-4" />
+                Ekspor PDF Kantin
+              </a>
+            ) : null}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                <span>Omzet Kantin</span>
+                <Banknote className="size-4 text-emerald-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-black text-emerald-700">
+                {formatIdr(canteenRevenue)}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {canteen?.summary.transactionsCount ?? 0} transaksi struk
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-blue-100 bg-white p-4 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Rincian Bayar Kantin
+              </p>
+              <p className="mt-2 text-xs font-semibold text-slate-700">
+                Tunai: {formatIdr(canteen?.summary.cashRevenue ?? 0)}
+              </p>
+              <p className="text-xs font-semibold text-slate-700">
+                Transfer: {formatIdr(canteen?.summary.transferRevenue ?? 0)} · QRIS:{' '}
+                {formatIdr(canteen?.summary.qrisRevenue ?? 0)}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Mutasi Unit Kantin
+              </p>
+              <p className="mt-2 font-display text-2xl font-black text-slate-900">
+                {canteen?.summary.totalOutUnits ?? 0} terjual
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Masuk: +{canteen?.summary.totalInUnits ?? 0} · Stok aktif:{' '}
+                {canteen?.summary.totalCurrentUnits ?? 0} unit
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                Gabungan Booking + Kantin
+              </p>
+              <p className="mt-2 font-display text-2xl font-black text-blue-900">
+                {formatIdr(combinedRevenue)}
+              </p>
+              <p className="mt-1 text-xs text-blue-700">
+                Booking: {formatIdr(metrics.totalRevenue)} + Kantin: {formatIdr(canteenRevenue)}
+              </p>
+            </div>
+          </div>
+
+          {canteen && canteen.dailySeries.length > 1 ? (
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 px-4 py-3">
+                <h4 className="text-sm font-extrabold text-slate-900">
+                  Rekap Harian Kantin ({report.period.fromDate} s/d {report.period.toDate})
+                </h4>
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Tanggal</TableHead>
+                    <TableHead className="text-right">Struk</TableHead>
+                    <TableHead className="text-right">Masuk (+)</TableHead>
+                    <TableHead className="text-right">Terjual (-)</TableHead>
+                    <TableHead className="text-right">Tunai</TableHead>
+                    <TableHead className="text-right">Non-Tunai</TableHead>
+                    <TableHead className="text-right">Total Omzet</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {canteen.dailySeries.map((day) => (
+                    <TableRow key={day.date}>
+                      <TableCell className="font-mono text-xs font-semibold text-slate-800">
+                        {day.date}
+                      </TableCell>
+                      <TableCell className="text-right text-xs">{day.transactionsCount}</TableCell>
+                      <TableCell className="text-right text-xs text-emerald-700">
+                        +{day.inUnits}
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-rose-700">
+                        -{day.outUnits}
+                      </TableCell>
+                      <TableCell className="text-right text-xs">
+                        {formatIdr(day.cashRevenue)}
+                      </TableCell>
+                      <TableCell className="text-right text-xs">
+                        {formatIdr(day.nonCashRevenue)}
+                      </TableCell>
+                      <TableCell className="text-right text-xs font-bold text-emerald-700">
+                        {formatIdr(day.revenue)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : null}
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <h4 className="text-sm font-extrabold text-slate-900">
+                Rekap Penjualan &amp; Stok per Produk Kantin
+              </h4>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Nama Barang</TableHead>
+                  <TableHead>Kategori</TableHead>
+                  <TableHead className="text-right">Harga</TableHead>
+                  <TableHead className="text-right">Stok Awal</TableHead>
+                  <TableHead className="text-right">Masuk (+)</TableHead>
+                  <TableHead className="text-right">Keluar (-)</TableHead>
+                  <TableHead className="text-right">Stok Akhir</TableHead>
+                  <TableHead className="text-right">Est. Omzet</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!canteen || canteen.items.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-8 text-center text-sm text-slate-500">
+                      Belum ada data barang kantin.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  canteen.items.map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell className="font-semibold text-slate-900">
+                        {item.name}{' '}
+                        <span className="text-xs font-normal text-slate-500">({item.unit})</span>
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-600">{item.category}</TableCell>
+                      <TableCell className="text-right text-xs">
+                        {formatIdr(item.unitPrice)}
+                      </TableCell>
+                      <TableCell className="text-right text-xs">{item.openingStock}</TableCell>
+                      <TableCell className="text-right text-xs text-emerald-700">
+                        +{item.periodIn}
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-rose-700">
+                        -{item.periodOut}
+                      </TableCell>
+                      <TableCell className="text-right text-xs font-bold">
+                        {item.closingStock}
+                      </TableCell>
+                      <TableCell className="text-right text-xs font-semibold text-emerald-700">
+                        {formatIdr(item.estimatedRevenue)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <h4 className="text-sm font-extrabold text-slate-900">
+                Riwayat Transaksi Penjualan Kantin ({canteen?.sales.length ?? 0})
+              </h4>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Kode Struk</TableHead>
+                  <TableHead>Tanggal / Waktu</TableHead>
+                  <TableHead>Pelanggan</TableHead>
+                  <TableHead>Rincian Produk</TableHead>
+                  <TableHead>Metode</TableHead>
+                  <TableHead>Kasir</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!canteen || canteen.sales.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-sm text-slate-500">
+                      Belum ada transaksi penjualan kantin pada periode {report.period.label}.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  canteen.sales.map((sale) => (
+                    <TableRow key={sale.id}>
+                      <TableCell className="font-mono text-xs font-bold text-blue-700">
+                        {sale.receiptCode}
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-600">
+                        {sale.saleDate} · {formatJakartaDateTime(sale.createdAt)}
+                      </TableCell>
+                      <TableCell className="text-xs font-semibold text-slate-900">
+                        {sale.customerName}
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-700">{sale.itemsSummary}</TableCell>
+                      <TableCell className="text-xs uppercase">{sale.paymentMethod}</TableCell>
+                      <TableCell className="text-xs text-slate-600">
+                        {sale.cashierName ?? 'Admin'}
+                      </TableCell>
+                      <TableCell className="text-right text-xs font-bold text-emerald-700">
+                        {formatIdr(sale.totalAmount)}
                       </TableCell>
                     </TableRow>
                   ))

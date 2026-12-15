@@ -59,8 +59,12 @@ export function buildReportPdf(
   const roleLabel = isOwner ? 'Pemilik (Owner)' : 'Admin / Kasir';
 
   const doc = new PdfDocCanvas(report.period.label, reportTitle);
-  const { period, scope, metrics, dailySeries, payments } = report;
+  const { period, scope, metrics, dailySeries, payments, canteen } = report;
   const filteredBookings = filterReportBookings(report.bookings, bookingFilter);
+  const dpSame = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
+  const dpOther = metrics.dpOtherPeriodReceived ?? 0;
+  const canteenRevenue = canteen?.summary.totalRevenue ?? 0;
+  const combinedRevenue = metrics.totalRevenue + canteenRevenue;
 
   // --- Banner Header Halaman 1 ---
   drawHeaderBanner(doc, {
@@ -77,60 +81,44 @@ export function buildReportPdf(
     {
       title: 'JUMLAH BOOKING',
       value: `${metrics.totalBookings} Pesanan`,
-      detail: `Check-in: ${metrics.checkedInBookings} | Selesai: ${metrics.completedBookings} | Aktif: ${metrics.activeBookings}`,
+      detail: `Check-in: ${metrics.checkedInBookings} | Selesai: ${metrics.completedBookings} | Konfirmasi: ${metrics.confirmedBookings}`,
       accent: '#2563eb',
-    },
-    {
-      title: 'OKUPANSI LAPANGAN',
-      value: `${metrics.occupancyPercent}%`,
-      detail: `${metrics.bookedHours} jam terisi dari ${metrics.availableOperatingHours} jam buka`,
-      accent: '#0284c7',
     },
   ];
 
   if (scope.canViewFinancialSummary) {
     kpiCards.push(
       {
-        title: 'PENDAPATAN MASUK',
+        title: 'PENDAPATAN BOOKING DITERIMA',
         value: formatPdfIdr(metrics.totalRevenue),
-        detail: `DP: ${formatPdfIdr(metrics.dpReceived)} | Pelunasan: ${formatPdfIdr(metrics.settlementReceived)}`,
+        detail: `Transfer/Online: ${formatPdfIdr(metrics.onlineReceived)} | Tunai: ${formatPdfIdr(metrics.cashReceived)}`,
         accent: '#059669',
       },
       {
-        title: 'SISA TAGIHAN & KANAL',
+        title: 'DP, PELUNASAN & SISA PERIODE INI',
         value: formatPdfIdr(metrics.remainingReceivable),
-        detail: `Transfer/Online: ${formatPdfIdr(metrics.onlineReceived)} | Tunai: ${formatPdfIdr(metrics.cashReceived)}`,
+        detail: `DP Hari Ini: ${formatPdfIdr(dpSame)}${dpOther > 0 ? ` | DP Hari Lain: ${formatPdfIdr(dpOther)}` : ''} | Lunas: ${formatPdfIdr(metrics.settlementReceived)}`,
         accent: '#d97706',
+      },
+      {
+        title: 'TOTAL GABUNGAN (BOOKING + KANTIN)',
+        value: formatPdfIdr(combinedRevenue),
+        detail: `Booking: ${formatPdfIdr(metrics.totalRevenue)} | Kantin: ${formatPdfIdr(canteenRevenue)}`,
+        accent: '#0284c7',
       },
     );
   }
 
   drawKpiCardsRow(doc, kpiCards);
 
-  // --- Bagian 2: Komposisi Sumber, Kanal Pembayaran & Status ---
+  // --- Bagian 2: Komposisi Sumber & Status ---
   if (scope.canViewFinancialSummary && scope.canViewPaymentBreakdown) {
-    doc.drawSectionTitle('Komposisi Sumber, Kanal & Status');
+    doc.drawSectionTitle('Komposisi Sumber & Status');
 
     const onlineBookings = report.bookings.filter((b) => b.source === 'online');
     const walkinBookings = report.bookings.filter((b) => b.source !== 'online');
     const onlineBookingSum = onlineBookings.reduce((s, b) => s + b.totalAmount, 0);
     const walkinBookingSum = walkinBookings.reduce((s, b) => s + b.totalAmount, 0);
-
-    const paidPayments = payments.filter((p) => p.status === 'PAID');
-    const isCashierNonCash = (provider: string | null) =>
-      provider === 'manual_transfer_kasir' || provider === 'qris_kasir';
-    const qrisWebPaid = paidPayments
-      .filter((p) => p.method === 'online' && !isCashierNonCash(p.provider))
-      .reduce((s, p) => s + p.amount, 0);
-    const qrisKasirPaid = paidPayments
-      .filter((p) => p.method === 'online' && isCashierNonCash(p.provider))
-      .reduce((s, p) => s + p.amount, 0);
-    const cashPaid = paidPayments
-      .filter((p) => p.method === 'cash')
-      .reduce((s, p) => s + p.amount, 0);
-
-    const closedBookings =
-      metrics.cancelledBookings + metrics.expiredBookings + metrics.noShowBookings;
 
     const mixCols: TableColumn[] = [
       { label: 'Kategori Analisis', width: 170 },
@@ -152,9 +140,9 @@ export function buildReportPdf(
       doc,
       mixCols,
       [
-        'Kanal Pembayaran Masuk',
-        `Transfer/Online Web: ${formatPdfIdr(qrisWebPaid)}  |  Transfer Kasir: ${formatPdfIdr(qrisKasirPaid)}  |  Tunai: ${formatPdfIdr(cashPaid)}`,
-        formatPdfIdr(metrics.totalRevenue),
+        'Status Pemesanan',
+        `Selesai: ${metrics.completedBookings}  |  Check-in: ${metrics.checkedInBookings}  |  Terkonfirmasi: ${metrics.confirmedBookings}  |  Pending: ${metrics.pendingPaymentBookings}  |  Tidak Hadir: ${metrics.noShowBookings}`,
+        `Nilai Aktif: ${formatPdfIdr(metrics.totalBookingValue)}`,
       ],
       1,
     );
@@ -162,9 +150,9 @@ export function buildReportPdf(
       doc,
       mixCols,
       [
-        'Status Pemesanan',
-        `Selesai: ${metrics.completedBookings}  |  Check-in: ${metrics.checkedInBookings}  |  Terkonfirmasi: ${metrics.confirmedBookings}  |  Pending: ${metrics.pendingPaymentBookings}  |  Batal/Habis: ${closedBookings}`,
-        `Nilai Aktif: ${formatPdfIdr(metrics.totalBookingValue)}`,
+        'Proporsi DP & Pelunasan',
+        `DP Periode Ini: ${formatPdfIdr(dpSame)}  |  DP Jadwal Lain: ${formatPdfIdr(dpOther)}  |  Pelunasan: ${formatPdfIdr(metrics.settlementReceived)}`,
+        `Sisa: ${formatPdfIdr(metrics.remainingReceivable)}`,
       ],
       2,
     );
@@ -176,20 +164,17 @@ export function buildReportPdf(
     doc.drawSectionTitle('Rekapitulasi Harian', `${dailySeries.length} Hari`);
     const dailyCols: TableColumn[] = scope.canViewFinancialSummary
       ? [
-          { label: 'Tanggal', width: 100 },
-          { label: 'Booking', width: 70, align: 'right' },
-          { label: 'Jam Terisi', width: 95, align: 'right' },
-          { label: 'Okupansi', width: 85, align: 'right' },
-          { label: 'DP Masuk', width: 105, align: 'right' },
-          { label: 'Pelunasan', width: 105, align: 'right' },
-          { label: 'Transfer/Online', width: 105, align: 'right' },
-          { label: 'Pendapatan Total', width: 105, align: 'right' },
+          { label: 'Tanggal', width: 120 },
+          { label: 'Booking', width: 85, align: 'right' },
+          { label: 'DP Aktif', width: 115, align: 'right' },
+          { label: 'Pelunasan', width: 115, align: 'right' },
+          { label: 'Transfer/Online', width: 115, align: 'right' },
+          { label: 'Tunai', width: 110, align: 'right' },
+          { label: 'Pendapatan Total', width: 110, align: 'right' },
         ]
       : [
-          { label: 'Tanggal', width: 220 },
-          { label: 'Booking', width: 180, align: 'right' },
-          { label: 'Jam Terisi', width: 190, align: 'right' },
-          { label: 'Okupansi', width: 180, align: 'right' },
+          { label: 'Tanggal', width: 385 },
+          { label: 'Booking', width: 385, align: 'right' },
         ];
 
     drawTableHeader(doc, dailyCols);
@@ -198,19 +183,13 @@ export function buildReportPdf(
         ? [
             point.date,
             String(point.bookingCount),
-            `${point.bookedHours} / ${point.availableOperatingHours} jam`,
-            `${point.occupancyPercent}%`,
             formatPdfIdr(point.dpAmount),
             formatPdfIdr(point.settlementAmount),
             formatPdfIdr(point.onlineAmount),
+            formatPdfIdr(point.cashAmount),
             formatPdfIdr(point.revenue),
           ]
-        : [
-            point.date,
-            String(point.bookingCount),
-            `${point.bookedHours} / ${point.availableOperatingHours} jam`,
-            `${point.occupancyPercent}%`,
-          ];
+        : [point.date, String(point.bookingCount)];
       drawTableRow(doc, dailyCols, row, idx);
     });
     doc.y += 14;
@@ -356,6 +335,61 @@ export function buildReportPdf(
         { isTotalRow: true },
       );
     }
+  }
+
+  if (canteen && (canteen.sales.length > 0 || canteen.summary.totalRevenue > 0)) {
+    doc.y += 14;
+    doc.drawSectionTitle(
+      'Laporan Pengelolaan Kantin',
+      `${canteen.summary.transactionsCount} transaksi | Total ${formatPdfIdr(canteen.summary.totalRevenue)}`,
+    );
+    const canteenCols: TableColumn[] = [
+      { label: 'Kode Struk', width: 90 },
+      { label: 'Tanggal', width: 80 },
+      { label: 'Pelanggan', width: 135 },
+      { label: 'Rincian Produk', width: 245 },
+      { label: 'Metode', width: 65 },
+      { label: 'Total', width: 85, align: 'right' },
+      { label: 'Kasir', width: 70 },
+    ];
+    drawTableHeader(doc, canteenCols);
+    canteen.sales.forEach((sale, idx) => {
+      const methodLabel =
+        sale.paymentMethod === 'cash'
+          ? 'Tunai'
+          : sale.paymentMethod === 'qris'
+            ? 'QRIS'
+            : 'Transfer';
+      drawTableRow(
+        doc,
+        canteenCols,
+        [
+          sale.receiptCode,
+          sale.saleDate,
+          sale.customerName,
+          sale.itemsSummary,
+          methodLabel,
+          formatPdfIdr(sale.totalAmount),
+          sale.cashierName ?? 'Admin',
+        ],
+        idx,
+      );
+    });
+    drawTableRow(
+      doc,
+      canteenCols,
+      [
+        'TOTAL KANTIN',
+        `${canteen.summary.transactionsCount} trx`,
+        '',
+        `Gabungan Booking+Kantin: ${formatPdfIdr(combinedRevenue)}`,
+        '',
+        formatPdfIdr(canteen.summary.totalRevenue),
+        '',
+      ],
+      0,
+      { isTotalRow: true },
+    );
   }
 
   const pageStreams = doc.buildPageStreams(

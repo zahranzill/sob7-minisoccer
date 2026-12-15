@@ -41,7 +41,7 @@ async function AdminDashboardContent() {
         <AdminPageBanner
           eyebrow="Panel Pengawasan Pemilik (Owner)"
           title="Dashboard Perkembangan Bisnis SOB.7"
-          description="Pantau perkembangan omzet, tingkat keterisian lapangan, komposisi sumber pemesanan, serta kontrol strategi harga dan akun staf."
+          description="Pantau perkembangan omzet booking dan kantin, proporsi DP & pelunasan, serta kontrol strategi harga dan akun staf."
           className="from-[#061233] via-[#122d73] to-[#b45309]"
           actions={
             <>

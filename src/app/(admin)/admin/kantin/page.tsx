@@ -5,6 +5,7 @@ import { getCanteenInventoryOverview, resolveValidIsoDate } from '@/modules/inve
 import { getVenueSettings } from '@/modules/venue/service';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
 import { CanteenInventoryPanel } from '@/components/admin/canteen-inventory-panel';
+import { OwnerCanteenStockPanel } from '@/components/admin/owner-canteen-stock-panel';
 import { AdminOnlyForbidden } from '@/components/auth/route-guards';
 
 async function AdminKantinContent({
@@ -12,7 +13,7 @@ async function AdminKantinContent({
 }: {
   searchParamsPromise: Promise<{ date?: string }>;
 }) {
-  const check = await requirePageRole(['admin'], '/admin/kantin');
+  const check = await requirePageRole(['admin', 'owner'], '/admin/kantin');
   if (!check.authorized) {
     return <AdminOnlyForbidden />;
   }
@@ -21,15 +22,31 @@ async function AdminKantinContent({
   const now = new Date();
   const todayDate = getJakartaParts(now).localDate;
   const selectedDate = resolveValidIsoDate(sp.date, todayDate);
+  const isOwner = check.user.role === 'owner';
 
   const [res, venue] = await Promise.all([
     getCanteenInventoryOverview(check.user, { date: selectedDate }, undefined, now),
-    getVenueSettings().catch(() => null),
+    isOwner ? Promise.resolve(null) : getVenueSettings().catch(() => null),
   ]);
   if (!res.ok) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         {res.error}
+      </div>
+    );
+  }
+
+  if (isOwner) {
+    return (
+      <div className="space-y-6">
+        <AdminPageBanner
+          eyebrow="Pengawasan Inventaris Kantin"
+          title="Pengelolaan Kantin — Daftar Barang & Stok"
+          description="Pantau daftar produk kantin serta ketersediaan stok saat ini dengan pencarian dan filter kategori maupun status stok."
+          className="from-[#061233] via-[#122d73] to-[#b45309]"
+        />
+
+        <OwnerCanteenStockPanel items={res.data.items} />
       </div>
     );
   }

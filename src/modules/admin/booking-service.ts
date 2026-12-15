@@ -449,6 +449,7 @@ export async function getAdminDashboardSummary(
              FROM bookings
              WHERE field_id = 1
                AND time_range && $1::tstzrange
+               AND status NOT IN ('CANCELLED', 'EXPIRED')
              ORDER BY lower(time_range) ASC`,
             [todayRange],
           ),
@@ -466,14 +467,19 @@ export async function getAdminDashboardSummary(
             `SELECT COALESCE(SUM(GREATEST(total_amount - paid_amount, 0)), 0) AS total_unpaid
              FROM bookings
              WHERE field_id = 1
+               AND time_range && $1::tstzrange
                AND status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN')`,
+            [todayRange],
           ),
           client.query<{ total_revenue: string | number | null }>(
-            `SELECT COALESCE(SUM(amount), 0) AS total_revenue
-             FROM payments
-             WHERE status = 'PAID'
-               AND paid_at >= $1::timestamptz
-               AND paid_at < $2::timestamptz`,
+            `SELECT COALESCE(SUM(p.amount), 0) AS total_revenue
+             FROM payments p
+             JOIN bookings b ON b.id = p.booking_id
+             WHERE b.field_id = 1
+               AND b.status NOT IN ('CANCELLED', 'EXPIRED')
+               AND p.status = 'PAID'
+               AND p.paid_at >= $1::timestamptz
+               AND p.paid_at < $2::timestamptz`,
             [todayStart.toISOString(), todayEnd.toISOString()],
           ),
           client.query<BookingRowRaw>(
@@ -2155,7 +2161,10 @@ export async function listAdminBookings(
     async (client) => {
       await client.query('SELECT expire_stale_booking_holds(1::smallint, NULL)');
 
-      const conditions: string[] = ['field_id = 1'];
+      const conditions: string[] = [
+        'field_id = 1',
+        "status NOT IN ('CANCELLED', 'EXPIRED')",
+      ];
       const params: unknown[] = [];
 
       const q = filter.q?.trim();

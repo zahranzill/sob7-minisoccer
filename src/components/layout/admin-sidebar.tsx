@@ -60,6 +60,7 @@ const adminInventoryNav = [
 const ownerBusinessNav = [
   { href: '/admin', label: 'Dashboard Bisnis', icon: LayoutDashboard },
   { href: '/admin/laporan', label: 'Laporan & Analisis', icon: BarChart3 },
+  { href: '/admin/kantin', label: 'Pengelolaan Kantin', icon: Package },
   { href: '/admin/pemeliharaan', label: 'Pemeliharaan Lapangan', icon: Wrench },
   { href: '/admin/wasit', label: 'Jam Kerja Wasit', icon: Shield },
 ];

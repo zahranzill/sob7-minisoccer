@@ -788,16 +788,27 @@ export function RefereeWorkloadPanel({
   overview,
   fromDate,
   toDate,
+  todayDate,
 }: {
   overview: FieldAndRefereeOverview;
   fromDate: string;
   toDate: string;
+  todayDate?: string;
 }) {
   const router = useRouter();
   const [refSearch, setRefSearch] = useState('');
   const [expandedRefereeKey, setExpandedRefereeKey] = useState<string | null>(null);
 
   const { referees, knownReferees, refereeSummary, unassignedBookings } = overview;
+  const effectiveToday = todayDate ?? toDate;
+  const isDailyFilter = fromDate === toDate;
+  const isTodayDailyFilter = isDailyFilter && fromDate === effectiveToday;
+  const dailyDateValue = isDailyFilter ? fromDate : effectiveToday;
+  const filterSummaryText = isDailyFilter
+    ? isTodayDailyFilter
+      ? `Filter Harian (Hari Ini): ${fromDate}`
+      : `Filter Harian: ${fromDate}`
+    : `Periode dipilih: ${fromDate} s/d ${toDate}`;
 
   const filteredReferees = referees.filter((r) => {
     const q = refSearch.trim().toLowerCase();
@@ -807,13 +818,84 @@ export function RefereeWorkloadPanel({
 
   return (
     <div className="space-y-5">
-      <DateRangeFilterBar
-        fromId="refFromDate"
-        toId="refToDate"
-        fromDate={fromDate}
-        toDate={toDate}
-        summaryText={`Periode dipilih: ${fromDate} s/d ${toDate}`}
-      />
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {/* Filter Harian (Per Hari Ini / Pilih Tanggal Harian) */}
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-3">
+          <form method="get" className="flex flex-wrap items-end gap-2.5">
+            <div>
+              <Field>
+                <FieldLabel htmlFor="refDailyDate">Filter Harian (Per Tanggal)</FieldLabel>
+                <Input
+                  id="refDailyDate"
+                  name="date"
+                  type="date"
+                  defaultValue={dailyDateValue}
+                  key={`daily-${dailyDateValue}`}
+                />
+              </Field>
+            </div>
+            <Button type="submit" variant={isDailyFilter ? 'default' : 'outline'}>
+              <CalendarDays className="mr-1.5 size-4" />
+              Terapkan Harian
+            </Button>
+            <Link
+              href={`/admin/wasit?date=${encodeURIComponent(effectiveToday)}`}
+              className={buttonVariants({
+                variant: isTodayDailyFilter ? 'default' : 'outline',
+                className: isTodayDailyFilter
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100',
+              })}
+            >
+              Hari Ini ({effectiveToday})
+            </Link>
+            <Link
+              href="/admin/wasit"
+              className={buttonVariants({
+                variant: !isDailyFilter ? 'secondary' : 'ghost',
+                size: 'sm',
+              })}
+            >
+              30 Hari Terakhir
+            </Link>
+          </form>
+
+          <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">
+            {filterSummaryText}
+          </span>
+        </div>
+
+        {/* Filter Rentang Tanggal */}
+        <form method="get" className="flex flex-wrap items-end gap-3">
+          <div>
+            <Field>
+              <FieldLabel htmlFor="refFromDate">Dari Tanggal</FieldLabel>
+              <Input
+                id="refFromDate"
+                name="from"
+                type="date"
+                defaultValue={fromDate}
+                key={`from-${fromDate}`}
+              />
+            </Field>
+          </div>
+          <div>
+            <Field>
+              <FieldLabel htmlFor="refToDate">Sampai Tanggal</FieldLabel>
+              <Input
+                id="refToDate"
+                name="to"
+                type="date"
+                defaultValue={toDate}
+                key={`to-${toDate}`}
+              />
+            </Field>
+          </div>
+          <Button type="submit" variant="outline">
+            Terapkan Rentang Tanggal
+          </Button>
+        </form>
+      </div>
 
       <div className="rounded-2xl border border-slate-200 border-t-4 border-t-blue-600 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">

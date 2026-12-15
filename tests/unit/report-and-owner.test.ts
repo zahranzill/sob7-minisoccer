@@ -177,6 +177,19 @@ function createReportMockPool() {
       } as QueryResult<T>;
     }
 
+    if (norm.includes('FROM canteen_items')) {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+    }
+    if (norm.includes('FROM canteen_stock_movements')) {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+    }
+    if (norm.includes('FROM canteen_sales')) {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+    }
+    if (norm.includes('FROM canteen_sale_items')) {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+    }
+
     throw new Error(`Unexpected SQL in report mock pool: ${norm}`);
   };
 
@@ -268,19 +281,20 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
     if (!res.ok) return;
 
     const { metrics } = res.data;
-    expect(metrics.totalBookings).toBe(3);
+    // b3 (CANCELLED) otomatis tidak dimasukkan ke laporan
+    expect(metrics.totalBookings).toBe(2);
     expect(metrics.activeBookings).toBe(2);
     expect(metrics.confirmedBookings).toBe(1);
     expect(metrics.checkedInBookings).toBe(0);
     expect(metrics.completedBookings).toBe(1);
     expect(metrics.pendingPaymentBookings).toBe(0);
-    expect(metrics.cancelledBookings).toBe(1);
-    expect(metrics.bookedHours).toBe(3);
-    expect(metrics.availableOperatingHours).toBe(14);
-    expect(metrics.occupancyPercent).toBe(21.4);
+    expect(metrics.cancelledBookings).toBe(0);
 
-    // DP = 200k + 150k = 350k; Pelunasan = 400k; Total = 750k
-    expect(metrics.dpReceived).toBe(350_000);
+    // b1 sudah lunas (DP 200k + Pelunasan 400k), sehingga DP aktif berkurang menjadi hanya DP b2 (150k)
+    // Total Pendapatan Diterima tetap 200k + 400k + 150k = 750k
+    expect(metrics.dpReceived).toBe(150_000);
+    expect(metrics.dpSamePeriodReceived).toBe(150_000);
+    expect(metrics.dpOtherPeriodReceived).toBe(0);
     expect(metrics.settlementReceived).toBe(400_000);
     expect(metrics.totalRevenue).toBe(750_000);
     expect(metrics.onlineReceived).toBe(200_000);
@@ -383,7 +397,7 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
     const ownerPdfText = assertValidPdfXref(ownerPdf);
     expect(ownerPdfText).toContain('LAPORAN BISNIS & PERKEMBANGAN OMZET');
     expect(ownerPdfText).toContain('750.000');
-    expect(ownerPdfText).toContain('21.4%');
+    expect(ownerPdfText).toContain('TOTAL GABUNGAN');
     expect(ownerPdfText).toContain('BOOK11');
     expect(ownerPdfText).toContain('BOOK22');
     expect(ownerPdfText).toContain('Pelunasan');
@@ -506,6 +520,9 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
           rowCount: 1,
         } as QueryResult<T>;
       }
+      if (norm.includes('FROM canteen_items') || norm.includes('FROM canteen_stock_movements') || norm.includes('FROM canteen_sales') || norm.includes('FROM canteen_sale_items')) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
       throw new Error(`Unexpected SQL: ${norm}`);
     };
     const pool = {
@@ -530,9 +547,242 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
     expect(res.data.metrics.pendingPaymentBookings).toBe(1);
 
     const bookingsSql = queries.find((q) => q.includes('FROM bookings')) ?? '';
-    expect(bookingsSql).toContain("'CHECKED_IN'");
-    expect(bookingsSql).toContain("'COMPLETED'");
-    expect(bookingsSql).toContain('booking_status_history');
+    expect(bookingsSql).toContain("status NOT IN ('CANCELLED', 'EXPIRED')");
+  });
+
+  it('memisahkan DP untuk jadwal hari selanjutnya, mengurangi DP saat pelunasan, membatasi sisa tagihan per hari, dan menghitung gabungan kantin 1 bulan', async () => {
+    const query = async <T extends QueryResultRow = Record<string, unknown>>(
+      sql: string,
+    ): Promise<QueryResult<T>> => {
+      const norm = sql.replace(/\s+/g, ' ').trim();
+      if (
+        norm === 'BEGIN READ ONLY' ||
+        norm === 'COMMIT' ||
+        norm === 'ROLLBACK' ||
+        norm.startsWith("SELECT set_config('app.current_user_id'") ||
+        norm.includes('FROM blackouts')
+      ) {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      }
+      if (norm.includes('FROM operating_hours')) {
+        return {
+          rows: Array.from({ length: 7 }, (_, day_of_week) => ({
+            day_of_week,
+            open_time: '07:00:00',
+            close_time: '23:00:00',
+            is_open: true,
+          })) as unknown as T[],
+          rowCount: 7,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM bookings')) {
+        return {
+          rows: [
+            {
+              id: 'b-today-settled',
+              code: 'TDY111',
+              status: 'COMPLETED',
+              payment_status: 'PAID',
+              source: 'online',
+              customer_name: 'Tim Lunas Hari Ini',
+              customer_phone: '+6281200001111',
+              time_range: '[2026-12-15T02:00:00Z, 2026-12-15T04:00:00Z)',
+              total_amount: 600_000,
+              paid_amount: 600_000,
+            },
+            {
+              id: 'b-today-dp',
+              code: 'TDY222',
+              status: 'CONFIRMED',
+              payment_status: 'PARTIAL',
+              source: 'offline',
+              customer_name: 'Tim DP Hari Ini',
+              customer_phone: '+6281200002222',
+              time_range: '[2026-12-15T08:00:00Z, 2026-12-15T09:00:00Z)',
+              total_amount: 400_000,
+              paid_amount: 100_000,
+            },
+          ] as unknown as T[],
+          rowCount: 2,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM payments p')) {
+        return {
+          rows: [
+            // Customer TDY111 bayar DP 200k lalu melunasi 400k di hari yang sama -> DP tidak lagi dihitung sebagai DP aktif
+            {
+              id: 'pay-1',
+              booking_code: 'TDY111',
+              customer_name: 'Tim Lunas Hari Ini',
+              booking_status: 'COMPLETED',
+              booking_time_range: '[2026-12-15T02:00:00Z, 2026-12-15T04:00:00Z)',
+              booking_total_amount: 600_000,
+              booking_paid_amount: 600_000,
+              booking_paid_by_period_end: 600_000,
+              type: 'DP',
+              method: 'online',
+              provider: 'manual_transfer',
+              amount: 200_000,
+              status: 'PAID',
+              paid_at: new Date('2026-12-15T01:00:00Z'),
+              received_by_name: null,
+            },
+            {
+              id: 'pay-2',
+              booking_code: 'TDY111',
+              customer_name: 'Tim Lunas Hari Ini',
+              booking_status: 'COMPLETED',
+              booking_time_range: '[2026-12-15T02:00:00Z, 2026-12-15T04:00:00Z)',
+              booking_total_amount: 600_000,
+              booking_paid_amount: 600_000,
+              booking_paid_by_period_end: 600_000,
+              type: 'PELUNASAN',
+              method: 'cash',
+              provider: null,
+              amount: 400_000,
+              status: 'PAID',
+              paid_at: new Date('2026-12-15T02:00:00Z'),
+              received_by_name: 'Admin Kasir',
+            },
+            // Customer TDY222 bayar DP 100k untuk hari ini -> sisa 300k
+            {
+              id: 'pay-3',
+              booking_code: 'TDY222',
+              customer_name: 'Tim DP Hari Ini',
+              booking_status: 'CONFIRMED',
+              booking_time_range: '[2026-12-15T08:00:00Z, 2026-12-15T09:00:00Z)',
+              booking_total_amount: 400_000,
+              booking_paid_amount: 100_000,
+              booking_paid_by_period_end: 100_000,
+              type: 'DP',
+              method: 'cash',
+              provider: null,
+              amount: 100_000,
+              status: 'PAID',
+              paid_at: new Date('2026-12-15T03:00:00Z'),
+              received_by_name: 'Admin Kasir',
+            },
+            // Customer FUT999 bayar DP 150k hari ini (15 Des) untuk jadwal 20 Des (hari selanjutnya!)
+            {
+              id: 'pay-4',
+              booking_code: 'FUT999',
+              customer_name: 'Tim Jadwal Besok',
+              booking_status: 'CONFIRMED',
+              booking_time_range: '[2026-12-20T08:00:00Z, 2026-12-20T09:00:00Z)',
+              booking_total_amount: 500_000,
+              booking_paid_amount: 150_000,
+              booking_paid_by_period_end: 150_000,
+              type: 'DP',
+              method: 'online',
+              provider: 'manual_transfer',
+              amount: 150_000,
+              status: 'PAID',
+              paid_at: new Date('2026-12-15T04:00:00Z'),
+              received_by_name: null,
+            },
+          ] as unknown as T[],
+          rowCount: 4,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM canteen_items')) {
+        return {
+          rows: [
+            {
+              id: 'c-1',
+              name: 'Aqua 600ml',
+              category: 'Minuman',
+              unit: 'botol',
+              unit_price: 5_000,
+              current_stock: 20,
+              min_stock: 5,
+              is_active: true,
+            },
+          ] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM canteen_stock_movements')) {
+        return {
+          rows: [{ item_id: 'c-1', stock_date: '2026-12-15', in_qty: 0, out_qty: 10 }] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM canteen_sales')) {
+        return {
+          rows: [
+            {
+              id: 'sale-1',
+              receipt_code: 'KNT-001',
+              customer_name: 'Tim DP Hari Ini',
+              payment_method: 'cash',
+              total_amount: 50_000,
+              sale_date: '2026-12-15',
+              cashier_name: 'Admin Kasir',
+              created_at: new Date('2026-12-15T09:00:00Z'),
+            },
+          ] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      if (norm.includes('FROM canteen_sale_items')) {
+        return {
+          rows: [
+            {
+              sale_id: 'sale-1',
+              item_id: 'c-1',
+              item_name: 'Aqua 600ml',
+              item_unit: 'botol',
+              unit_price: 5_000,
+              quantity: 10,
+              subtotal: 50_000,
+            },
+          ] as unknown as T[],
+          rowCount: 1,
+        } as QueryResult<T>;
+      }
+      throw new Error(`Unexpected SQL: ${norm}`);
+    };
+    const pool = {
+      connect: vi.fn().mockResolvedValue({ query, release: vi.fn() }),
+    } as unknown as Pool;
+
+    const dailyRes = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-15' },
+      { pool, now: new Date('2026-12-15T10:00:00Z') },
+    );
+    expect(dailyRes.ok).toBe(true);
+    if (!dailyRes.ok) return;
+
+    const m = dailyRes.data.metrics;
+    // Pendapatan diterima hari ini tetap memasukkan DP hari lain (200k + 400k + 100k + 150k = 850k)
+    expect(m.totalRevenue).toBe(850_000);
+    expect(m.onlineReceived).toBe(350_000); // 200k + 150k
+    expect(m.cashReceived).toBe(500_000); // 400k + 100k
+    // DP aktif jadwal hari ini hanya 100k (TDY111 berkurang saat melunasi!)
+    expect(m.dpSamePeriodReceived).toBe(100_000);
+    // DP jadwal hari lain (FUT999) dipisahkan tampilannya
+    expect(m.dpOtherPeriodReceived).toBe(150_000);
+    expect(m.dpReceived).toBe(250_000);
+    expect(m.settlementReceived).toBe(400_000);
+    // Sisa tagihan hanya hari itu saja (TDY222 = 300k), tidak termasuk FUT999 (350k)
+    expect(m.remainingReceivable).toBe(300_000);
+    // Kantin hari ini = 50k -> total gabungan = 900k
+    expect(dailyRes.data.canteen?.summary.totalRevenue).toBe(50_000);
+    expect(m.totalRevenue + (dailyRes.data.canteen?.summary.totalRevenue ?? 0)).toBe(900_000);
+
+    // Uji mode bulanan 1 bulan penuh (Desember: 2026-12-01 s/d 2026-12-31)
+    const monthlyRes = await getOperationalReport(
+      adminUser,
+      { mode: 'monthly', month: '2026-12' },
+      { pool, now: new Date('2026-12-15T10:00:00Z') },
+    );
+    expect(monthlyRes.ok).toBe(true);
+    if (!monthlyRes.ok) return;
+    expect(monthlyRes.data.period.fromDate).toBe('2026-12-01');
+    expect(monthlyRes.data.period.toDate).toBe('2026-12-31');
+    expect(monthlyRes.data.canteen?.dailySeries).toHaveLength(31);
+    expect(monthlyRes.data.canteen?.summary.totalRevenue).toBe(50_000);
   });
 });
 

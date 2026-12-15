@@ -329,9 +329,10 @@ export async function createOrGetPaymentCharge(
       let expiresAt: Date;
 
       if (booking.status === 'PENDING_PAYMENT') {
-        paymentType = options.requestedType ?? 'DP';
         const planned = booking.planned_pay_amount ?? minDp;
         amount = Math.min(remaining, Math.max(minDp, planned));
+        paymentType =
+          options.requestedType ?? (amount >= booking.total_amount ? 'PELUNASAN' : 'DP');
         expiresAt = booking.expires_at ?? new Date(now.getTime() + settings.holdMinutes * 60_000);
       } else if (booking.status === 'CONFIRMED' || booking.status === 'CHECKED_IN') {
         paymentType = 'PELUNASAN';

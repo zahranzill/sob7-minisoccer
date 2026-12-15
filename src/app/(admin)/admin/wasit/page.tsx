@@ -10,6 +10,7 @@ async function AdminWasitContent({
   searchParamsPromise,
 }: {
   searchParamsPromise: Promise<{
+    date?: string;
     from?: string;
     to?: string;
   }>;
@@ -23,8 +24,10 @@ async function AdminWasitContent({
   const now = new Date();
   const today = getJakartaParts(now).localDate;
   const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
-  const rawFrom = sp.from && isoDateRe.test(sp.from) ? sp.from : addIsoDays(today, -29);
-  const rawTo = sp.to && isoDateRe.test(sp.to) ? sp.to : today;
+  const validSingleDate = sp.date && isoDateRe.test(sp.date) ? sp.date : null;
+  const rawFrom =
+    validSingleDate ?? (sp.from && isoDateRe.test(sp.from) ? sp.from : addIsoDays(today, -29));
+  const rawTo = validSingleDate ?? (sp.to && isoDateRe.test(sp.to) ? sp.to : today);
   const fromDate = rawFrom <= rawTo ? rawFrom : rawTo;
   const toDate = rawFrom <= rawTo ? rawTo : rawFrom;
 
@@ -58,6 +61,7 @@ async function AdminWasitContent({
         overview={res.data}
         fromDate={res.data.fromDate}
         toDate={res.data.toDate}
+        todayDate={today}
       />
     </div>
   );
@@ -66,7 +70,7 @@ async function AdminWasitContent({
 export default function AdminWasitPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ date?: string; from?: string; to?: string }>;
 }) {
   return (
     <Suspense

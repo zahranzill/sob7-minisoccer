@@ -63,8 +63,8 @@ async function AdminLaporanContent({
         title={isOwner ? 'Laporan Bisnis & Perkembangan Omzet' : 'Laporan Operasional & Keuangan'}
         description={
           isOwner
-            ? 'Pantau pertumbuhan omzet, okupansi lapangan, rincian transaksi masuk, serta unduh laporan Excel, CSV, atau PDF untuk evaluasi bisnis.'
-            : 'Lihat ringkasan pemakaian lapangan, uang masuk dari DP maupun pelunasan, sisa tagihan, dan unduh file Excel, CSV, atau PDF.'
+            ? 'Pantau perkembangan omzet booking dan kantin, proporsi DP & pelunasan, serta unduh laporan Excel, CSV, atau PDF untuk evaluasi bisnis.'
+            : 'Lihat ringkasan transaksi booking dan kantin, uang masuk Transfer maupun Tunai, DP & pelunasan, serta unduh file Excel, CSV, atau PDF.'
         }
         className={isOwner ? 'from-[#061233] via-[#122d73] to-[#b45309]' : undefined}
       />
