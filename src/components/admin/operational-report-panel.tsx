@@ -115,7 +115,7 @@ export function OperationalReportPanel({
               <label htmlFor="reportDate" className="mb-1 block text-xs font-medium text-slate-600">
                 Tanggal
               </label>
-              <Input id="reportDate" name="date" type="date" defaultValue={selectedDate} />
+              <Input key="report-date" id="reportDate" name="date" type="date" defaultValue={selectedDate} />
             </div>
           ) : mode === 'monthly' ? (
             <div>
@@ -125,7 +125,7 @@ export function OperationalReportPanel({
               >
                 Bulan
               </label>
-              <Input id="reportMonth" name="month" type="month" defaultValue={selectedMonth} />
+              <Input key="report-month" id="reportMonth" name="month" type="month" defaultValue={selectedMonth} />
             </div>
           ) : (
             <>
@@ -136,13 +136,13 @@ export function OperationalReportPanel({
                 >
                   Dari
                 </label>
-                <Input id="reportFrom" name="from" type="date" defaultValue={selectedFrom} />
+                <Input key="report-from" id="reportFrom" name="from" type="date" defaultValue={selectedFrom} />
               </div>
               <div>
                 <label htmlFor="reportTo" className="mb-1 block text-xs font-medium text-slate-600">
                   Sampai
                 </label>
-                <Input id="reportTo" name="to" type="date" defaultValue={selectedTo} />
+                <Input key="report-to" id="reportTo" name="to" type="date" defaultValue={selectedTo} />
               </div>
             </>
           )}

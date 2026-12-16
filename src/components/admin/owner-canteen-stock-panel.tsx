@@ -1,11 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ImageIcon, Package, Search } from 'lucide-react';
+import Link from 'next/link';
+import { CalendarDays, ImageIcon, Package, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { CanteenItemRecord } from '@/modules/inventory/service';
+import type { ReportPeriodMode } from '@/modules/report/service';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Table,
@@ -18,23 +20,39 @@ import {
 
 export type OwnerCanteenStockFilter = 'all' | 'available' | 'low' | 'out' | 'inactive';
 
+export interface OwnerCanteenPeriodFilter {
+  mode: ReportPeriodMode;
+  fromDate: string;
+  toDate: string;
+  label: string;
+  selectedDate: string;
+  selectedMonth: string;
+  selectedFrom: string;
+  selectedTo: string;
+}
+
+function getEffectiveStock(item: CanteenItemRecord): number {
+  return item.closingStock ?? item.currentStock;
+}
+
 function getOwnerStockBadge(item: CanteenItemRecord): {
   label: string;
   className: string;
 } {
+  const effectiveStock = getEffectiveStock(item);
   if (!item.isActive) {
     return {
       label: 'Nonaktif',
       className: 'border-slate-200 bg-slate-100 text-slate-600',
     };
   }
-  if (item.currentStock === 0) {
+  if (effectiveStock === 0) {
     return {
       label: 'Habis',
       className: 'border-rose-200 bg-rose-50 text-rose-700',
     };
   }
-  if (item.currentStock <= item.minStock) {
+  if (effectiveStock <= item.minStock) {
     return {
       label: 'Menipis',
       className: 'border-amber-200 bg-amber-50 text-amber-800',
@@ -46,7 +64,14 @@ function getOwnerStockBadge(item: CanteenItemRecord): {
   };
 }
 
-export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }) {
+export function OwnerCanteenStockPanel({
+  items,
+  period,
+}: {
+  items: CanteenItemRecord[];
+  period?: OwnerCanteenPeriodFilter;
+}) {
+  const [periodMode, setPeriodMode] = useState<ReportPeriodMode>(period?.mode ?? 'daily');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [stockFilter, setStockFilter] = useState<OwnerCanteenStockFilter>('all');
@@ -62,11 +87,12 @@ export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }
     let out = 0;
     let inactive = 0;
     for (const item of items) {
+      const effectiveStock = getEffectiveStock(item);
       if (!item.isActive) {
         inactive += 1;
-      } else if (item.currentStock === 0) {
+      } else if (effectiveStock === 0) {
         out += 1;
-      } else if (item.currentStock <= item.minStock) {
+      } else if (effectiveStock <= item.minStock) {
         low += 1;
       } else {
         available += 1;
@@ -78,19 +104,20 @@ export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
+      const effectiveStock = getEffectiveStock(item);
       if (categoryFilter !== 'all' && item.category !== categoryFilter) {
         return false;
       }
-      if (stockFilter === 'available' && (!item.isActive || item.currentStock <= item.minStock)) {
+      if (stockFilter === 'available' && (!item.isActive || effectiveStock <= item.minStock)) {
         return false;
       }
       if (
         stockFilter === 'low' &&
-        (!item.isActive || item.currentStock === 0 || item.currentStock > item.minStock)
+        (!item.isActive || effectiveStock === 0 || effectiveStock > item.minStock)
       ) {
         return false;
       }
-      if (stockFilter === 'out' && (!item.isActive || item.currentStock !== 0)) {
+      if (stockFilter === 'out' && (!item.isActive || effectiveStock !== 0)) {
         return false;
       }
       if (stockFilter === 'inactive' && item.isActive) {
@@ -106,6 +133,122 @@ export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }
 
   return (
     <div className="space-y-4">
+      {period ? (
+        <form
+          method="GET"
+          action="/admin/kantin"
+          className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label
+                htmlFor="ownerCanteenPeriodMode"
+                className="mb-1 block text-xs font-medium text-slate-600"
+              >
+                Periode Stok
+              </label>
+              <select
+                id="ownerCanteenPeriodMode"
+                name="mode"
+                value={periodMode}
+                onChange={(e) => setPeriodMode(e.target.value as ReportPeriodMode)}
+                className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
+              >
+                <option value="daily">Harian</option>
+                <option value="monthly">Bulanan</option>
+                <option value="range">Rentang Tanggal</option>
+              </select>
+            </div>
+
+            {periodMode === 'daily' ? (
+              <div>
+                <label
+                  htmlFor="ownerCanteenDate"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Tanggal
+                </label>
+                <Input
+                  key="owner-canteen-date"
+                  id="ownerCanteenDate"
+                  name="date"
+                  type="date"
+                  defaultValue={period.selectedDate}
+                />
+              </div>
+            ) : periodMode === 'monthly' ? (
+              <div>
+                <label
+                  htmlFor="ownerCanteenMonth"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Bulan
+                </label>
+                <Input
+                  key="owner-canteen-month"
+                  id="ownerCanteenMonth"
+                  name="month"
+                  type="month"
+                  defaultValue={period.selectedMonth}
+                />
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label
+                    htmlFor="ownerCanteenFrom"
+                    className="mb-1 block text-xs font-medium text-slate-600"
+                  >
+                    Dari
+                  </label>
+                  <Input
+                    key="owner-canteen-from"
+                    id="ownerCanteenFrom"
+                    name="from"
+                    type="date"
+                    defaultValue={period.selectedFrom}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="ownerCanteenTo"
+                    className="mb-1 block text-xs font-medium text-slate-600"
+                  >
+                    Sampai
+                  </label>
+                  <Input
+                    key="owner-canteen-to"
+                    id="ownerCanteenTo"
+                    name="to"
+                    type="date"
+                    defaultValue={period.selectedTo}
+                  />
+                </div>
+              </>
+            )}
+
+            <Button type="submit" className="bg-[#0b1f52] text-white hover:bg-[#173c8a]">
+              Tampilkan
+            </Button>
+            <Link
+              href="/admin/kantin"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              Hari Ini
+            </Link>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/70 px-3 py-1 text-xs font-bold text-amber-900">
+            <CalendarDays className="h-3.5 w-3.5" />
+            <span>
+              {period.fromDate === period.toDate
+                ? `Tanggal: ${period.fromDate}`
+                : `Periode: ${period.fromDate} s/d ${period.toDate}`}
+            </span>
+          </div>
+        </form>
+      ) : null}
+
       <div className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm space-y-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1">
@@ -174,14 +317,19 @@ export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }
             <TableRow className="bg-slate-50/80">
               <TableHead>Nama Barang</TableHead>
               <TableHead>Kategori</TableHead>
-              <TableHead className="text-right">Stok Tersedia</TableHead>
+              <TableHead className="text-right">Stok Awal</TableHead>
+              <TableHead className="text-right">Masuk (+)</TableHead>
+              <TableHead className="text-right">Keluar (-)</TableHead>
+              <TableHead className="text-right">
+                {period ? 'Stok Akhir Periode' : 'Stok Tersedia'}
+              </TableHead>
               <TableHead>Status Stok</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filteredItems.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={4} className="py-10 text-center text-sm text-slate-500">
+                <TableCell colSpan={7} className="py-10 text-center text-sm text-slate-500">
                   <div className="flex flex-col items-center gap-2">
                     <Package className="h-7 w-7 text-slate-300" />
                     <span>
@@ -195,6 +343,10 @@ export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }
             ) : (
               filteredItems.map((item) => {
                 const statusMeta = getOwnerStockBadge(item);
+                const effectiveStock = getEffectiveStock(item);
+                const openingStock = item.openingStock ?? item.currentStock;
+                const dayIn = item.dayIn ?? 0;
+                const dayOut = item.dayOut ?? 0;
                 return (
                   <TableRow key={item.id}>
                     <TableCell>
@@ -218,9 +370,18 @@ export function OwnerCanteenStockPanel({ items }: { items: CanteenItemRecord[] }
                       </div>
                     </TableCell>
                     <TableCell className="text-sm text-slate-700">{item.category}</TableCell>
+                    <TableCell className="text-right font-mono text-xs text-slate-700">
+                      {openingStock} {item.unit}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs font-semibold text-emerald-700">
+                      {dayIn > 0 ? `+${dayIn}` : '0'}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs font-semibold text-rose-700">
+                      {dayOut > 0 ? `-${dayOut}` : '0'}
+                    </TableCell>
                     <TableCell className="text-right">
                       <span className="font-mono text-sm font-extrabold text-slate-900">
-                        {item.currentStock} {item.unit}
+                        {effectiveStock} {item.unit}
                       </span>
                       <p className="text-[11px] text-slate-500">
                         Batas min: {item.minStock} {item.unit}

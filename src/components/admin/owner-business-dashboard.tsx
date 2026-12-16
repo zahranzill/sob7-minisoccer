@@ -32,6 +32,10 @@ export function OwnerBusinessDashboard({
 }) {
   const m = monthlyReport.metrics;
   const t = todayReport.metrics;
+  const mDpSame = m.dpSamePeriodReceived ?? m.dpReceived;
+  const mDpOther = m.dpOtherPeriodReceived ?? 0;
+  const tDpSame = t.dpSamePeriodReceived ?? t.dpReceived;
+  const tDpOther = t.dpOtherPeriodReceived ?? 0;
   const mCanteenRev = monthlyReport.canteen?.summary.totalRevenue ?? 0;
   const tCanteenRev = todayReport.canteen?.summary.totalRevenue ?? 0;
   const mCombinedRev = m.totalRevenue + mCanteenRev;
@@ -96,8 +100,9 @@ export function OwnerBusinessDashboard({
           <p className="mt-1.5 text-xs font-semibold text-slate-600">
             Transfer: {formatIdr(m.onlineReceived)} · Tunai: {formatIdr(m.cashReceived)}
           </p>
-          <p className="mt-2 inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-            Hari ini: {formatIdr(t.totalRevenue)}
+          <p className="mt-2 inline-flex flex-wrap rounded-xl bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+            Hari ini: {formatIdr(t.totalRevenue)} (Transfer: {formatIdr(t.onlineReceived)} · Tunai:{' '}
+            {formatIdr(t.cashReceived)})
           </p>
         </motion.div>
 
@@ -129,18 +134,19 @@ export function OwnerBusinessDashboard({
           className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm"
         >
           <div className="flex items-center justify-between text-sm font-bold text-slate-600">
-            <span>Volume Transaksi Bulan Ini</span>
+            <span>Jumlah Booking ({monthlyReport.period.label})</span>
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
               <TrendingUp className="size-4" />
             </span>
           </div>
-          <p className="mt-2.5 text-3xl font-black text-slate-900">{m.activeBookings}</p>
-          <p className="mt-1.5 text-sm text-slate-600">
-            Selesai: {m.completedBookings} · Check-in: {m.checkedInBookings} · Konfirmasi:{' '}
-            {m.confirmedBookings}
+          <p className="mt-2.5 text-3xl font-black text-slate-900">{m.totalBookings}</p>
+          <p className="mt-1.5 text-xs font-semibold text-slate-600">
+            Check-in: {m.checkedInBookings} · Selesai: {m.completedBookings} · Konfirmasi:{' '}
+            {m.confirmedBookings} · Pending: {m.pendingPaymentBookings}
           </p>
-          <p className="mt-2 text-xs font-semibold text-slate-600">
-            Hari ini: {t.activeBookings} booking aktif ({t.bookedHours} jam)
+          <p className="mt-2 inline-flex rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">
+            Hari ini: {t.totalBookings} booking (Check-in: {t.checkedInBookings} · Siap:{' '}
+            {t.confirmedBookings})
           </p>
         </motion.div>
 
@@ -156,16 +162,38 @@ export function OwnerBusinessDashboard({
               <PieChart className="size-4" />
             </span>
           </div>
-          <p className="mt-2.5 text-3xl font-black text-slate-900">
-            {formatIdr(m.totalBookingValue)}
-          </p>
-          <p className="mt-1.5 text-xs font-semibold text-slate-600">
-            DP Aktif: {formatIdr(m.dpReceived)} · Pelunasan: {formatIdr(m.settlementReceived)}
-          </p>
-          <p className="mt-1.5 text-xs font-bold text-amber-700">
-            Sisa Tagihan Bulan Ini: {formatIdr(m.remainingReceivable)} (Hari ini:{' '}
-            {formatIdr(t.remainingReceivable)})
-          </p>
+          <div className="mt-2.5 space-y-1 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">DP Aktif (Jadwal Periode Ini):</span>
+              <span className="font-bold text-blue-700">
+                {formatIdr(mDpSame)} <span className="font-normal text-slate-500">(Hari ini: {formatIdr(tDpSame)})</span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">DP Jadwal Hari Lain:</span>
+              <span className="font-bold text-sky-700">
+                {formatIdr(mDpOther)} <span className="font-normal text-slate-500">(Hari ini: {formatIdr(tDpOther)})</span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">Pelunasan Masuk:</span>
+              <span className="font-bold text-emerald-700">
+                {formatIdr(m.settlementReceived)}{' '}
+                <span className="font-normal text-slate-500">
+                  (Hari ini: {formatIdr(t.settlementReceived)})
+                </span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-amber-100 pt-1">
+              <span className="font-semibold text-amber-800">Sisa Tagihan Belum Lunas:</span>
+              <span className="font-extrabold text-amber-700">
+                {formatIdr(m.remainingReceivable)}{' '}
+                <span className="font-semibold text-amber-600">
+                  (Hari ini: {formatIdr(t.remainingReceivable)})
+                </span>
+              </span>
+            </div>
+          </div>
         </motion.div>
       </div>
 

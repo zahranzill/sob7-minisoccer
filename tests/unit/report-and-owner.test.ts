@@ -602,8 +602,21 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
               total_amount: 400_000,
               paid_amount: 100_000,
             },
+            {
+              id: 'b-stale-hold',
+              code: 'EXP888',
+              status: 'PENDING_PAYMENT',
+              payment_status: 'UNPAID',
+              source: 'online',
+              customer_name: 'Tim Waktu Bayar Habis',
+              customer_phone: '+6281200008888',
+              time_range: '[2026-12-15T10:00:00Z, 2026-12-15T11:00:00Z)',
+              total_amount: 500_000,
+              paid_amount: 0,
+              expires_at: new Date('2026-12-15T09:00:00Z'), // sudah lewat dari now=10:00Z
+            },
           ] as unknown as T[],
-          rowCount: 2,
+          rowCount: 3,
         } as QueryResult<T>;
       }
       if (norm.includes('FROM payments p')) {
@@ -755,6 +768,9 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
     if (!dailyRes.ok) return;
 
     const m = dailyRes.data.metrics;
+    // EXP888 (PENDING_PAYMENT yang expires_at sudah lewat) otomatis dikeluarkan
+    expect(m.totalBookings).toBe(2);
+    expect(dailyRes.data.bookings.map((b) => b.code)).toEqual(['TDY111', 'TDY222']);
     // Pendapatan diterima hari ini tetap memasukkan DP hari lain (200k + 400k + 100k + 150k = 850k)
     expect(m.totalRevenue).toBe(850_000);
     expect(m.onlineReceived).toBe(350_000); // 200k + 150k

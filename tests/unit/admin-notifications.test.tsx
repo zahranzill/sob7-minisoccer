@@ -585,6 +585,12 @@ describe('OwnerBusinessDashboard UI', () => {
 
     expect(screen.getByText('Omzet Masuk (2026-11)')).toBeInTheDocument();
     expect(screen.getByText('Gabungan Booking & Kantin')).toBeInTheDocument();
+    expect(screen.getByText('Jumlah Booking (2026-11)')).toBeInTheDocument();
+    expect(screen.getByText('DP, Pelunasan & Sisa Tagihan')).toBeInTheDocument();
+    expect(screen.getByText('DP Aktif (Jadwal Periode Ini):')).toBeInTheDocument();
+    expect(screen.getByText('DP Jadwal Hari Lain:')).toBeInTheDocument();
+    expect(screen.getByText('Pelunasan Masuk:')).toBeInTheDocument();
+    expect(screen.getByText('Sisa Tagihan Belum Lunas:')).toBeInTheDocument();
     expect(screen.getByText('Grafik Perkembangan Pendapatan')).toBeInTheDocument();
     expect(screen.getByText('Sumber Pemesanan Pelanggan')).toBeInTheDocument();
     expect(screen.getByText('Daftar Barang & Stok Kantin')).toBeInTheDocument();
@@ -593,6 +599,7 @@ describe('OwnerBusinessDashboard UI', () => {
     expect(screen.queryByText('Tingkat Okupansi Lapangan')).not.toBeInTheDocument();
     expect(screen.queryByText('Grafik Okupansi Lapangan')).not.toBeInTheDocument();
     expect(screen.queryByText('Komposisi Kanal Pembayaran')).not.toBeInTheDocument();
+    expect(screen.queryByText(/jam\)/i)).not.toBeInTheDocument();
 
     // Uji toggle interaktif grafik pendapatan
     fireEvent.click(screen.getByRole('button', { name: 'DP Aktif vs Pelunasan' }));

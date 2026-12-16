@@ -278,10 +278,12 @@ export async function getOperationalReport(
     };
   }
 
-  const period = resolveReportPeriod(filter, scope.maxHistoryDays, options.now ?? new Date());
+  const nowDate = options.now ?? new Date();
+  const period = resolveReportPeriod(filter, scope.maxHistoryDays, nowDate);
   const rangeStart = jakartaDateHourToDate(period.fromDate, 0);
   const rangeEnd = jakartaDateHourToDate(period.toDate, 24);
   const rangeLiteral = `[${rangeStart.toISOString()}, ${rangeEnd.toISOString()})`;
+  const nowIso = nowDate.toISOString();
   const readonlyPool = options.pool ?? getReadonlyPool();
 
   const raw = await withReadonlyQuery(
@@ -326,24 +328,27 @@ export async function getOperationalReport(
           time_range: string;
           total_amount: number;
           paid_amount: number;
+          expires_at?: Date | null;
           referee_name?: string | null;
         }>(
           `SELECT
              id, code, status, payment_status, source,
              customer_name, customer_phone, time_range::text,
-             total_amount, paid_amount, referee_name
+             total_amount, paid_amount, expires_at, referee_name
            FROM bookings
            WHERE field_id = 1
              AND status NOT IN ('CANCELLED', 'EXPIRED')
+             AND NOT (status = 'PENDING_PAYMENT' AND expires_at IS NOT NULL AND expires_at <= $2::timestamptz)
              AND time_range && $1::tstzrange
            ORDER BY lower(time_range) ASC`,
-          [rangeLiteral],
+          [rangeLiteral, nowIso],
         ),
         client.query<{
           id: string;
           booking_code: string;
           customer_name: string;
           booking_status?: BookingStatus;
+          booking_expires_at?: Date | null;
           booking_time_range?: string;
           booking_total_amount?: number;
           booking_paid_amount?: number;
@@ -361,6 +366,7 @@ export async function getOperationalReport(
              b.code AS booking_code,
              b.customer_name,
              b.status AS booking_status,
+             b.expires_at AS booking_expires_at,
              b.time_range::text AS booking_time_range,
              b.total_amount AS booking_total_amount,
              b.paid_amount AS booking_paid_amount,
@@ -383,10 +389,11 @@ export async function getOperationalReport(
            LEFT JOIN users u ON u.id = p.received_by
            WHERE b.field_id = 1
              AND b.status NOT IN ('CANCELLED', 'EXPIRED')
+             AND NOT (b.status = 'PENDING_PAYMENT' AND b.expires_at IS NOT NULL AND b.expires_at <= $3::timestamptz)
              AND COALESCE(p.paid_at, p.created_at) >= $1::timestamptz
              AND COALESCE(p.paid_at, p.created_at) < $2::timestamptz
            ORDER BY COALESCE(p.paid_at, p.created_at) DESC`,
-          [rangeStart.toISOString(), rangeEnd.toISOString()],
+          [rangeStart.toISOString(), rangeEnd.toISOString(), nowIso],
         ),
         client.query<{
           id: string;
@@ -543,7 +550,11 @@ export async function getOperationalReport(
   >();
 
   for (const row of raw.bookings) {
-    if (row.status === 'CANCELLED' || row.status === 'EXPIRED') {
+    const isExpiredHold =
+      row.status === 'PENDING_PAYMENT' &&
+      row.expires_at != null &&
+      new Date(row.expires_at).getTime() <= nowDate.getTime();
+    if (row.status === 'CANCELLED' || row.status === 'EXPIRED' || isExpiredHold) {
       cancelledOrExpiredCodes.add(row.code);
       continue;
     }
@@ -672,10 +683,15 @@ export async function getOperationalReport(
   for (const p of raw.payments) {
     const meta = bookingMetaByCode.get(p.booking_code);
     const bStatus = p.booking_status ?? meta?.status;
+    const isExpiredHold =
+      bStatus === 'PENDING_PAYMENT' &&
+      p.booking_expires_at != null &&
+      new Date(p.booking_expires_at).getTime() <= nowDate.getTime();
     if (
       cancelledOrExpiredCodes.has(p.booking_code) ||
       bStatus === 'CANCELLED' ||
-      bStatus === 'EXPIRED'
+      bStatus === 'EXPIRED' ||
+      isExpiredHold
     ) {
       continue;
     }

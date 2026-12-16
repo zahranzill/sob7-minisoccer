@@ -757,7 +757,7 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
     expect(screen.queryByRole('link', { name: /Stok Air per Dus/i })).not.toBeInTheDocument();
   });
 
-  it('merender OwnerCanteenStockPanel hanya daftar barang dan stok dengan filter tanpa tombol kasir/ubah stok', () => {
+  it('merender OwnerCanteenStockPanel dengan filter harian, bulanan, dan rentang tanggal serta stok periode historis tanpa tombol kasir/ubah stok', () => {
     const nowIso = new Date().toISOString();
     render(
       <OwnerCanteenStockPanel
@@ -769,6 +769,10 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
             unit: 'botol',
             unitPrice: 5000,
             currentStock: 24,
+            openingStock: 10,
+            dayIn: 20,
+            dayOut: 6,
+            closingStock: 24,
             minStock: 5,
             notes: null,
             isActive: true,
@@ -781,7 +785,11 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
             category: 'Makanan Ringan',
             unit: 'bungkus',
             unitPrice: 8000,
-            currentStock: 3,
+            currentStock: 10,
+            openingStock: 8,
+            dayIn: 0,
+            dayOut: 5,
+            closingStock: 3,
             minStock: 5,
             notes: null,
             isActive: true,
@@ -795,6 +803,10 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
             unit: 'botol',
             unitPrice: 9000,
             currentStock: 0,
+            openingStock: 4,
+            dayIn: 0,
+            dayOut: 4,
+            closingStock: 0,
             minStock: 4,
             notes: null,
             isActive: true,
@@ -802,14 +814,34 @@ describe('Admin Sidebar Navigation for Kantin & Stok Air', () => {
             updatedAt: nowIso,
           },
         ]}
+        period={{
+          mode: 'daily',
+          fromDate: '2026-12-10',
+          toDate: '2026-12-10',
+          label: 'Harian (2026-12-10)',
+          selectedDate: '2026-12-10',
+          selectedMonth: '2026-12',
+          selectedFrom: '2026-12-04',
+          selectedTo: '2026-12-10',
+        }}
       />,
     );
 
     expect(screen.getByText('Air Mineral 600ml')).toBeInTheDocument();
     expect(screen.getByText('Kacang Panggang')).toBeInTheDocument();
     expect(screen.getByText('Pocari Sweat')).toBeInTheDocument();
+    expect(screen.getByText('Tanggal: 2026-12-10')).toBeInTheDocument();
+    expect(screen.getByText('Stok Akhir Periode')).toBeInTheDocument();
 
-    // Filter status stok: Menipis
+    // Ubah filter periode ke Bulanan & Rentang Tanggal
+    const modeSelect = screen.getByLabelText('Periode Stok');
+    fireEvent.change(modeSelect, { target: { value: 'monthly' } });
+    expect(screen.getByLabelText('Bulan')).toHaveValue('2026-12');
+    fireEvent.change(modeSelect, { target: { value: 'range' } });
+    expect(screen.getByLabelText('Dari')).toHaveValue('2026-12-04');
+    expect(screen.getByLabelText('Sampai')).toHaveValue('2026-12-10');
+
+    // Filter status stok menggunakan closingStock periode historis: Menipis (Kacang Panggang = 3)
     fireEvent.click(screen.getByRole('button', { name: /Menipis \(1\)/i }));
     expect(screen.getByText('Kacang Panggang')).toBeInTheDocument();
     expect(screen.queryByText('Air Mineral 600ml')).not.toBeInTheDocument();
