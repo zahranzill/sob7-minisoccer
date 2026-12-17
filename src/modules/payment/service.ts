@@ -517,6 +517,7 @@ export async function submitManualTransferProof(
   input: {
     bookingCode: string;
     paymentId?: string;
+    paymentChannel?: 'manual_transfer' | 'qris';
     senderName?: string;
     notes?: string;
     fileName: string;
@@ -545,6 +546,8 @@ export async function submitManualTransferProof(
   }
 
   const safeFileName = sanitizeProofFileName(input.fileName);
+  const paymentChannel = input.paymentChannel === 'qris' ? 'qris' : 'manual_transfer';
+  const targetProvider = paymentChannel === 'qris' ? 'manual_qris' : 'manual_transfer';
   const senderName = input.senderName?.trim().slice(0, 120) || null;
   const notes = input.notes?.trim().slice(0, 240) || null;
   const now = options.now ?? new Date();
@@ -720,11 +723,14 @@ export async function submitManualTransferProof(
           [
             booking.id,
             newType,
-            charge.provider,
+            targetProvider,
             charge.providerRef,
             newAmount,
             charge.paymentUrl,
-            JSON.stringify(charge.rawPayload),
+            JSON.stringify({
+              ...charge.rawPayload,
+              channel: paymentChannel,
+            }),
             now.toISOString(),
             senderName,
             notes,
@@ -738,7 +744,7 @@ export async function submitManualTransferProof(
       } else {
         await client.query(
           `UPDATE payments
-           SET provider = 'manual_transfer',
+           SET provider = $9,
                proof_submitted_at = $2,
                proof_sender_name = $3,
                proof_notes = $4,
@@ -759,14 +765,16 @@ export async function submitManualTransferProof(
             detectedMime,
             input.fileBytes.byteLength,
             Buffer.from(input.fileBytes),
+            targetProvider,
           ],
         );
       }
 
+      const methodPhrase = paymentChannel === 'qris' ? 'pembayaran QRIS' : 'transfer';
       const reviewNote =
         payment.type === 'PELUNASAN'
-          ? 'Bukti transfer pelunasan telah diunggah pelanggan. Menunggu konfirmasi Admin.'
-          : 'Bukti transfer DP/awal telah diunggah pelanggan. Menunggu konfirmasi Admin.';
+          ? `Bukti ${methodPhrase} pelunasan telah diunggah pelanggan. Menunggu konfirmasi Admin.`
+          : `Bukti ${methodPhrase} DP/awal telah diunggah pelanggan. Menunggu konfirmasi Admin.`;
 
       await client.query(
         `UPDATE bookings

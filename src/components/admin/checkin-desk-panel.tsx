@@ -35,6 +35,7 @@ import type {
   AdminNotificationsOverview,
 } from '@/modules/admin/booking-service';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
+import { QrisDynamicCard } from '@/components/payment/qris-dynamic-card';
 import { RefereeNameField } from './referee-name-field';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -108,7 +109,7 @@ export function CheckinDeskPanel({
   const [selected, setSelected] = useState<AdminBookingItem | null>(null);
   const [cashInput, setCashInput] = useState('');
   const [refereeInput, setRefereeInput] = useState('');
-  const [settleMethod, setSettleMethod] = useState<'cash' | 'transfer'>('cash');
+  const [settleMethod, setSettleMethod] = useState<'cash' | 'transfer' | 'qris'>('cash');
   const [autoPrintAfterPay, setAutoPrintAfterPay] = useState(true);
   const autoPrintRef = useRef(true);
   const handledStatesRef = useRef(new WeakSet<AdminActionState>());
@@ -826,7 +827,7 @@ export function CheckinDeskPanel({
                           Disarankan
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-blue-200 bg-white p-1">
+                      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-blue-200 bg-white p-1">
                         <Button
                           type="button"
                           size="sm"
@@ -845,14 +846,39 @@ export function CheckinDeskPanel({
                         >
                           Transfer Bank
                         </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={settleMethod === 'qris' ? 'default' : 'ghost'}
+                          onClick={() => setSettleMethod('qris')}
+                          className="h-8"
+                        >
+                          QRIS
+                        </Button>
                       </div>
+                      {settleMethod === 'qris' ? (
+                        <QrisDynamicCard
+                          amount={Number(cashInput) || selected.remainingAmount}
+                          bookingCode={selected.code}
+                          customerName={selected.customerName}
+                          paymentLabel="QRIS Pelunasan & Check-in"
+                          showDownload
+                          compact
+                          helperText="Pelanggan dapat memindai QRIS dengan nominal otomatis ini di meja check-in atau unduh gambar PNG QRIS."
+                        />
+                      ) : null}
                       <Field>
                         <FieldLabel
                           htmlFor="settleCashInput"
                           className="text-xs font-bold text-slate-800"
                         >
                           Nominal Pelunasan (
-                          {settleMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'}) (Rp)
+                          {settleMethod === 'transfer'
+                            ? 'Transfer Bank'
+                            : settleMethod === 'qris'
+                              ? 'QRIS'
+                              : 'Tunai'}
+                          ) (Rp)
                         </FieldLabel>
                         <Input
                           id="settleCashInput"

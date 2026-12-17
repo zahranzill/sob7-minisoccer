@@ -32,6 +32,7 @@ function formatPdfIdr(amount: number): string {
 function describePaymentChannel(p: ReportPaymentRow): string {
   if (p.method === 'cash') return 'Tunai di Kasir';
   if (p.provider === 'manual_transfer') return 'Transfer Bank (Owner)';
+  if (p.provider === 'manual_qris') return 'QRIS (Konfirmasi Admin)';
   if (p.provider === 'manual_transfer_kasir') return 'Transfer Bank (Kasir)';
   if (p.provider === 'qris_kasir') return 'QRIS (Kasir)';
   return `Transfer / Online (${p.provider ?? 'web'})`;

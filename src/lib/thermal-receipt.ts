@@ -395,6 +395,7 @@ export async function sendEscPosBytesToDesktopPrinter(
 function formatMethodLabel(method: string, provider: string | null): string {
   if (method === 'cash') return 'Tunai di Kasir';
   if (provider === 'manual_transfer') return 'Transfer Bank';
+  if (provider === 'manual_qris') return 'QRIS (Admin)';
   if (provider === 'manual_transfer_kasir') return 'Transfer Kasir';
   if (provider === 'qris_kasir') return 'QRIS Kasir';
   if (provider === 'mock') return 'QRIS Online';

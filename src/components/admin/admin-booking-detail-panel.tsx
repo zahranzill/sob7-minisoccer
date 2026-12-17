@@ -47,6 +47,7 @@ import type { AdminBookingDetail, AdminBookingItem } from '@/modules/admin/booki
 import type { BookingPaymentOverview } from '@/modules/payment/service';
 import { DEFAULT_OWNER_BANK_ACCOUNT } from '@/modules/venue/types';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
+import { QrisDynamicCard } from '@/components/payment/qris-dynamic-card';
 import { BookingReceiptCard } from '@/components/booking/booking-receipt-card';
 import { RefereeNameField } from './referee-name-field';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -81,7 +82,7 @@ export function AdminBookingDetailPanel({
 
   const [cashOpen, setCashOpen] = useState(false);
   const [cashAmount, setCashAmount] = useState(String(booking.remainingAmount));
-  const [cashMethod, setCashMethod] = useState<'cash' | 'transfer'>('cash');
+  const [cashMethod, setCashMethod] = useState<'cash' | 'transfer' | 'qris'>('cash');
   const [copiedBankNo, setCopiedBankNo] = useState(false);
   const [autoPrintAfterCash, setAutoPrintAfterCash] = useState(true);
   const ownerBankAccount = overviewForReceipt.bankTransferAccount ?? DEFAULT_OWNER_BANK_ACCOUNT;
@@ -330,7 +331,10 @@ export function AdminBookingDetailPanel({
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400">
-                            {getPaymentTypeLabel(p.type)} · Transfer Bank Manual
+                            {getPaymentTypeLabel(p.type)} ·{' '}
+                            {p.provider === 'manual_qris'
+                              ? 'QRIS (Nominal Otomatis)'
+                              : 'Transfer Bank Manual'}
                           </span>
                           <PaymentRecordStatusBadge status={p.status} />
                         </div>
@@ -656,11 +660,13 @@ export function AdminBookingDetailPanel({
                           ? 'Tunai di Kasir'
                           : p.provider === 'manual_transfer'
                             ? 'Transfer Bank (Owner)'
-                            : p.provider === 'manual_transfer_kasir'
-                              ? 'Transfer Bank (Kasir)'
-                              : p.provider === 'qris_kasir'
-                                ? 'QRIS di Kasir'
-                                : (p.provider ?? 'Transfer Bank')}
+                            : p.provider === 'manual_qris'
+                              ? 'QRIS (Konfirmasi Admin)'
+                              : p.provider === 'manual_transfer_kasir'
+                                ? 'Transfer Bank (Kasir)'
+                                : p.provider === 'qris_kasir'
+                                  ? 'QRIS di Kasir'
+                                  : (p.provider ?? 'Transfer Bank')}
                       </span>
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-slate-900">{formatIdr(p.amount)}</span>
@@ -737,6 +743,30 @@ export function AdminBookingDetailPanel({
                 ))}
               </div>
             )}
+
+            {booking.remainingAmount > 0 && !isTerminalState ? (
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <QrisDynamicCard
+                  amount={
+                    booking.status === 'PENDING_PAYMENT'
+                      ? (overviewForReceipt.activePendingPayment?.amount ??
+                        booking.plannedPayAmount ??
+                        booking.remainingAmount)
+                      : booking.remainingAmount
+                  }
+                  bookingCode={booking.code}
+                  customerName={booking.customerName}
+                  paymentLabel={
+                    booking.status === 'PENDING_PAYMENT'
+                      ? 'QRIS Tagihan Awal / DP'
+                      : 'QRIS Sisa Tagihan Pelunasan'
+                  }
+                  showDownload
+                  compact
+                  helperText="QRIS ini otomatis memuat nominal tagihan pelanggan di atas dan siap diunduh (PNG) atau dipindai langsung."
+                />
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -778,7 +808,7 @@ export function AdminBookingDetailPanel({
             <DialogTitle>Catat Pembayaran Kasir ({booking.code})</DialogTitle>
             <DialogDescription>
               Sisa tagihan saat ini: {formatIdr(booking.remainingAmount)}. Pilih metode pembayaran
-              Tunai atau Transfer Manual ke rekening Owner.
+              Tunai, Transfer Manual, atau QRIS (nominal otomatis).
             </DialogDescription>
           </DialogHeader>
           <form action={cashAction} className="space-y-4">
@@ -786,7 +816,7 @@ export function AdminBookingDetailPanel({
             <input type="hidden" name="paymentMethod" value={cashMethod} />
             <Field>
               <FieldLabel>Metode Pembayaran</FieldLabel>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <Button
                   type="button"
                   variant={cashMethod === 'cash' ? 'default' : 'outline'}
@@ -802,6 +832,14 @@ export function AdminBookingDetailPanel({
                   onClick={() => setCashMethod('transfer')}
                 >
                   Transfer Bank
+                </Button>
+                <Button
+                  type="button"
+                  variant={cashMethod === 'qris' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setCashMethod('qris')}
+                >
+                  QRIS
                 </Button>
               </div>
             </Field>
@@ -852,10 +890,28 @@ export function AdminBookingDetailPanel({
                   </Button>
                 </div>
               </div>
+            ) : cashMethod === 'qris' ? (
+              <QrisDynamicCard
+                amount={Number(cashAmount) || booking.remainingAmount}
+                bookingCode={booking.code}
+                customerName={booking.customerName}
+                paymentLabel={
+                  booking.paidAmount > 0 ? 'QRIS Pelunasan Tagihan' : 'QRIS Pembayaran Booking'
+                }
+                showDownload
+                compact
+                helperText="Pelanggan dapat scan QRIS ini di tempat atau Admin dapat mengunduh file PNG untuk dikirim ke pelanggan."
+              />
             ) : null}
             <Field>
               <FieldLabel htmlFor="detailCashAmount">
-                Nominal Diterima ({cashMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'}) (Rp)
+                Nominal Diterima (
+                {cashMethod === 'transfer'
+                  ? 'Transfer Bank'
+                  : cashMethod === 'qris'
+                    ? 'QRIS'
+                    : 'Tunai'}
+                ) (Rp)
               </FieldLabel>
               <Input
                 id="detailCashAmount"

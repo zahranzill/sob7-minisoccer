@@ -159,6 +159,7 @@ export function buildReportCsv(report: OperationalReportData): string {
 
 function formatReportProviderLabel(provider: string | null): string {
   if (provider === 'manual_transfer') return 'Transfer Bank (Owner)';
+  if (provider === 'manual_qris') return 'QRIS (Konfirmasi Admin)';
   if (provider === 'manual_transfer_kasir') return 'Transfer Bank (Kasir)';
   if (provider === 'qris_kasir') return 'QRIS (Kasir)';
   return provider ?? '-';

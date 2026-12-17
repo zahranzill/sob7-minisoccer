@@ -376,13 +376,15 @@ export function BookingReceiptCard({
                                 ? 'Tunai di Kasir'
                                 : payment.provider === 'manual_transfer'
                                   ? 'Transfer Bank (Rekening Owner)'
-                                  : payment.provider === 'manual_transfer_kasir'
-                                    ? 'Transfer Bank (Konfirmasi Kasir)'
-                                    : payment.provider === 'qris_kasir'
-                                      ? 'QRIS di Kasir'
-                                      : payment.provider === 'mock'
-                                        ? 'QRIS (Simulator Uji Coba)'
-                                        : 'Transfer Bank'}
+                                  : payment.provider === 'manual_qris'
+                                    ? 'QRIS (Konfirmasi Admin)'
+                                    : payment.provider === 'manual_transfer_kasir'
+                                      ? 'Transfer Bank (Konfirmasi Kasir)'
+                                      : payment.provider === 'qris_kasir'
+                                        ? 'QRIS di Kasir'
+                                        : payment.provider === 'mock'
+                                          ? 'QRIS (Simulator Uji Coba)'
+                                          : 'Transfer Bank'}
                             </span>
                             <p className="mt-0.5 text-slate-500 dark:text-slate-400">
                               {payment.paidAt

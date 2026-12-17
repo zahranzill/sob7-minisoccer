@@ -17,6 +17,7 @@ import {
   ImagePlus,
   Landmark,
   MessageCircle,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -32,6 +33,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { BookingStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
+import { QrisDynamicCard } from '@/components/payment/qris-dynamic-card';
 
 function formatIdr(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -106,6 +108,9 @@ export function PaymentCheckoutPanel({
   const [notes, setNotes] = useState('');
   const [uploading, setUploading] = useState(false);
   const [showReuploadForm, setShowReuploadForm] = useState(false);
+  const [selectedChannel, setSelectedChannel] = useState<'manual_transfer' | 'qris'>(() =>
+    initialOverview.activePendingPayment?.provider === 'manual_qris' ? 'qris' : 'manual_transfer',
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
@@ -358,6 +363,7 @@ export function PaymentCheckoutPanel({
     try {
       const formData = new FormData();
       formData.append('bookingCode', booking.code);
+      formData.append('paymentChannel', selectedChannel);
       if (effectivePendingPayment?.id) {
         formData.append('paymentId', effectivePendingPayment.id);
       }
@@ -375,11 +381,15 @@ export function PaymentCheckoutPanel({
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok) {
-        toast.error(json.error ?? 'Gagal mengunggah bukti transfer.');
+        toast.error(json.error ?? 'Gagal mengunggah bukti pembayaran.');
         return;
       }
 
-      toast.success('Bukti transfer terkirim! Menunggu konfirmasi Admin.');
+      toast.success(
+        selectedChannel === 'qris'
+          ? 'Bukti pembayaran QRIS terkirim! Menunggu konfirmasi Admin.'
+          : 'Bukti transfer terkirim! Menunggu konfirmasi Admin.',
+      );
       setSelectedFile(null);
       setShowReuploadForm(false);
       if (previewUrlRef.current) {
@@ -632,15 +642,91 @@ export function PaymentCheckoutPanel({
         </div>
       ) : canPayOrReupload ? (
         <div className="space-y-5 rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          {/* Pilihan Metode Pembayaran: 1. Transfer Bank Manual, 2. QRIS */}
+          <div className="space-y-2.5">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              Pilih Metode Pembayaran (Lalu Upload Bukti)
+            </p>
+            <div role="radiogroup" aria-label="Metode Pembayaran" className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selectedChannel === 'manual_transfer'}
+                onClick={() => setSelectedChannel('manual_transfer')}
+                className={
+                  selectedChannel === 'manual_transfer'
+                    ? 'flex items-start gap-3 rounded-2xl border-2 border-blue-600 bg-blue-50/70 p-3.5 text-left shadow-xs transition'
+                    : 'flex items-start gap-3 rounded-2xl border-2 border-slate-200 bg-white p-3.5 text-left transition hover:border-blue-300'
+                }
+              >
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                  <Landmark className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold text-slate-900">
+                      Transfer Bank Manual
+                    </span>
+                    {selectedChannel === 'manual_transfer' ? (
+                      <CheckCircle2 className="size-4 shrink-0 text-blue-600" />
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Transfer ke rekening Owner ({bankName}) sesuai nominal tagihan.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selectedChannel === 'qris'}
+                onClick={() => setSelectedChannel('qris')}
+                className={
+                  selectedChannel === 'qris'
+                    ? 'flex items-start gap-3 rounded-2xl border-2 border-indigo-600 bg-indigo-50/70 p-3.5 text-left shadow-xs transition'
+                    : 'flex items-start gap-3 rounded-2xl border-2 border-slate-200 bg-white p-3.5 text-left transition hover:border-indigo-300'
+                }
+              >
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                  <QrCode className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold text-slate-900">
+                      QRIS (Nominal Otomatis)
+                    </span>
+                    {selectedChannel === 'qris' ? (
+                      <CheckCircle2 className="size-4 shrink-0 text-indigo-600" />
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Scan QRIS SOB 7 — nominal otomatis terisi tanpa ketik manual.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                <Landmark className="size-5" />
+              <span
+                className={
+                  selectedChannel === 'qris'
+                    ? 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600'
+                    : 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600'
+                }
+              >
+                {selectedChannel === 'qris' ? (
+                  <QrCode className="size-5" />
+                ) : (
+                  <Landmark className="size-5" />
+                )}
               </span>
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 sm:text-base">
-                  Transfer Bank Manual —{' '}
-                  {displayPayType === 'PELUNASAN' ? 'Pelunasan' : 'DP / Pembayaran Awal'}
+                  {selectedChannel === 'qris' ? 'QRIS SOB 7 Mini Soccer' : 'Transfer Bank Manual'}{' '}
+                  — {displayPayType === 'PELUNASAN' ? 'Pelunasan' : 'DP / Pembayaran Awal'}
                 </h3>
                 {effectivePendingPayment?.providerRef ? (
                   <p className="truncate text-xs text-slate-500">
@@ -649,7 +735,7 @@ export function PaymentCheckoutPanel({
                   </p>
                 ) : (
                   <p className="truncate text-xs text-slate-500">
-                    Unggah ulang bukti transfer untuk booking{' '}
+                    Unggah ulang bukti pembayaran untuk booking{' '}
                     <span className="font-mono font-semibold">{booking.code}</span>
                   </p>
                 )}
@@ -669,8 +755,18 @@ export function PaymentCheckoutPanel({
             ) : null}
           </div>
 
-          {/* Card Nominal + Rekening Tujuan Owner */}
-          <div className="grid gap-4 lg:grid-cols-2">
+          {selectedChannel === 'qris' ? (
+            <QrisDynamicCard
+              amount={displayPayAmount}
+              bookingCode={booking.code}
+              customerName={booking.customerName}
+              paymentLabel={displayPayType === 'PELUNASAN' ? 'Tagihan Pelunasan' : 'Tagihan DP / Awal'}
+              scheduleSummary={formatJakartaSchedule(booking.startAt, booking.endAt)}
+              helperText="Buka m-banking / e-wallet, pilih Scan QRIS, pastikan nominal sudah otomatis terisi lalu simpan screenshot/struk untuk diunggah di formulir bawah."
+            />
+          ) : (
+            /* Card Nominal + Rekening Tujuan Owner */
+            <div className="grid gap-4 lg:grid-cols-2">
             <div className="flex flex-col justify-between rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-blue-50 via-sky-50/70 to-white p-4 shadow-sm dark:border-blue-500/35 dark:from-blue-950/55 dark:via-slate-900 dark:to-slate-900 sm:p-5">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -813,6 +909,7 @@ export function PaymentCheckoutPanel({
               </p>
             </div>
           </div>
+          )}
 
           {hasSubmittedPendingProof && !showReuploadForm ? (
             <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
@@ -821,7 +918,9 @@ export function PaymentCheckoutPanel({
                   <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" />
                   <div className="space-y-1 text-sm">
                     <p className="font-bold text-emerald-950">
-                      Bukti Transfer Berhasil Diunggah — Menunggu Konfirmasi Admin
+                      {effectivePendingPayment?.provider === 'manual_qris'
+                        ? 'Bukti Pembayaran QRIS Berhasil Diunggah — Menunggu Konfirmasi Admin'
+                        : 'Bukti Transfer Berhasil Diunggah — Menunggu Konfirmasi Admin'}
                     </p>
                     <p className="text-xs text-emerald-900">
                       Jadwal Anda ditahan sementara agar tidak diambil pemain lain sembari Admin
@@ -902,13 +1001,18 @@ export function PaymentCheckoutPanel({
                     {rejectedProofPayment ? 'Langkah Perbaikan Bukti' : 'Langkah 2 · Upload Bukti'}
                   </span>
                   <h4 className="text-base font-extrabold text-slate-900">
-                    {rejectedProofPayment
-                      ? 'Upload Ulang Bukti Transfer *'
-                      : 'Upload Bukti Transfer *'}
+                    {selectedChannel === 'qris'
+                      ? rejectedProofPayment
+                        ? 'Upload Ulang Bukti Pembayaran QRIS *'
+                        : 'Upload Bukti Pembayaran QRIS *'
+                      : rejectedProofPayment
+                        ? 'Upload Ulang Bukti Transfer *'
+                        : 'Upload Bukti Transfer *'}
                   </h4>
                   <p className="text-xs leading-relaxed text-slate-600">
-                    Sudah transfer ke rekening di atas? Pilih foto struk atau screenshot bukti
-                    transfer Anda (hanya JPG atau PNG, maks 5 MB).
+                    {selectedChannel === 'qris'
+                      ? 'Sudah bayar lewat QRIS di atas? Pilih foto struk atau screenshot bukti pembayaran QRIS Anda (hanya JPG atau PNG, maks 5 MB).'
+                      : 'Sudah transfer ke rekening di atas? Pilih foto struk atau screenshot bukti transfer Anda (hanya JPG atau PNG, maks 5 MB).'}
                   </p>
                 </div>
                 {showReuploadForm ? (
@@ -925,7 +1029,11 @@ export function PaymentCheckoutPanel({
 
               <div className="grid gap-2 rounded-xl border border-blue-200/80 bg-white p-3 text-xs sm:grid-cols-2">
                 <div>
-                  <p className="font-semibold text-slate-500">Nominal yang Ditransfer</p>
+                  <p className="font-semibold text-slate-500">
+                    {selectedChannel === 'qris'
+                      ? 'Nominal Dibayar (QRIS)'
+                      : 'Nominal yang Ditransfer'}
+                  </p>
                   <p className="mt-0.5 font-display text-sm font-black text-blue-900">
                     {formatIdr(displayPayAmount)}{' '}
                     <span className="font-sans text-[11px] font-semibold text-blue-700">
@@ -934,11 +1042,15 @@ export function PaymentCheckoutPanel({
                   </p>
                 </div>
                 <div>
-                  <p className="font-semibold text-slate-500">Rekening Penerima</p>
+                  <p className="font-semibold text-slate-500">
+                    {selectedChannel === 'qris' ? 'Merchant QRIS Penerima' : 'Rekening Penerima'}
+                  </p>
                   <p className="mt-0.5 font-bold text-slate-900">
-                    {bankAccountNumber
-                      ? `${bankName} ${bankAccountNumber} · a.n. ${bankAccountHolder}`
-                      : `Hubungi Admin via WhatsApp`}
+                    {selectedChannel === 'qris'
+                      ? 'SOB 7 MINI SOCCER* · NMID ID1026663423626 (BNI)'
+                      : bankAccountNumber
+                        ? `${bankName} ${bankAccountNumber} · a.n. ${bankAccountHolder}`
+                        : `Hubungi Admin via WhatsApp`}
                   </p>
                 </div>
               </div>
@@ -961,7 +1073,9 @@ export function PaymentCheckoutPanel({
 
               <Field className="gap-2">
                 <FieldLabel htmlFor="proofFile" className="text-xs font-bold text-slate-800">
-                  File Bukti Transfer *
+                  {selectedChannel === 'qris'
+                    ? 'File Bukti Pembayaran QRIS *'
+                    : 'File Bukti Transfer *'}
                 </FieldLabel>
                 <input
                   ref={fileInputRef}
@@ -1132,9 +1246,13 @@ export function PaymentCheckoutPanel({
                   <Upload className="mr-2 size-4" />
                   {uploading
                     ? 'Mengunggah Bukti...'
-                    : rejectedProofPayment
-                      ? 'Kirim Ulang Bukti Transfer'
-                      : 'Kirim Bukti Transfer'}
+                    : selectedChannel === 'qris'
+                      ? rejectedProofPayment
+                        ? 'Kirim Ulang Bukti QRIS'
+                        : 'Kirim Bukti QRIS'
+                      : rejectedProofPayment
+                        ? 'Kirim Ulang Bukti Transfer'
+                        : 'Kirim Bukti Transfer'}
                 </Button>
                 <a
                   href={waUrl}

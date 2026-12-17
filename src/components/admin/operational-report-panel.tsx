@@ -507,11 +507,13 @@ export function OperationalReportPanel({
                             ? 'Tunai di Kasir'
                             : p.provider === 'manual_transfer'
                               ? 'Transfer Bank (Owner)'
-                              : p.provider === 'manual_transfer_kasir'
-                                ? 'Transfer Bank (Kasir)'
-                                : p.provider === 'qris_kasir'
-                                  ? 'QRIS (Kasir)'
-                                  : `Online (${p.provider ?? '-'})`}
+                              : p.provider === 'manual_qris'
+                                ? 'QRIS (Konfirmasi Admin)'
+                                : p.provider === 'manual_transfer_kasir'
+                                  ? 'Transfer Bank (Kasir)'
+                                  : p.provider === 'qris_kasir'
+                                    ? 'QRIS (Kasir)'
+                                    : `Online (${p.provider ?? '-'})`}
                         </TableCell>
                         <TableCell>
                           <PaymentRecordStatusBadge status={p.status} />

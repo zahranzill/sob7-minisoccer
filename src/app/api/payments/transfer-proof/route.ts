@@ -21,6 +21,9 @@ export async function POST(request: Request) {
 
     const bookingCode = String(formData.get('bookingCode') ?? '').trim();
     const paymentId = String(formData.get('paymentId') ?? '').trim() || undefined;
+    const rawChannel = String(formData.get('paymentChannel') ?? '').trim().toLowerCase();
+    const paymentChannel: 'manual_transfer' | 'qris' =
+      rawChannel === 'qris' ? 'qris' : 'manual_transfer';
     const senderName = String(formData.get('senderName') ?? '').trim() || undefined;
     const notes = String(formData.get('notes') ?? '').trim() || undefined;
     const rawFile = formData.get('proofFile');
@@ -47,6 +50,7 @@ export async function POST(request: Request) {
       {
         bookingCode,
         paymentId,
+        paymentChannel,
         senderName,
         notes,
         fileName: rawFile.name,

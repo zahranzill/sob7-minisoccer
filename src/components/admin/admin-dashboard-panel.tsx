@@ -31,6 +31,7 @@ import {
 import type { AdminBookingItem, AdminDashboardSummary } from '@/modules/admin/booking-service';
 import type { FieldAndRefereeOverview } from '@/modules/admin/operations-service';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
+import { QrisDynamicCard } from '@/components/payment/qris-dynamic-card';
 import { FieldOperationsCompactStrip } from './field-maintenance-referee-panel';
 import { RefereeNameField } from './referee-name-field';
 import { Badge } from '@/components/ui/badge';
@@ -98,7 +99,7 @@ export function AdminDashboardPanel({
   const router = useRouter();
   const [cashTarget, setCashTarget] = useState<AdminBookingItem | null>(null);
   const [cashAmount, setCashAmount] = useState('');
-  const [cashMethod, setCashMethod] = useState<'cash' | 'transfer'>('cash');
+  const [cashMethod, setCashMethod] = useState<'cash' | 'transfer' | 'qris'>('cash');
   const [autoPrintAfterCash, setAutoPrintAfterCash] = useState(true);
   const autoPrintRef = useRef(true);
   const handledStatesRef = useRef(new WeakSet<AdminActionState>());
@@ -1072,7 +1073,7 @@ export function AdminDashboardPanel({
             <input type="hidden" name="paymentMethod" value={cashMethod} />
             <Field>
               <FieldLabel>Metode Pembayaran</FieldLabel>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <Button
                   type="button"
                   variant={cashMethod === 'cash' ? 'default' : 'outline'}
@@ -1089,11 +1090,36 @@ export function AdminDashboardPanel({
                 >
                   Transfer Bank
                 </Button>
+                <Button
+                  type="button"
+                  variant={cashMethod === 'qris' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setCashMethod('qris')}
+                >
+                  QRIS
+                </Button>
               </div>
             </Field>
+            {cashMethod === 'qris' ? (
+              <QrisDynamicCard
+                amount={Number(cashAmount) || cashTarget?.remainingAmount || 0}
+                bookingCode={cashTarget?.code}
+                customerName={cashTarget?.customerName}
+                paymentLabel="QRIS Pelunasan Tagihan"
+                showDownload
+                compact
+                helperText="Scan QRIS dengan nominal otomatis atau unduh gambar PNG QRIS untuk dikirim ke pelanggan."
+              />
+            ) : null}
             <Field>
               <FieldLabel htmlFor="quickCashAmount">
-                Nominal Diterima ({cashMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'}) (Rp)
+                Nominal Diterima (
+                {cashMethod === 'transfer'
+                  ? 'Transfer Bank'
+                  : cashMethod === 'qris'
+                    ? 'QRIS'
+                    : 'Tunai'}
+                ) (Rp)
               </FieldLabel>
               <Input
                 id="quickCashAmount"

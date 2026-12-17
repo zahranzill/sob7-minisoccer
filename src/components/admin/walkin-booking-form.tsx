@@ -14,6 +14,7 @@ import {
   Landmark,
   Lock,
   Moon,
+  QrCode,
   Receipt,
   RotateCcw,
   Search,
@@ -33,6 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { QrisDynamicCard } from '@/components/payment/qris-dynamic-card';
 
 interface LookupCustomer {
   id: string;
@@ -87,7 +89,7 @@ export function WalkinBookingForm({
   }>({ searched: false, customer: null, error: null });
   const [lookingUp, setLookingUp] = useState(false);
 
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'transfer' | ''>('');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'transfer' | 'qris' | ''>('');
   const [paymentChoice, setPaymentChoice] = useState<'FULL' | 'DP'>('FULL');
   const [customDp, setCustomDp] = useState('');
 
@@ -312,7 +314,9 @@ export function WalkinBookingForm({
                 ? `Tunai · ${paymentChoice === 'FULL' ? 'Lunas' : 'DP'}`
                 : paymentMethod === 'transfer'
                   ? `Transfer Bank · ${paymentChoice === 'FULL' ? 'Lunas' : 'DP'}`
-                  : 'Pilih Tunai atau Transfer',
+                  : paymentMethod === 'qris'
+                    ? `QRIS · ${paymentChoice === 'FULL' ? 'Lunas' : 'DP'}`
+                    : 'Pilih Tunai, Transfer, atau QRIS',
             ready: isPaymentStepReady,
           },
         ].map((item) => (
@@ -833,7 +837,7 @@ export function WalkinBookingForm({
                 <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
                   1. Pilih Metode Pembayaran *
                 </p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
@@ -902,6 +906,41 @@ export function WalkinBookingForm({
                       </p>
                     </div>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('qris')}
+                    className={cn(
+                      'flex items-start gap-3.5 rounded-2xl border-2 p-4 text-left transition-all',
+                      paymentMethod === 'qris'
+                        ? 'border-indigo-600 bg-indigo-50/80 shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/20',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                        paymentMethod === 'qris'
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 text-slate-600',
+                      )}
+                    >
+                      <QrCode className="size-5" />
+                    </span>
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-extrabold text-slate-900">
+                          QRIS (Nominal Otomatis)
+                        </p>
+                        {paymentMethod === 'qris' ? (
+                          <CheckCircle2 className="size-4 text-indigo-600" />
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        Tampilkan atau unduh QRIS dengan nominal otomatis sesuai tagihan pelanggan.
+                      </p>
+                    </div>
+                  </button>
                 </div>
 
                 {paymentMethod === 'transfer' ? (
@@ -924,10 +963,25 @@ export function WalkinBookingForm({
                       Cek Mutasi Sebelum Simpan
                     </Badge>
                   </div>
+                ) : paymentMethod === 'qris' ? (
+                  <QrisDynamicCard
+                    amount={effectivePayNow}
+                    customerName={customerName.trim() || undefined}
+                    paymentLabel={
+                      paymentChoice === 'FULL' ? 'QRIS Tagihan Lunas' : 'QRIS Tagihan DP'
+                    }
+                    scheduleSummary={
+                      hoursCount > 0
+                        ? `${readableDate} · ${formatClockRange(Number(startHour), hoursCount, '–')} WIB`
+                        : undefined
+                    }
+                    showDownload
+                    helperText="Pelanggan dapat langsung memindai QRIS ini atau Admin dapat mengunduhnya sebagai PNG. Nominal sudah otomatis terisi."
+                  />
                 ) : paymentMethod === '' ? (
                   <p className="text-xs font-medium text-amber-700">
-                    Pilih salah satu metode pembayaran di atas (Tunai di Kasir atau Transfer Bank
-                    Manual) sebelum menyimpan transaksi.
+                    Pilih salah satu metode pembayaran di atas (Tunai di Kasir, Transfer Bank
+                    Manual, atau QRIS) sebelum menyimpan transaksi.
                   </p>
                 ) : null}
               </div>
@@ -1005,7 +1059,12 @@ export function WalkinBookingForm({
                   <Field>
                     <FieldLabel htmlFor="walkinCashAmount">
                       Nominal DP Diterima{' '}
-                      {paymentMethod === 'transfer' ? 'via Transfer Bank' : '(Tunai)'} (Rp)
+                      {paymentMethod === 'transfer'
+                        ? 'via Transfer Bank'
+                        : paymentMethod === 'qris'
+                          ? 'via QRIS'
+                          : '(Tunai)'}{' '}
+                      (Rp)
                     </FieldLabel>
                     <Input
                       id="walkinCashAmount"
@@ -1051,7 +1110,9 @@ export function WalkinBookingForm({
                   placeholder={
                     paymentMethod === 'transfer'
                       ? `Contoh: Transfer masuk a.n. Tim ke ${resolvedBank.bankName} Owner`
-                      : 'Contoh: Pembayaran diterima langsung di loket kasir'
+                      : paymentMethod === 'qris'
+                        ? 'Contoh: Scan QRIS SOB 7 sudah masuk mutasi BNI'
+                        : 'Contoh: Pembayaran diterima langsung di loket kasir'
                   }
                 />
               </Field>
@@ -1119,16 +1180,20 @@ export function WalkinBookingForm({
                       'rounded-full px-2.5 py-0.5 text-xs font-bold',
                       paymentMethod === 'transfer'
                         ? 'bg-blue-100 text-blue-800'
-                        : paymentMethod === 'cash'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800',
+                        : paymentMethod === 'qris'
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : paymentMethod === 'cash'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800',
                     )}
                   >
                     {paymentMethod === 'transfer'
                       ? 'Transfer Bank'
-                      : paymentMethod === 'cash'
-                        ? 'Tunai di Kasir'
-                        : 'Belum dipilih'}
+                      : paymentMethod === 'qris'
+                        ? 'QRIS'
+                        : paymentMethod === 'cash'
+                          ? 'Tunai di Kasir'
+                          : 'Belum dipilih'}
                   </span>
                 </div>
               </div>
@@ -1222,7 +1287,7 @@ export function WalkinBookingForm({
                   <p className="text-center text-[11px] font-medium text-slate-500">
                     {hoursCount === 0
                       ? 'Pilih minimal 1 jam bermain di Langkah 2.'
-                      : 'Pilih metode pembayaran (Tunai atau Transfer Bank) di Langkah 3.'}
+                      : 'Pilih metode pembayaran (Tunai, Transfer Bank, atau QRIS) di Langkah 3.'}
                   </p>
                 )}
                 <Link
