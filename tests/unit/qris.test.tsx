@@ -18,9 +18,15 @@ import {
 import { PaymentCheckoutPanel } from '@/components/booking/payment-checkout-panel';
 import { WalkinBookingForm } from '@/components/admin/walkin-booking-form';
 import { AdminBookingDetailPanel } from '@/components/admin/admin-booking-detail-panel';
+import { OperationalReportPanel } from '@/components/admin/operational-report-panel';
+import { CanteenInventoryPanel } from '@/components/admin/canteen-inventory-panel';
+import { buildReportCsv } from '@/modules/report/export';
+import { getOperationalReport } from '@/modules/report/service';
 import type { DayScheduleResponse } from '@/modules/booking/schedule';
 import type { AdminBookingDetail, AdminBookingItem } from '@/modules/admin/booking-service';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
+import type { Pool, QueryResult, QueryResultRow } from 'pg';
+import type { AuthUser } from '@/modules/auth/session';
 
 vi.mock('canvas-confetti', () => ({
   default: vi.fn(),
@@ -260,6 +266,8 @@ describe('Customer PaymentCheckoutPanel — Opsi Transfer Manual & QRIS', () => 
     const qrisRadio = screen.getByRole('radio', { name: /QRIS \(Nominal Otomatis\)/i });
     expect(transferRadio).toHaveAttribute('aria-checked', 'true');
     expect(qrisRadio).toHaveAttribute('aria-checked', 'false');
+    // Informasi tambahan tampil pada Transfer Bank Manual
+    expect(screen.getByText(/Informasi Tambahan/i)).toBeInTheDocument();
 
     // Pindah ke metode QRIS
     fireEvent.click(qrisRadio);
@@ -270,6 +278,22 @@ describe('Customer PaymentCheckoutPanel — Opsi Transfer Manual & QRIS', () => 
     expect(
       screen.getByRole('img', { name: /Kode QRIS SOB 7 MINI SOCCER\* nominal/i }),
     ).toBeInTheDocument();
+
+    // QRIS pelanggan menyediakan tombol Unduh QRIS (PNG)
+    const downloadBtn = screen.getByRole('button', { name: /Unduh QRIS \(PNG\)/i });
+    expect(downloadBtn).toBeInTheDocument();
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    fireEvent.click(downloadBtn);
+    await waitFor(() => {
+      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Informasi tambahan setelah upload file dihilangkan khusus untuk metode QRIS
+    expect(screen.queryByText(/Informasi Tambahan/i)).not.toBeInTheDocument();
+    expect(document.querySelector('#senderName')).not.toBeInTheDocument();
+    expect(document.querySelector('#proofNotes')).not.toBeInTheDocument();
 
     // Upload bukti pembayaran QRIS tetap tersedia dan mengirim paymentChannel=qris
     const fileInput = screen.getByLabelText('File Bukti Pembayaran QRIS *');
@@ -456,9 +480,331 @@ describe('Admin Booking QRIS (Nominal Otomatis & Unduh PNG)', () => {
     expect(screen.getByTestId('qris-amount-display')).toHaveTextContent(/Rp\s*900\.000/);
     expect(screen.getByRole('button', { name: /Unduh QRIS \(PNG\)/i })).toBeInTheDocument();
 
-    // Buka dialog Catat Pembayaran -> pastikan tab QRIS tersedia
+    // Buka dialog Catat Pembayaran -> pastikan tab QRIS tersedia dan tampil rapi dengan tombol unduh
     fireEvent.click(screen.getByRole('button', { name: /Catat Pembayaran/i }));
     fireEvent.click(screen.getByRole('button', { name: /^QRIS$/i }));
     expect(screen.getByText('QRIS Pelunasan Tagihan')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unduh QRIS \(PNG\)/i })).toBeInTheDocument();
+  });
+});
+
+describe('Pemisahan Pembayaran QRIS vs Transfer Manual & Kantin di Laporan', () => {
+  it('memisahkan pendapatan booking QRIS (manual_qris & qris_kasir) dan transaksi QRIS kantin ke dalam laporan, UI, & CSV', async () => {
+    const adminActor: AuthUser = {
+      id: 'adm-1',
+      phone: '+6281100000002',
+      name: 'Admin Kasir',
+      address: null,
+      role: 'admin',
+      mustChangePassword: false,
+      status: 'ACTIVE',
+    };
+
+    const mockPool = {
+      connect: async () => ({
+        query: async <T extends QueryResultRow = Record<string, unknown>>(
+          sql: string,
+        ): Promise<QueryResult<T>> => {
+          const norm = sql.replace(/\s+/g, ' ').trim();
+          if (
+            norm === 'BEGIN READ ONLY' ||
+            norm === 'COMMIT' ||
+            norm === 'ROLLBACK' ||
+            norm.startsWith("SELECT set_config('app.current_user_id'")
+          ) {
+            return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+          }
+          if (norm.includes('FROM operating_hours')) {
+            return {
+              rows: Array.from({ length: 7 }, (_, day_of_week) => ({
+                day_of_week,
+                open_time: '07:00:00',
+                close_time: '23:00:00',
+                is_open: true,
+              })) as unknown as T[],
+              rowCount: 7,
+            } as QueryResult<T>;
+          }
+          if (norm.includes('FROM blackouts')) {
+            return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+          }
+          if (norm.includes('FROM bookings')) {
+            return {
+              rows: [
+                {
+                  id: 'b-trf',
+                  code: 'TRF101',
+                  status: 'CONFIRMED',
+                  payment_status: 'PAID',
+                  source: 'online',
+                  customer_name: 'Tim Transfer',
+                  customer_phone: '+6281111111111',
+                  time_range: '[2026-12-17T10:00:00Z, 2026-12-17T12:00:00Z)',
+                  total_amount: 1_000_000,
+                  paid_amount: 1_000_000,
+                  expires_at: null,
+                },
+                {
+                  id: 'b-qrs',
+                  code: 'QRS202',
+                  status: 'COMPLETED',
+                  payment_status: 'PAID',
+                  source: 'online',
+                  customer_name: 'Tim QRIS',
+                  customer_phone: '+6281222222222',
+                  time_range: '[2026-12-17T12:00:00Z, 2026-12-17T13:00:00Z)',
+                  total_amount: 525_000,
+                  paid_amount: 525_000,
+                  expires_at: null,
+                },
+              ] as unknown as T[],
+              rowCount: 2,
+            } as QueryResult<T>;
+          }
+          if (norm.includes('FROM payments p')) {
+            return {
+              rows: [
+                {
+                  id: 'pay-1',
+                  booking_code: 'TRF101',
+                  customer_name: 'Tim Transfer',
+                  booking_status: 'CONFIRMED',
+                  booking_expires_at: null,
+                  booking_time_range: '[2026-12-17T10:00:00Z, 2026-12-17T12:00:00Z)',
+                  booking_total_amount: 1_000_000,
+                  booking_paid_amount: 1_000_000,
+                  booking_paid_by_period_end: 1_000_000,
+                  type: 'PELUNASAN',
+                  method: 'online',
+                  provider: 'manual_transfer',
+                  amount: 1_000_000,
+                  status: 'PAID',
+                  paid_at: new Date('2026-12-17T03:00:00Z'),
+                  received_by_name: 'Admin Kasir',
+                },
+                {
+                  id: 'pay-2',
+                  booking_code: 'QRS202',
+                  customer_name: 'Tim QRIS',
+                  booking_status: 'COMPLETED',
+                  booking_expires_at: null,
+                  booking_time_range: '[2026-12-17T12:00:00Z, 2026-12-17T13:00:00Z)',
+                  booking_total_amount: 525_000,
+                  booking_paid_amount: 525_000,
+                  booking_paid_by_period_end: 525_000,
+                  type: 'DP',
+                  method: 'online',
+                  provider: 'manual_qris',
+                  amount: 150_000,
+                  status: 'PAID',
+                  paid_at: new Date('2026-12-17T04:00:00Z'),
+                  received_by_name: 'Admin Kasir',
+                },
+                {
+                  id: 'pay-3',
+                  booking_code: 'QRS202',
+                  customer_name: 'Tim QRIS',
+                  booking_status: 'COMPLETED',
+                  booking_expires_at: null,
+                  booking_time_range: '[2026-12-17T12:00:00Z, 2026-12-17T13:00:00Z)',
+                  booking_total_amount: 525_000,
+                  booking_paid_amount: 525_000,
+                  booking_paid_by_period_end: 525_000,
+                  type: 'PELUNASAN',
+                  method: 'online',
+                  provider: 'qris_kasir',
+                  amount: 200_000,
+                  status: 'PAID',
+                  paid_at: new Date('2026-12-17T05:00:00Z'),
+                  received_by_name: 'Admin Kasir',
+                },
+                {
+                  id: 'pay-4',
+                  booking_code: 'QRS202',
+                  customer_name: 'Tim QRIS',
+                  booking_status: 'COMPLETED',
+                  booking_expires_at: null,
+                  booking_time_range: '[2026-12-17T12:00:00Z, 2026-12-17T13:00:00Z)',
+                  booking_total_amount: 525_000,
+                  booking_paid_amount: 525_000,
+                  booking_paid_by_period_end: 525_000,
+                  type: 'PELUNASAN',
+                  method: 'cash',
+                  provider: null,
+                  amount: 175_000,
+                  status: 'PAID',
+                  paid_at: new Date('2026-12-17T06:00:00Z'),
+                  received_by_name: 'Admin Kasir',
+                },
+              ] as unknown as T[],
+              rowCount: 4,
+            } as QueryResult<T>;
+          }
+          if (norm.includes('FROM canteen_items')) {
+            return {
+              rows: [
+                {
+                  id: 'c-1',
+                  name: 'Air Mineral 600ml',
+                  category: 'Minuman',
+                  unit: 'botol',
+                  unit_price: 5_000,
+                  current_stock: 20,
+                  min_stock: 5,
+                  is_active: true,
+                },
+              ] as unknown as T[],
+              rowCount: 1,
+            } as QueryResult<T>;
+          }
+          if (norm.includes('FROM canteen_stock_movements')) {
+            return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+          }
+          if (norm.includes('FROM canteen_sales')) {
+            return {
+              rows: [
+                {
+                  id: 'cs-1',
+                  receipt_code: 'KNT-01',
+                  customer_name: 'Andi',
+                  payment_method: 'qris',
+                  total_amount: 35_000,
+                  sale_date: '2026-12-17',
+                  cashier_name: 'Admin Kasir',
+                  created_at: new Date('2026-12-17T05:30:00Z'),
+                },
+                {
+                  id: 'cs-2',
+                  receipt_code: 'KNT-02',
+                  customer_name: 'Budi',
+                  payment_method: 'transfer',
+                  total_amount: 20_000,
+                  sale_date: '2026-12-17',
+                  cashier_name: 'Admin Kasir',
+                  created_at: new Date('2026-12-17T06:00:00Z'),
+                },
+                {
+                  id: 'cs-3',
+                  receipt_code: 'KNT-03',
+                  customer_name: 'Cici',
+                  payment_method: 'cash',
+                  total_amount: 15_000,
+                  sale_date: '2026-12-17',
+                  cashier_name: 'Admin Kasir',
+                  created_at: new Date('2026-12-17T06:15:00Z'),
+                },
+              ] as unknown as T[],
+              rowCount: 3,
+            } as QueryResult<T>;
+          }
+          if (norm.includes('FROM canteen_sale_items')) {
+            return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+          }
+          return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+        },
+        release: () => undefined,
+      }),
+    } as unknown as Pool;
+
+    const res = await getOperationalReport(
+      adminActor,
+      { mode: 'daily', date: '2026-12-17' },
+      { pool: mockPool, now: new Date('2026-12-17T10:00:00Z') },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // Booking: Transfer 1jt vs QRIS (150k + 200k = 350k) vs Cash 175k
+    expect(res.data.metrics.transferReceived).toBe(1_000_000);
+    expect(res.data.metrics.qrisReceived).toBe(350_000);
+    expect(res.data.metrics.onlineReceived).toBe(1_350_000);
+    expect(res.data.metrics.cashReceived).toBe(175_000);
+
+    // Kantin: Tunai 15k, Transfer 20k, QRIS 35k
+    expect(res.data.canteen?.summary.cashRevenue).toBe(15_000);
+    expect(res.data.canteen?.summary.transferRevenue).toBe(20_000);
+    expect(res.data.canteen?.summary.qrisRevenue).toBe(35_000);
+    expect(res.data.canteen?.dailySeries[0]?.qrisRevenue).toBe(35_000);
+    expect(res.data.canteen?.dailySeries[0]?.transferRevenue).toBe(20_000);
+
+    const csv = buildReportCsv(res.data);
+    expect(csv).toContain('Pendapatan Transfer Manual (Rp),1000000');
+    expect(csv).toContain('Pendapatan QRIS Booking (Rp),350000');
+    expect(csv).toContain('Kantin QRIS (Rp),35000');
+
+    render(
+      <OperationalReportPanel
+        report={res.data}
+        selectedDate="2026-12-17"
+        selectedMonth="2026-12"
+        selectedFrom="2026-12-17"
+        selectedTo="2026-12-17"
+      />,
+    );
+    expect(screen.getAllByText('Transfer Manual').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('QRIS').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/1\.000\.000/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/350\.000/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('CanteenInventoryPanel memisahkan ringkasan Tunai, Transfer, dan QRIS pada kartu omzet & riwayat struk', () => {
+    render(
+      <CanteenInventoryPanel
+        overview={{
+          selectedDate: '2026-12-17',
+          todayDate: '2026-12-17',
+          items: [],
+          movements: [],
+          sales: [
+            {
+              id: 's1',
+              receiptCode: 'KNT-QRIS',
+              customerName: 'Pembeli QRIS',
+              paymentMethod: 'qris',
+              totalAmount: 45_000,
+              paidAmount: 45_000,
+              changeAmount: 0,
+              notes: null,
+              saleDate: '2026-12-17',
+              cashierName: 'Admin',
+              createdAt: '2026-12-17T05:00:00Z',
+              items: [],
+            },
+            {
+              id: 's2',
+              receiptCode: 'KNT-TRF',
+              customerName: 'Pembeli Transfer',
+              paymentMethod: 'transfer',
+              totalAmount: 30_000,
+              paidAmount: 30_000,
+              changeAmount: 0,
+              notes: null,
+              saleDate: '2026-12-17',
+              cashierName: 'Admin',
+              createdAt: '2026-12-17T06:00:00Z',
+              items: [],
+            },
+          ],
+          summary: {
+            totalItems: 0,
+            activeItems: 0,
+            totalUnits: 0,
+            lowStockCount: 0,
+            outOfStockCount: 0,
+            todayInCount: 0,
+            todayOutCount: 0,
+            todayRevenue: 75_000,
+            todayCashRevenue: 0,
+            todayTransferRevenue: 30_000,
+            todayQrisRevenue: 45_000,
+            todayTransactionsCount: 2,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/QRIS:\s*Rp\s*45\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Transfer:\s*Rp\s*30\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/QRIS Kasir/i)).toBeInTheDocument();
   });
 });

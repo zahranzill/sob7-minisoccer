@@ -92,7 +92,7 @@ export function buildReportPdf(
       {
         title: 'PENDAPATAN BOOKING DITERIMA',
         value: formatPdfIdr(metrics.totalRevenue),
-        detail: `Transfer/Online: ${formatPdfIdr(metrics.onlineReceived)} | Tunai: ${formatPdfIdr(metrics.cashReceived)}`,
+        detail: `Transfer: ${formatPdfIdr(metrics.transferReceived ?? metrics.onlineReceived)} | QRIS: ${formatPdfIdr(metrics.qrisReceived ?? 0)} | Tunai: ${formatPdfIdr(metrics.cashReceived)}`,
         accent: '#059669',
       },
       {
@@ -165,12 +165,13 @@ export function buildReportPdf(
     doc.drawSectionTitle('Rekapitulasi Harian', `${dailySeries.length} Hari`);
     const dailyCols: TableColumn[] = scope.canViewFinancialSummary
       ? [
-          { label: 'Tanggal', width: 120 },
-          { label: 'Booking', width: 85, align: 'right' },
-          { label: 'DP Aktif', width: 115, align: 'right' },
-          { label: 'Pelunasan', width: 115, align: 'right' },
-          { label: 'Transfer/Online', width: 115, align: 'right' },
-          { label: 'Tunai', width: 110, align: 'right' },
+          { label: 'Tanggal', width: 100 },
+          { label: 'Booking', width: 60, align: 'right' },
+          { label: 'DP Aktif', width: 100, align: 'right' },
+          { label: 'Pelunasan', width: 100, align: 'right' },
+          { label: 'Transfer', width: 100, align: 'right' },
+          { label: 'QRIS', width: 100, align: 'right' },
+          { label: 'Tunai', width: 100, align: 'right' },
           { label: 'Pendapatan Total', width: 110, align: 'right' },
         ]
       : [
@@ -180,13 +181,16 @@ export function buildReportPdf(
 
     drawTableHeader(doc, dailyCols);
     dailySeries.forEach((point, idx) => {
+      const pointQris = point.qrisAmount ?? 0;
+      const pointTransfer = point.transferAmount ?? Math.max(0, point.onlineAmount - pointQris);
       const row = scope.canViewFinancialSummary
         ? [
             point.date,
             String(point.bookingCount),
             formatPdfIdr(point.dpAmount),
             formatPdfIdr(point.settlementAmount),
-            formatPdfIdr(point.onlineAmount),
+            formatPdfIdr(pointTransfer),
+            formatPdfIdr(pointQris),
             formatPdfIdr(point.cashAmount),
             formatPdfIdr(point.revenue),
           ]
@@ -342,7 +346,7 @@ export function buildReportPdf(
     doc.y += 14;
     doc.drawSectionTitle(
       'Laporan Pengelolaan Kantin',
-      `${canteen.summary.transactionsCount} transaksi | Total ${formatPdfIdr(canteen.summary.totalRevenue)}`,
+      `${canteen.summary.transactionsCount} trx | Tunai: ${formatPdfIdr(canteen.summary.cashRevenue)} | Transfer: ${formatPdfIdr(canteen.summary.transferRevenue)} | QRIS: ${formatPdfIdr(canteen.summary.qrisRevenue)}`,
     );
     const canteenCols: TableColumn[] = [
       { label: 'Kode Struk', width: 90 },

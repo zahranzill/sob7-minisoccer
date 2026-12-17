@@ -124,7 +124,7 @@ export function ReportCharts({
                 Grafik Perkembangan Pendapatan
               </h2>
               <p className="text-xs text-slate-500">
-                Arahkan kursor atau ketuk batang untuk rincian harian (Transfer vs Tunai)
+                Arahkan kursor atau ketuk batang untuk rincian harian (Transfer, QRIS &amp; Tunai)
               </p>
             </div>
           </div>
@@ -144,7 +144,7 @@ export function ReportCharts({
                   : 'text-slate-600 hover:text-slate-900',
               )}
             >
-              Transfer vs Tunai
+              Transfer / QRIS vs Tunai
             </button>
             <button
               type="button"
@@ -175,7 +175,10 @@ export function ReportCharts({
             ) : (
               <>
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                  <span className="size-2.5 rounded-full bg-indigo-600" /> Transfer / Online
+                  <span className="size-2.5 rounded-full bg-blue-600" /> Transfer Manual
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                  <span className="size-2.5 rounded-full bg-indigo-600" /> QRIS
                 </span>
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
                   <span className="size-2.5 rounded-full bg-amber-500" /> Cash / Tunai
@@ -206,8 +209,12 @@ export function ReportCharts({
               <stop offset="100%" stopColor="#059669" />
             </linearGradient>
             <linearGradient id={`onlineGrad-${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" />
-              <stop offset="100%" stopColor="#4338ca" />
+              <stop offset="0%" stopColor="#3b82f6" />
+              <stop offset="100%" stopColor="#1d4ed8" />
+            </linearGradient>
+            <linearGradient id={`qrisGrad-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#818cf8" />
+              <stop offset="100%" stopColor="#4f46e5" />
             </linearGradient>
             <linearGradient id={`cashGrad-${uid}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#fbbf24" />
@@ -263,21 +270,25 @@ export function ReportCharts({
             const x = slotX + (slotWidth - barWidth) / 2;
             const isSelected = idx === safeIndex;
 
+            const pointQris = point.qrisAmount ?? 0;
+            const pointTransfer = point.transferAmount ?? Math.max(0, point.onlineAmount - pointQris);
             const bottomVal =
-              revenueMode === 'dp_settlement' ? point.dpAmount : point.onlineAmount;
+              revenueMode === 'dp_settlement' ? point.dpAmount : pointTransfer;
+            const middleVal = revenueMode === 'dp_settlement' ? 0 : pointQris;
             const topVal =
               revenueMode === 'dp_settlement' ? point.settlementAmount : point.cashAmount;
             const totalPart =
               revenueMode === 'dp_settlement'
                 ? bottomVal + topVal
-                : Math.max(bottomVal + topVal, point.revenue);
+                : Math.max(bottomVal + middleVal + topVal, point.revenue);
 
             const totalH =
               totalPart > 0
                 ? Math.max(4, Math.round((totalPart / maxRevenue) * plotHeight))
                 : 0;
             const bottomH = totalPart > 0 ? Math.round((bottomVal / totalPart) * totalH) : 0;
-            const topH = Math.max(0, totalH - bottomH);
+            const middleH = totalPart > 0 ? Math.round((middleVal / totalPart) * totalH) : 0;
+            const topH = Math.max(0, totalH - bottomH - middleH);
 
             return (
               <g
@@ -304,7 +315,7 @@ export function ReportCharts({
                   <motion.rect
                     x={x}
                     width={barWidth}
-                    rx={topH > 0 ? 2 : 4}
+                    rx={middleH + topH > 0 ? 2 : 4}
                     fill={
                       revenueMode === 'dp_settlement'
                         ? `url(#dpGrad-${uid})`
@@ -313,6 +324,18 @@ export function ReportCharts({
                     initial={{ height: 0, y: baseY }}
                     animate={{ height: bottomH, y: baseY - bottomH }}
                     transition={{ duration: 0.35, delay: Math.min(idx * 0.015, 0.25) }}
+                    opacity={isSelected ? 1 : 0.9}
+                  />
+                ) : null}
+                {middleH > 0 ? (
+                  <motion.rect
+                    x={x}
+                    width={barWidth}
+                    rx={topH > 0 ? 2 : 4}
+                    fill={`url(#qrisGrad-${uid})`}
+                    initial={{ height: 0, y: baseY - bottomH }}
+                    animate={{ height: middleH, y: baseY - bottomH - middleH }}
+                    transition={{ duration: 0.35, delay: Math.min(idx * 0.015 + 0.03, 0.28) }}
                     opacity={isSelected ? 1 : 0.9}
                   />
                 ) : null}
@@ -326,8 +349,8 @@ export function ReportCharts({
                         ? `url(#settleGrad-${uid})`
                         : `url(#cashGrad-${uid})`
                     }
-                    initial={{ height: 0, y: baseY - bottomH }}
-                    animate={{ height: topH, y: baseY - bottomH - topH }}
+                    initial={{ height: 0, y: baseY - bottomH - middleH }}
+                    animate={{ height: topH, y: baseY - bottomH - middleH - topH }}
                     transition={{ duration: 0.35, delay: Math.min(idx * 0.015 + 0.05, 0.3) }}
                     opacity={isSelected ? 1 : 0.9}
                   />
@@ -335,9 +358,9 @@ export function ReportCharts({
                 {isSelected && totalH > 0 ? (
                   <rect
                     x={x - 1.5}
-                    y={baseY - bottomH - topH - 1.5}
+                    y={baseY - bottomH - middleH - topH - 1.5}
                     width={barWidth + 3}
-                    height={bottomH + topH + 3}
+                    height={bottomH + middleH + topH + 3}
                     rx={5}
                     fill="none"
                     className="stroke-blue-900 dark:stroke-sky-400"
@@ -376,7 +399,14 @@ export function ReportCharts({
           </span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-slate-700">
-          <span>Transfer/Online: {formatIdr(activePoint.onlineAmount)}</span>
+          <span>
+            Transfer Manual:{' '}
+            {formatIdr(
+              activePoint.transferAmount ??
+                Math.max(0, activePoint.onlineAmount - (activePoint.qrisAmount ?? 0)),
+            )}
+          </span>
+          <span>QRIS: {formatIdr(activePoint.qrisAmount ?? 0)}</span>
           <span>Cash/Tunai: {formatIdr(activePoint.cashAmount)}</span>
           <span>DP Aktif: {formatIdr(activePoint.dpAmount)}</span>
           <span>Pelunasan: {formatIdr(activePoint.settlementAmount)}</span>

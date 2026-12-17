@@ -61,15 +61,24 @@ export function buildCanteenSalesReportPdf(
   });
 
   const soldItemsCount = overview.items.filter((i) => (i.dayOut ?? 0) > 0).length;
+  const sales = overview.sales ?? [];
   const totalRevenue =
-    overview.summary.todayRevenue ??
-    (overview.sales ?? []).reduce((sum, sale) => sum + sale.totalAmount, 0);
-  const transactionsCount = overview.summary.todayTransactionsCount ?? (overview.sales?.length ?? 0);
+    overview.summary.todayRevenue ?? sales.reduce((sum, sale) => sum + sale.totalAmount, 0);
+  const cashRevenue =
+    overview.summary.todayCashRevenue ??
+    sales.filter((s) => s.paymentMethod === 'cash').reduce((sum, s) => sum + s.totalAmount, 0);
+  const transferRevenue =
+    overview.summary.todayTransferRevenue ??
+    sales.filter((s) => s.paymentMethod === 'transfer').reduce((sum, s) => sum + s.totalAmount, 0);
+  const qrisRevenue =
+    overview.summary.todayQrisRevenue ??
+    sales.filter((s) => s.paymentMethod === 'qris').reduce((sum, s) => sum + s.totalAmount, 0);
+  const transactionsCount = overview.summary.todayTransactionsCount ?? sales.length;
   const kpiCards: KpiCardSpec[] = [
     {
-      title: 'OMZET PENJUALAN KANTIN',
+      title: `OMZET KANTIN (${transactionsCount} STRUK)`,
       value: formatIdr(totalRevenue),
-      detail: `${transactionsCount} transaksi kasir tercatat`,
+      detail: `Tunai: ${formatIdr(cashRevenue)} | Transfer: ${formatIdr(transferRevenue)} | QRIS: ${formatIdr(qrisRevenue)}`,
       accent: '#059669',
     },
     {
@@ -248,11 +257,10 @@ export function buildCanteenSalesReportPdf(
   }
 
   // Bagian 2B: Riwayat Transaksi Pembayaran Kasir Kantin (jika tersedia)
-  const sales = overview.sales ?? [];
   if (sales.length > 0) {
     doc.drawSectionTitle(
       'Transaksi Pembayaran Kasir Kantin',
-      `${sales.length} struk · Total ${formatIdr(totalRevenue)}`,
+      `${sales.length} struk · Tunai ${formatIdr(cashRevenue)} | Transfer ${formatIdr(transferRevenue)} | QRIS ${formatIdr(qrisRevenue)}`,
     );
 
     const saleCols: TableColumn[] = [

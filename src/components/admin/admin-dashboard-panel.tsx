@@ -1058,9 +1058,9 @@ export function AdminDashboardPanel({
         </div>
       </div>
 
-      {/* Dialog Pembayaran Tunai / Transfer Bank */}
+      {/* Dialog Pembayaran Tunai / Transfer Bank / QRIS */}
       <Dialog open={cashTarget !== null} onOpenChange={(open) => !open && setCashTarget(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Catat Pembayaran Kasir ({cashTarget?.code})</DialogTitle>
             <DialogDescription>
@@ -1073,27 +1073,30 @@ export function AdminDashboardPanel({
             <input type="hidden" name="paymentMethod" value={cashMethod} />
             <Field>
               <FieldLabel>Metode Pembayaran</FieldLabel>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
                 <Button
                   type="button"
-                  variant={cashMethod === 'cash' ? 'default' : 'outline'}
+                  variant={cashMethod === 'cash' ? 'default' : 'ghost'}
                   size="sm"
+                  className="h-9 px-2 text-xs font-semibold"
                   onClick={() => setCashMethod('cash')}
                 >
-                  Tunai di Kasir
+                  Tunai Kasir
                 </Button>
                 <Button
                   type="button"
-                  variant={cashMethod === 'transfer' ? 'default' : 'outline'}
+                  variant={cashMethod === 'transfer' ? 'default' : 'ghost'}
                   size="sm"
+                  className="h-9 px-2 text-xs font-semibold"
                   onClick={() => setCashMethod('transfer')}
                 >
                   Transfer Bank
                 </Button>
                 <Button
                   type="button"
-                  variant={cashMethod === 'qris' ? 'default' : 'outline'}
+                  variant={cashMethod === 'qris' ? 'default' : 'ghost'}
                   size="sm"
+                  className="h-9 px-2 text-xs font-semibold"
                   onClick={() => setCashMethod('qris')}
                 >
                   QRIS
@@ -1107,7 +1110,7 @@ export function AdminDashboardPanel({
                 customerName={cashTarget?.customerName}
                 paymentLabel="QRIS Pelunasan Tagihan"
                 showDownload
-                compact
+                stacked
                 helperText="Scan QRIS dengan nominal otomatis atau unduh gambar PNG QRIS untuk dikirim ke pelanggan."
               />
             ) : null}

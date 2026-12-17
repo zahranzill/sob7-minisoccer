@@ -21,13 +21,14 @@ export interface QrisDynamicCardProps {
   scheduleSummary?: string;
   showDownload?: boolean;
   compact?: boolean;
+  stacked?: boolean;
   className?: string;
   helperText?: string;
 }
 
 /**
  * Kartu QRIS Statis (BNI) dengan nominal tagihan otomatis (EMVCo Dinamis Tag 54 + CRC16).
- * Saat dipindai oleh m-banking atau e-wallet (BCA, BNI, BRI, Mandiri, GoPay, OVO, DANA, dll),
+ * Saat dipindai atau diunggah dari galeri di m-banking / e-wallet,
  * nominal pembayaran langsung terisi otomatis sesuai tagihan pelanggan.
  */
 export function QrisDynamicCard({
@@ -38,6 +39,7 @@ export function QrisDynamicCard({
   scheduleSummary,
   showDownload = false,
   compact = false,
+  stacked = false,
   className,
   helperText,
 }: QrisDynamicCardProps) {
@@ -77,26 +79,26 @@ export function QrisDynamicCard({
   return (
     <div
       className={cn(
-        'rounded-2xl border-2 border-indigo-200 bg-gradient-to-br from-white via-indigo-50/40 to-blue-50/50 shadow-sm',
-        compact ? 'p-3.5' : 'p-4 sm:p-5',
+        'w-full min-w-0 overflow-hidden rounded-2xl border-2 border-indigo-200 bg-gradient-to-br from-white via-indigo-50/40 to-blue-50/50 shadow-sm',
+        compact || stacked ? 'p-3.5' : 'p-3.5 sm:p-5',
         className,
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-3">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex size-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
             <QrCode className="size-4" />
           </span>
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-wider text-indigo-950">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-extrabold uppercase tracking-wider text-indigo-950">
               QRIS {SOB7_QRIS_MERCHANT.name}
             </p>
-            <p className="font-mono text-[11px] font-semibold text-slate-600">
+            <p className="truncate font-mono text-[11px] font-semibold text-slate-600">
               NMID: {SOB7_QRIS_MERCHANT.nmid} · {SOB7_QRIS_MERCHANT.issuerBank}
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
           <CheckCircle2 className="size-3" />
           Nominal Otomatis
         </span>
@@ -105,11 +107,15 @@ export function QrisDynamicCard({
       {qrisData ? (
         <div
           className={cn(
-            'mt-3.5 grid items-center gap-4',
-            compact ? 'sm:grid-cols-[176px_minmax(0,1fr)]' : 'sm:grid-cols-[216px_minmax(0,1fr)]',
+            'mt-3.5 grid min-w-0 items-center gap-3.5 sm:gap-4',
+            stacked
+              ? 'grid-cols-1'
+              : compact
+                ? 'grid-cols-1 sm:grid-cols-[172px_minmax(0,1fr)]'
+                : 'grid-cols-1 sm:grid-cols-[208px_minmax(0,1fr)]',
           )}
         >
-          <div className="mx-auto flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+          <div className="mx-auto flex w-full max-w-[220px] flex-col items-center rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs sm:p-3">
             <div className="mb-1.5 flex w-full items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
               <span>QRIS GPN</span>
               <span className="font-mono">{SOB7_QRIS_MERCHANT.terminalLabel}</span>
@@ -119,7 +125,10 @@ export function QrisDynamicCard({
               aria-label={`Kode QRIS ${SOB7_QRIS_MERCHANT.name} nominal ${formatIdr(normalizedAmount)}`}
               viewBox={`0 0 ${qrisData.svg.viewBoxSize} ${qrisData.svg.viewBoxSize}`}
               shapeRendering="crispEdges"
-              className={cn(compact ? 'h-36 w-36' : 'h-44 w-44', 'block bg-white')}
+              className={cn(
+                compact || stacked ? 'h-36 w-36' : 'h-40 w-40 sm:h-44 sm:w-44',
+                'block max-w-full bg-white',
+              )}
             >
               <rect
                 width={qrisData.svg.viewBoxSize}
@@ -129,13 +138,23 @@ export function QrisDynamicCard({
               <path d={qrisData.svg.pathData} fill="#0f172a" />
             </svg>
             <p className="mt-1.5 text-center text-[10px] font-bold text-slate-600">
-              Scan pakai m-Banking / e-Wallet
+              Scan / Unggah di m-Banking &amp; e-Wallet
             </p>
           </div>
 
-          <div className="space-y-3">
-            <div className="rounded-xl border border-indigo-200/80 bg-white px-3.5 py-3 shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="min-w-0 space-y-2.5">
+            <div
+              className={cn(
+                'rounded-xl border border-indigo-200/80 bg-white px-3.5 py-2.5 shadow-2xs',
+                stacked ? 'text-center' : 'text-center sm:text-left',
+              )}
+            >
+              <div
+                className={cn(
+                  'flex flex-wrap items-center gap-1.5',
+                  stacked ? 'justify-center' : 'justify-center sm:justify-between',
+                )}
+              >
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   {paymentLabel}
                 </p>
@@ -147,12 +166,15 @@ export function QrisDynamicCard({
               </div>
               <p
                 data-testid="qris-amount-display"
-                className="mt-1 font-display text-2xl font-black tracking-tight text-indigo-950"
+                className={cn(
+                  'mt-1 font-display font-black tracking-tight text-indigo-950',
+                  compact || stacked ? 'text-xl sm:text-2xl' : 'text-2xl',
+                )}
               >
                 {formatIdr(normalizedAmount)}
               </p>
-              <p className="mt-1 text-[11px] text-slate-600">
-                Nominal ini sudah tertanam otomatis di dalam kode QRIS (tidak perlu ketik manual).
+              <p className="mt-1 text-[11px] leading-snug text-slate-600">
+                Nominal otomatis tertanam di dalam QRIS tanpa perlu ketik manual.
               </p>
             </div>
 
@@ -163,14 +185,14 @@ export function QrisDynamicCard({
                 variant="outline"
                 disabled={downloading}
                 onClick={() => void handleDownload()}
-                className="w-full rounded-xl border-indigo-300 bg-white font-bold text-indigo-800 hover:bg-indigo-50"
+                className="h-10 w-full rounded-xl border-indigo-300 bg-white font-bold text-indigo-800 hover:bg-indigo-50"
               >
                 <Download className="mr-1.5 size-4" />
                 {downloading ? 'Menyiapkan PNG...' : 'Unduh QRIS (PNG)'}
               </Button>
             ) : null}
 
-            <p className="flex items-start gap-1.5 text-xs text-slate-600">
+            <p className="flex items-start gap-1.5 text-left text-[11px] leading-relaxed text-slate-600 sm:text-xs">
               <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
               <span>
                 {helperText ??

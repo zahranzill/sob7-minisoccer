@@ -734,34 +734,59 @@ export function CheckinDeskPanel({
                       Pembayaran Loket Sebelum Check-in
                     </p>
                     <p className="mt-0.5 text-xs leading-relaxed text-amber-900/90">
-                      Catat pembayaran di loket (Tunai atau Transfer Manual) agar jadwal
+                      Catat pembayaran di loket (Tunai, Transfer Manual, atau QRIS) agar jadwal
                       terkonfirmasi.
                     </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-amber-200 bg-white p-1">
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-amber-200 bg-white p-1">
                     <Button
                       type="button"
                       size="sm"
                       variant={settleMethod === 'cash' ? 'default' : 'ghost'}
                       onClick={() => setSettleMethod('cash')}
-                      className="h-8"
+                      className="h-8 px-2 text-xs"
                     >
-                      Tunai di Kasir
+                      Tunai Kasir
                     </Button>
                     <Button
                       type="button"
                       size="sm"
                       variant={settleMethod === 'transfer' ? 'default' : 'ghost'}
                       onClick={() => setSettleMethod('transfer')}
-                      className="h-8"
+                      className="h-8 px-2 text-xs"
                     >
                       Transfer Bank
                     </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={settleMethod === 'qris' ? 'default' : 'ghost'}
+                      onClick={() => setSettleMethod('qris')}
+                      className="h-8 px-2 text-xs"
+                    >
+                      QRIS
+                    </Button>
                   </div>
+                  {settleMethod === 'qris' ? (
+                    <QrisDynamicCard
+                      amount={Number(cashInput) || selected.remainingAmount}
+                      bookingCode={selected.code}
+                      customerName={selected.customerName}
+                      paymentLabel="QRIS Pembayaran Booking"
+                      showDownload
+                      stacked
+                      helperText="Pelanggan dapat memindai QRIS ini langsung atau Admin dapat mengunduh PNG."
+                    />
+                  ) : null}
                   <Field>
                     <FieldLabel htmlFor="pendingCashAmt" className="text-xs font-bold text-slate-800">
-                      Nominal Diterima ({settleMethod === 'transfer' ? 'Transfer Bank' : 'Tunai'})
-                      (Rp)
+                      Nominal Diterima (
+                      {settleMethod === 'transfer'
+                        ? 'Transfer Bank'
+                        : settleMethod === 'qris'
+                          ? 'QRIS'
+                          : 'Tunai'}
+                      ) (Rp)
                     </FieldLabel>
                     <Input
                       id="pendingCashAmt"
@@ -833,16 +858,16 @@ export function CheckinDeskPanel({
                           size="sm"
                           variant={settleMethod === 'cash' ? 'default' : 'ghost'}
                           onClick={() => setSettleMethod('cash')}
-                          className="h-8"
+                          className="h-8 px-2 text-xs"
                         >
-                          Tunai di Kasir
+                          Tunai Kasir
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant={settleMethod === 'transfer' ? 'default' : 'ghost'}
                           onClick={() => setSettleMethod('transfer')}
-                          className="h-8"
+                          className="h-8 px-2 text-xs"
                         >
                           Transfer Bank
                         </Button>
@@ -851,7 +876,7 @@ export function CheckinDeskPanel({
                           size="sm"
                           variant={settleMethod === 'qris' ? 'default' : 'ghost'}
                           onClick={() => setSettleMethod('qris')}
-                          className="h-8"
+                          className="h-8 px-2 text-xs"
                         >
                           QRIS
                         </Button>
@@ -863,7 +888,7 @@ export function CheckinDeskPanel({
                           customerName={selected.customerName}
                           paymentLabel="QRIS Pelunasan & Check-in"
                           showDownload
-                          compact
+                          stacked
                           helperText="Pelanggan dapat memindai QRIS dengan nominal otomatis ini di meja check-in atau unduh gambar PNG QRIS."
                         />
                       ) : null}

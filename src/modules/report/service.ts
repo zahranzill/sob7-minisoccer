@@ -39,6 +39,8 @@ export interface ReportDailyPoint {
   dpOtherPeriodAmount?: number;
   settlementAmount: number;
   onlineAmount: number;
+  transferAmount?: number;
+  qrisAmount?: number;
   cashAmount: number;
 }
 
@@ -101,6 +103,8 @@ export interface ReportSummaryMetrics {
   dpOtherPeriodReceived?: number;
   settlementReceived: number;
   onlineReceived: number;
+  transferReceived?: number;
+  qrisReceived?: number;
   cashReceived: number;
   remainingReceivable: number;
 }
@@ -138,6 +142,8 @@ export interface ReportCanteenDailyRow {
   date: string;
   revenue: number;
   cashRevenue: number;
+  transferRevenue?: number;
+  qrisRevenue?: number;
   nonCashRevenue: number;
   transactionsCount: number;
   inUnits: number;
@@ -517,6 +523,8 @@ export async function getOperationalReport(
       dpOtherPeriodAmount: 0,
       settlementAmount: 0,
       onlineAmount: 0,
+      transferAmount: 0,
+      qrisAmount: 0,
       cashAmount: 0,
     });
     void dayStart;
@@ -677,6 +685,8 @@ export async function getOperationalReport(
   let dpOtherPeriodReceived = 0;
   let settlementReceived = 0;
   let onlineReceived = 0;
+  let transferReceived = 0;
+  let qrisReceived = 0;
   let cashReceived = 0;
   const paymentRows: ReportPaymentRow[] = [];
 
@@ -731,9 +741,16 @@ export async function getOperationalReport(
       continue;
     }
 
+    const isQrisPayment = p.provider === 'manual_qris' || p.provider === 'qris_kasir';
+
     totalRevenue += p.amount;
     if (p.method === 'online') {
       onlineReceived += p.amount;
+      if (isQrisPayment) {
+        qrisReceived += p.amount;
+      } else {
+        transferReceived += p.amount;
+      }
     } else {
       cashReceived += p.amount;
     }
@@ -757,8 +774,16 @@ export async function getOperationalReport(
       const point = dailyMap.get(localDate);
       if (point) {
         point.revenue += p.amount;
-        if (p.method === 'online') point.onlineAmount += p.amount;
-        else point.cashAmount += p.amount;
+        if (p.method === 'online') {
+          point.onlineAmount += p.amount;
+          if (isQrisPayment) {
+            point.qrisAmount = (point.qrisAmount ?? 0) + p.amount;
+          } else {
+            point.transferAmount = (point.transferAmount ?? 0) + p.amount;
+          }
+        } else {
+          point.cashAmount += p.amount;
+        }
 
         if (isFullOrSettlement) {
           point.settlementAmount += p.amount;
@@ -886,7 +911,14 @@ export async function getOperationalReport(
   let canteenQrisRevenue = 0;
   const canteenDailySalesMap = new Map<
     string,
-    { revenue: number; cashRevenue: number; nonCashRevenue: number; transactionsCount: number }
+    {
+      revenue: number;
+      cashRevenue: number;
+      transferRevenue: number;
+      qrisRevenue: number;
+      nonCashRevenue: number;
+      transactionsCount: number;
+    }
   >();
 
   const canteenSales: ReportCanteenSaleRow[] = raw.canteenSales.map((s) => {
@@ -903,12 +935,19 @@ export async function getOperationalReport(
       const dSale = canteenDailySalesMap.get(s.sale_date) ?? {
         revenue: 0,
         cashRevenue: 0,
+        transferRevenue: 0,
+        qrisRevenue: 0,
         nonCashRevenue: 0,
         transactionsCount: 0,
       };
       dSale.revenue += totalAmount;
-      if (s.payment_method === 'cash') dSale.cashRevenue += totalAmount;
-      else dSale.nonCashRevenue += totalAmount;
+      if (s.payment_method === 'cash') {
+        dSale.cashRevenue += totalAmount;
+      } else {
+        dSale.nonCashRevenue += totalAmount;
+        if (s.payment_method === 'qris') dSale.qrisRevenue += totalAmount;
+        else dSale.transferRevenue += totalAmount;
+      }
       dSale.transactionsCount += 1;
       canteenDailySalesMap.set(s.sale_date, dSale);
     }
@@ -935,6 +974,8 @@ export async function getOperationalReport(
       date: d,
       revenue: s?.revenue ?? 0,
       cashRevenue: s?.cashRevenue ?? 0,
+      transferRevenue: s?.transferRevenue ?? 0,
+      qrisRevenue: s?.qrisRevenue ?? 0,
       nonCashRevenue: s?.nonCashRevenue ?? 0,
       transactionsCount: s?.transactionsCount ?? 0,
       inUnits: m?.inUnits ?? 0,
@@ -987,6 +1028,8 @@ export async function getOperationalReport(
         dpOtherPeriodReceived,
         settlementReceived,
         onlineReceived,
+        transferReceived,
+        qrisReceived,
         cashReceived,
         remainingReceivable,
       },

@@ -419,6 +419,15 @@ export function CanteenInventoryPanel({
     }).length;
     const outOfStockCount = active.filter((i) => getEffectiveStock(i) === 0).length;
     const todayRevenue = sales.reduce((sum, s) => sum + s.totalAmount, 0);
+    const todayCashRevenue = sales
+      .filter((s) => s.paymentMethod === 'cash')
+      .reduce((sum, s) => sum + s.totalAmount, 0);
+    const todayTransferRevenue = sales
+      .filter((s) => s.paymentMethod === 'transfer')
+      .reduce((sum, s) => sum + s.totalAmount, 0);
+    const todayQrisRevenue = sales
+      .filter((s) => s.paymentMethod === 'qris')
+      .reduce((sum, s) => sum + s.totalAmount, 0);
     return {
       activeItems: active.length,
       totalUnits,
@@ -426,6 +435,9 @@ export function CanteenInventoryPanel({
       lowStockCount,
       outOfStockCount,
       todayRevenue,
+      todayCashRevenue,
+      todayTransferRevenue,
+      todayQrisRevenue,
       todayTransactionsCount: sales.length,
     };
   }, [items, sales]);
@@ -857,7 +869,7 @@ export function CanteenInventoryPanel({
     {
       label: isHistoricalDate ? 'Omzet Tanggal Dipilih' : 'Omzet Penjualan Hari Ini',
       value: formatIdr(computedSummary.todayRevenue),
-      sub: `${computedSummary.todayTransactionsCount} struk · +${overview.summary.todayInCount} / -${overview.summary.todayOutCount} unit`,
+      sub: `Tunai ${formatIdr(computedSummary.todayCashRevenue)} · Transfer ${formatIdr(computedSummary.todayTransferRevenue)} · QRIS ${formatIdr(computedSummary.todayQrisRevenue)}`,
       icon: Sparkles,
       tone: 'border-emerald-200 bg-emerald-50/40 text-slate-900',
       iconTone: 'bg-emerald-100 text-emerald-700',
@@ -1623,9 +1635,20 @@ export function CanteenInventoryPanel({
               </p>
             </div>
           </div>
-          <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800">
-            {sales.length} transaksi &middot; {formatIdr(computedSummary.todayRevenue)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800">
+              {sales.length} struk &middot; {formatIdr(computedSummary.todayRevenue)}
+            </Badge>
+            <Badge variant="outline" className="border-slate-200 bg-slate-50 text-slate-700">
+              Tunai: {formatIdr(computedSummary.todayCashRevenue)}
+            </Badge>
+            <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700">
+              Transfer: {formatIdr(computedSummary.todayTransferRevenue)}
+            </Badge>
+            <Badge variant="outline" className="border-indigo-200 bg-indigo-50 text-indigo-700">
+              QRIS: {formatIdr(computedSummary.todayQrisRevenue)}
+            </Badge>
+          </div>
         </div>
 
         <div className="overflow-hidden rounded-xl border border-slate-200">

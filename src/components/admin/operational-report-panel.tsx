@@ -211,10 +211,18 @@ export function OperationalReportPanel({
               <p className="mt-2 font-display text-2xl font-black text-emerald-700">
                 {formatIdr(metrics.totalRevenue)}
               </p>
-              <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+              <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-2.5 py-1.5">
+                  <p className="text-[11px] font-semibold text-blue-700">Transfer Manual</p>
+                  <p className="font-bold text-slate-900">
+                    {formatIdr(metrics.transferReceived ?? metrics.onlineReceived)}
+                  </p>
+                </div>
                 <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 px-2.5 py-1.5">
-                  <p className="text-[11px] font-semibold text-indigo-700">Transfer / Online</p>
-                  <p className="font-bold text-slate-900">{formatIdr(metrics.onlineReceived)}</p>
+                  <p className="text-[11px] font-semibold text-indigo-700">QRIS</p>
+                  <p className="font-bold text-slate-900">
+                    {formatIdr(metrics.qrisReceived ?? 0)}
+                  </p>
                 </div>
                 <div className="rounded-lg border border-emerald-100 bg-emerald-50/70 px-2.5 py-1.5">
                   <p className="text-[11px] font-semibold text-emerald-700">Cash / Tunai</p>
@@ -617,13 +625,26 @@ export function OperationalReportPanel({
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Rincian Bayar Kantin
               </p>
-              <p className="mt-2 text-xs font-semibold text-slate-700">
-                Tunai: {formatIdr(canteen?.summary.cashRevenue ?? 0)}
-              </p>
-              <p className="text-xs font-semibold text-slate-700">
-                Transfer: {formatIdr(canteen?.summary.transferRevenue ?? 0)} · QRIS:{' '}
-                {formatIdr(canteen?.summary.qrisRevenue ?? 0)}
-              </p>
+              <div className="mt-2 space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-600">Tunai:</span>
+                  <span className="font-bold text-emerald-700">
+                    {formatIdr(canteen?.summary.cashRevenue ?? 0)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-600">Transfer Bank:</span>
+                  <span className="font-bold text-blue-700">
+                    {formatIdr(canteen?.summary.transferRevenue ?? 0)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-600">QRIS:</span>
+                  <span className="font-bold text-indigo-700">
+                    {formatIdr(canteen?.summary.qrisRevenue ?? 0)}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -667,7 +688,8 @@ export function OperationalReportPanel({
                     <TableHead className="text-right">Masuk (+)</TableHead>
                     <TableHead className="text-right">Terjual (-)</TableHead>
                     <TableHead className="text-right">Tunai</TableHead>
-                    <TableHead className="text-right">Non-Tunai</TableHead>
+                    <TableHead className="text-right">Transfer</TableHead>
+                    <TableHead className="text-right">QRIS</TableHead>
                     <TableHead className="text-right">Total Omzet</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -687,8 +709,11 @@ export function OperationalReportPanel({
                       <TableCell className="text-right text-xs">
                         {formatIdr(day.cashRevenue)}
                       </TableCell>
-                      <TableCell className="text-right text-xs">
-                        {formatIdr(day.nonCashRevenue)}
+                      <TableCell className="text-right text-xs text-blue-700">
+                        {formatIdr(day.transferRevenue ?? day.nonCashRevenue)}
+                      </TableCell>
+                      <TableCell className="text-right text-xs font-semibold text-indigo-700">
+                        {formatIdr(day.qrisRevenue ?? 0)}
                       </TableCell>
                       <TableCell className="text-right text-xs font-bold text-emerald-700">
                         {formatIdr(day.revenue)}
@@ -795,7 +820,23 @@ export function OperationalReportPanel({
                         {sale.customerName}
                       </TableCell>
                       <TableCell className="text-xs text-slate-700">{sale.itemsSummary}</TableCell>
-                      <TableCell className="text-xs uppercase">{sale.paymentMethod}</TableCell>
+                      <TableCell className="text-xs">
+                        <span
+                          className={
+                            sale.paymentMethod === 'qris'
+                              ? 'inline-flex rounded-full bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700'
+                              : sale.paymentMethod === 'transfer'
+                                ? 'inline-flex rounded-full bg-blue-50 px-2 py-0.5 font-bold text-blue-700'
+                                : 'inline-flex rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700'
+                          }
+                        >
+                          {sale.paymentMethod === 'cash'
+                            ? 'Tunai'
+                            : sale.paymentMethod === 'qris'
+                              ? 'QRIS'
+                              : 'Transfer Bank'}
+                        </span>
+                      </TableCell>
                       <TableCell className="text-xs text-slate-600">
                         {sale.cashierName ?? 'Admin'}
                       </TableCell>

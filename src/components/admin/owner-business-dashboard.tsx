@@ -98,11 +98,13 @@ export function OwnerBusinessDashboard({
           </div>
           <p className="mt-2.5 text-3xl font-black text-emerald-700">{formatIdr(m.totalRevenue)}</p>
           <p className="mt-1.5 text-xs font-semibold text-slate-600">
-            Transfer: {formatIdr(m.onlineReceived)} · Tunai: {formatIdr(m.cashReceived)}
+            Transfer: {formatIdr(m.transferReceived ?? m.onlineReceived)} · QRIS:{' '}
+            {formatIdr(m.qrisReceived ?? 0)} · Tunai: {formatIdr(m.cashReceived)}
           </p>
           <p className="mt-2 inline-flex flex-wrap rounded-xl bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-            Hari ini: {formatIdr(t.totalRevenue)} (Transfer: {formatIdr(t.onlineReceived)} · Tunai:{' '}
-            {formatIdr(t.cashReceived)})
+            Hari ini: {formatIdr(t.totalRevenue)} (Transfer:{' '}
+            {formatIdr(t.transferReceived ?? t.onlineReceived)} · QRIS:{' '}
+            {formatIdr(t.qrisReceived ?? 0)} · Tunai: {formatIdr(t.cashReceived)})
           </p>
         </motion.div>
 

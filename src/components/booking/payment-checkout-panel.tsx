@@ -367,11 +367,13 @@ export function PaymentCheckoutPanel({
       if (effectivePendingPayment?.id) {
         formData.append('paymentId', effectivePendingPayment.id);
       }
-      if (senderName.trim()) {
-        formData.append('senderName', senderName.trim());
-      }
-      if (notes.trim()) {
-        formData.append('notes', notes.trim());
+      if (selectedChannel !== 'qris') {
+        if (senderName.trim()) {
+          formData.append('senderName', senderName.trim());
+        }
+        if (notes.trim()) {
+          formData.append('notes', notes.trim());
+        }
       }
       formData.append('proofFile', selectedFile);
 
@@ -641,13 +643,13 @@ export function PaymentCheckoutPanel({
           </div>
         </div>
       ) : canPayOrReupload ? (
-        <div className="space-y-5 rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-6">
+        <div className="space-y-4 rounded-2xl border border-blue-200 bg-white p-3.5 shadow-sm sm:space-y-5 sm:p-6">
           {/* Pilihan Metode Pembayaran: 1. Transfer Bank Manual, 2. QRIS */}
           <div className="space-y-2.5">
             <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
               Pilih Metode Pembayaran (Lalu Upload Bukti)
             </p>
-            <div role="radiogroup" aria-label="Metode Pembayaran" className="grid gap-3 sm:grid-cols-2">
+            <div role="radiogroup" aria-label="Metode Pembayaran" className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
               <button
                 type="button"
                 role="radio"
@@ -708,7 +710,7 @@ export function PaymentCheckoutPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 sm:gap-4">
+          <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <span
                 className={
@@ -762,7 +764,8 @@ export function PaymentCheckoutPanel({
               customerName={booking.customerName}
               paymentLabel={displayPayType === 'PELUNASAN' ? 'Tagihan Pelunasan' : 'Tagihan DP / Awal'}
               scheduleSummary={formatJakartaSchedule(booking.startAt, booking.endAt)}
-              helperText="Buka m-banking / e-wallet, pilih Scan QRIS, pastikan nominal sudah otomatis terisi lalu simpan screenshot/struk untuk diunggah di formulir bawah."
+              showDownload
+              helperText="Pindai langsung atau klik Unduh QRIS (PNG) untuk diunggah dari galeri di m-banking / e-wallet, lalu unggah screenshot bukti bayar di bawah."
             />
           ) : (
             /* Card Nominal + Rekening Tujuan Owner */
@@ -923,8 +926,9 @@ export function PaymentCheckoutPanel({
                         : 'Bukti Transfer Berhasil Diunggah — Menunggu Konfirmasi Admin'}
                     </p>
                     <p className="text-xs text-emerald-900">
-                      Jadwal Anda ditahan sementara agar tidak diambil pemain lain sembari Admin
-                      memeriksa transfer masuk ke rekening Owner.
+                      {effectivePendingPayment?.provider === 'manual_qris'
+                        ? 'Jadwal Anda ditahan sementara agar tidak diambil pemain lain sembari Admin memeriksa mutasi QRIS yang masuk.'
+                        : 'Jadwal Anda ditahan sementara agar tidak diambil pemain lain sembari Admin memeriksa transfer masuk ke rekening Owner.'}
                     </p>
                     <div className="pt-1 text-xs text-slate-700 space-y-0.5">
                       {effectivePendingPayment?.proofSenderName ? (
@@ -1108,7 +1112,9 @@ export function PaymentCheckoutPanel({
                     </span>
                     <div className="space-y-0.5">
                       <p className="text-sm font-bold text-slate-900">
-                        Ketuk untuk memilih foto atau screenshot bukti transfer
+                        {selectedChannel === 'qris'
+                          ? 'Ketuk untuk memilih screenshot atau foto bukti pembayaran QRIS'
+                          : 'Ketuk untuk memilih foto atau screenshot bukti transfer'}
                       </p>
                       <p className="text-xs text-slate-500">
                         Atau seret file gambar ke kotak ini · Format JPG / PNG · Maks. 5 MB
@@ -1187,46 +1193,56 @@ export function PaymentCheckoutPanel({
                 ) : null}
               </Field>
 
-              <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Informasi Tambahan (Opsional — boleh dikosongkan)
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="senderName">
-                      Nama Pengirim / Bank Asal (opsional)
-                    </FieldLabel>
-                    <Input
-                      id="senderName"
-                      name="senderName"
-                      placeholder="Contoh: Budi Santoso - BCA"
-                      value={senderName}
-                      onChange={(e) => setSenderName(e.target.value)}
-                      className="bg-white"
-                      maxLength={120}
-                    />
-                  </Field>
+              {selectedChannel !== 'qris' ? (
+                <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Informasi Tambahan (Opsional — boleh dikosongkan)
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="senderName">
+                        Nama Pengirim / Bank Asal (opsional)
+                      </FieldLabel>
+                      <Input
+                        id="senderName"
+                        name="senderName"
+                        placeholder="Contoh: Budi Santoso - BCA"
+                        value={senderName}
+                        onChange={(e) => setSenderName(e.target.value)}
+                        className="bg-white"
+                        maxLength={120}
+                      />
+                    </Field>
 
-                  <Field>
-                    <FieldLabel htmlFor="proofNotes">Catatan Tambahan (opsional)</FieldLabel>
-                    <Input
-                      id="proofNotes"
-                      name="notes"
-                      placeholder="Contoh: Transfer via m-banking"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      className="bg-white"
-                      maxLength={240}
-                    />
-                  </Field>
+                    <Field>
+                      <FieldLabel htmlFor="proofNotes">Catatan Tambahan (opsional)</FieldLabel>
+                      <Input
+                        id="proofNotes"
+                        name="notes"
+                        placeholder="Contoh: Transfer via m-banking"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        className="bg-white"
+                        maxLength={240}
+                      />
+                    </Field>
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
               {!selectedFile ? (
                 <p className="text-xs font-medium text-amber-800">
-                  Pilih foto atau screenshot bukti transfer di atas terlebih dahulu agar tombol{' '}
+                  {selectedChannel === 'qris'
+                    ? 'Pilih foto atau screenshot bukti pembayaran QRIS di atas terlebih dahulu agar tombol '
+                    : 'Pilih foto atau screenshot bukti transfer di atas terlebih dahulu agar tombol '}
                   <strong>
-                    {rejectedProofPayment ? 'Kirim Ulang Bukti Transfer' : 'Kirim Bukti Transfer'}
+                    {selectedChannel === 'qris'
+                      ? rejectedProofPayment
+                        ? 'Kirim Ulang Bukti QRIS'
+                        : 'Kirim Bukti QRIS'
+                      : rejectedProofPayment
+                        ? 'Kirim Ulang Bukti Transfer'
+                        : 'Kirim Bukti Transfer'}
                   </strong>{' '}
                   bisa diklik.
                 </p>

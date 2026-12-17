@@ -130,6 +130,9 @@ export interface CanteenInventoryOverview {
     todayInCount: number;
     todayOutCount: number;
     todayRevenue?: number;
+    todayCashRevenue?: number;
+    todayTransferRevenue?: number;
+    todayQrisRevenue?: number;
     todayTransactionsCount?: number;
   };
 }
@@ -894,6 +897,15 @@ export async function getCanteenInventoryOverview(
       const todayInCount = items.reduce((sum, item) => sum + (item.dayIn ?? 0), 0);
       const todayOutCount = items.reduce((sum, item) => sum + (item.dayOut ?? 0), 0);
       const todayRevenue = sales.reduce((sum, s) => sum + s.totalAmount, 0);
+      const todayCashRevenue = sales
+        .filter((s) => s.paymentMethod === 'cash')
+        .reduce((sum, s) => sum + s.totalAmount, 0);
+      const todayTransferRevenue = sales
+        .filter((s) => s.paymentMethod === 'transfer')
+        .reduce((sum, s) => sum + s.totalAmount, 0);
+      const todayQrisRevenue = sales
+        .filter((s) => s.paymentMethod === 'qris')
+        .reduce((sum, s) => sum + s.totalAmount, 0);
       const todayTransactionsCount = sales.length;
 
       return {
@@ -916,6 +928,9 @@ export async function getCanteenInventoryOverview(
           todayInCount,
           todayOutCount,
           todayRevenue,
+          todayCashRevenue,
+          todayTransferRevenue,
+          todayQrisRevenue,
           todayTransactionsCount,
         },
       };
