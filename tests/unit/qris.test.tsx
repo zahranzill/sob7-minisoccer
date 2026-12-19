@@ -803,6 +803,12 @@ describe('Pemisahan Pembayaran QRIS vs Transfer Manual & Kantin di Laporan', () 
       />,
     );
 
+    // Ringkasan omzet di KPI card atas tetap menampilkan rincian Transfer & QRIS
+    expect(screen.getByText(/QRIS\s*Rp\s*45\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/Transfer\s*Rp\s*30\.000/)).toBeInTheDocument();
+
+    // Pindah ke Tab 2 (Riwayat Transaksi & Struk) untuk melihat rincian struk & badge QRIS
+    fireEvent.click(screen.getByRole('tab', { name: /Riwayat Transaksi & Struk/i }));
     expect(screen.getByText(/QRIS:\s*Rp\s*45\.000/)).toBeInTheDocument();
     expect(screen.getByText(/Transfer:\s*Rp\s*30\.000/)).toBeInTheDocument();
     expect(screen.getByText(/QRIS Kasir/i)).toBeInTheDocument();

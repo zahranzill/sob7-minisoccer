@@ -1163,11 +1163,29 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     expect(screen.getByText(/Kasir Penjualan & Pembayaran Kantin/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Pilih Produk & Keranjang Belanja' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Data Pelanggan & Pembayaran' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Daftar Barang & Kelola Stok' })).toBeInTheDocument();
     expect(screen.getByText(/Total Tagihan Kantin/i)).toBeInTheDocument();
     expect(screen.getAllByText('Teh Pucuk Harum').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Rp\s*6\.000/).length).toBeGreaterThanOrEqual(1);
 
-    // Tambah 2 Teh Pucuk (Rp12.000) + 1 Pocari Sweat (Rp9.000) => otomatis total Rp 21.000
+    // Pastikan urutan tata letak: 1. Card Produk -> 2. Data Pelanggan & Pembayaran -> 3. Tabel Kelola Stok
+    const cardGrid = screen.getByTestId('canteen-product-card-grid');
+    const paymentSection = screen.getByTestId('canteen-payment-section');
+    const stockTableSection = screen.getByTestId('canteen-stock-table-section');
+    expect(
+      Boolean(cardGrid.compareDocumentPosition(paymentSection) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(
+      Boolean(
+        paymentSection.compareDocumentPosition(stockTableSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+
+    // Pastikan tombol Jual/Keranjang hanya di card produk, TIDAK ada di tabel Kelola Stok
+    expect(stockTableSection.querySelector('button[aria-label^="Jual "]')).toBeNull();
+    expect(cardGrid.querySelector('button[aria-label="Jual Teh Pucuk Harum"]')).not.toBeNull();
+
+    // Tambah 2 Teh Pucuk (Rp12.000) + 1 Pocari Sweat (Rp9.000) dari card produk => otomatis total Rp 21.000
     fireEvent.click(screen.getByRole('button', { name: 'Jual Teh Pucuk Harum' }));
     fireEvent.click(screen.getByRole('button', { name: 'Jual Teh Pucuk Harum' }));
     fireEvent.click(screen.getByRole('button', { name: 'Jual Pocari Sweat' }));
@@ -1705,6 +1723,11 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       'src',
       `/api/admin/canteen/${existingItemId}/photo?v=1`,
     );
+    // Foto produk juga tampil pada card produk persegi di etalase penjualan
+    expect(screen.getByAltText('Produk Teh Pucuk Harum')).toHaveAttribute(
+      'src',
+      `/api/admin/canteen/${existingItemId}/photo?v=1`,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /Input Barang Baru/i }));
     fireEvent.change(screen.getByLabelText(/Nama Barang/i), {
@@ -2003,5 +2026,124 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       mock.pool,
     );
     expect(overSale).toMatchObject({ ok: false, status: 409, code: 'INSUFFICIENT_STOCK' });
+  });
+
+  it('memisahkan halaman pengelolaan kantin menjadi 4 tab (Penjualan & Barang, Riwayat Transaksi, Rekap Stok, Riwayat Mutasi)', () => {
+    render(
+      <CanteenInventoryPanel
+        overview={{
+          selectedDate: '2026-12-19',
+          todayDate: '2026-12-19',
+          items: [
+            {
+              id: 'item-tab-1',
+              name: 'Le Minerale 600ml',
+              category: 'Minuman',
+              unit: 'botol',
+              unitPrice: 5_000,
+              currentStock: 18,
+              minStock: 5,
+              notes: null,
+              isActive: true,
+              createdAt: '2026-12-19T01:00:00Z',
+              updatedAt: '2026-12-19T01:00:00Z',
+            },
+          ],
+          sales: [
+            {
+              id: 'sale-tab-1',
+              receiptCode: 'KNT-TAB01',
+              customerName: 'Tim Bintang',
+              paymentMethod: 'qris',
+              totalAmount: 15_000,
+              paidAmount: 15_000,
+              changeAmount: 0,
+              notes: null,
+              saleDate: '2026-12-19',
+              cashierName: 'Admin',
+              createdAt: '2026-12-19T04:00:00Z',
+              items: [
+                {
+                  id: 'sl-1',
+                  saleId: 'sale-tab-1',
+                  itemId: 'item-tab-1',
+                  itemName: 'Le Minerale 600ml',
+                  itemUnit: 'botol',
+                  unitPrice: 5_000,
+                  quantity: 3,
+                  subtotal: 15_000,
+                },
+              ],
+            },
+          ],
+          dailyRecap: [
+            {
+              date: '2026-12-19',
+              openingUnits: 21,
+              inUnits: 0,
+              outUnits: 3,
+              closingUnits: 18,
+              soldItemsCount: 1,
+              movementCount: 1,
+            },
+          ],
+          movements: [
+            {
+              id: 'mov-tab-1',
+              itemId: 'item-tab-1',
+              itemName: 'Le Minerale 600ml',
+              itemUnit: 'botol',
+              movementType: 'OUT',
+              quantity: 3,
+              stockBefore: 21,
+              stockAfter: 18,
+              reason: 'Penjualan Kasir (KNT-TAB01)',
+              notes: null,
+              stockDate: '2026-12-19',
+              createdByName: 'Admin',
+              createdAt: '2026-12-19T04:00:00Z',
+            },
+          ],
+          summary: {
+            totalItems: 1,
+            activeItems: 1,
+            totalUnits: 18,
+            openingUnits: 21,
+            closingUnits: 18,
+            lowStockCount: 0,
+            outOfStockCount: 0,
+            todayInCount: 0,
+            todayOutCount: 3,
+            todayRevenue: 15_000,
+            todayCashRevenue: 0,
+            todayTransferRevenue: 0,
+            todayQrisRevenue: 15_000,
+            todayTransactionsCount: 1,
+          },
+        }}
+      />,
+    );
+
+    // Tab 1 aktif secara default: menampilkan card produk, form pelanggan & pembayaran, serta tabel kelola stok
+    expect(screen.getByTestId('canteen-product-card-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('canteen-payment-section')).toBeInTheDocument();
+    expect(screen.getByTestId('canteen-stock-table-section')).toBeInTheDocument();
+
+    // Pindah ke Tab 2: Riwayat Transaksi & Struk
+    fireEvent.click(screen.getByRole('tab', { name: /Riwayat Transaksi & Struk \(1\)/i }));
+    expect(screen.getByText('KNT-TAB01')).toBeInTheDocument();
+    expect(screen.getByText('Tim Bintang')).toBeInTheDocument();
+
+    // Pindah ke Tab 3: Rekap Stok
+    fireEvent.click(screen.getByRole('tab', { name: /Rekap Stok \(1\)/i }));
+    expect(
+      screen.getByText(/Rekap Stok & Penjualan Kantin Per Hari \(7 Hari Terakhir\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText('21 unit')).toBeInTheDocument();
+
+    // Pindah ke Tab 4: Riwayat Mutasi
+    fireEvent.click(screen.getByRole('tab', { name: /Riwayat Mutasi \(1\)/i }));
+    expect(screen.getByText('Penjualan Kasir (KNT-TAB01)')).toBeInTheDocument();
+    expect(screen.getByText('-3 botol')).toBeInTheDocument();
   });
 });
