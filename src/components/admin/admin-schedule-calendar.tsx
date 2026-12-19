@@ -3,7 +3,22 @@
 import { useActionState, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Ban, Calendar, ChevronLeft, ChevronRight, Lock, Plus, Unlock } from 'lucide-react';
+import {
+  Ban,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Lock,
+  Moon,
+  Plus,
+  Sparkles,
+  Sun,
+  Sunrise,
+  Unlock,
+  User,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import {
@@ -13,7 +28,7 @@ import {
   isoToLocalDate,
   localDateToIso,
 } from '@/lib/format';
-import { getBookingStatusMeta } from '@/lib/labels';
+import { getBookingStatusMeta, getPaymentStatusMeta } from '@/lib/labels';
 import {
   createBlackoutAction,
   deleteBlackoutAction,
@@ -149,6 +164,27 @@ export function AdminScheduleCalendar({
   const stepDays = schedule.mode === 'week' ? 7 : 1;
   const quickDateStrip = buildQuickDateStrip(schedule.anchorDate, todayDate, 14);
 
+  const slotStats = schedule.days.reduce(
+    (acc, day) => {
+      if (!day.isOpen) return acc;
+      for (const slot of day.slots) {
+        if (slot.blackout) {
+          acc.blackout += 1;
+        } else if (slot.booking) {
+          if (slot.booking.status === 'PENDING_PAYMENT') {
+            acc.pending += 1;
+          } else {
+            acc.booked += 1;
+          }
+        } else if (slot.status === 'AVAILABLE') {
+          acc.available += 1;
+        }
+      }
+      return acc;
+    },
+    { available: 0, booked: 0, pending: 0, blackout: 0 },
+  );
+
   function navigateTo(nextMode: 'day' | 'week', nextDate: string) {
     router.push(`/admin/jadwal?mode=${nextMode}&date=${encodeURIComponent(nextDate)}`);
   }
@@ -160,23 +196,24 @@ export function AdminScheduleCalendar({
   function renderSlotButton(dateIso: string, slot: AdminScheduleSlot, compact: boolean) {
     const isBooked = Boolean(slot.booking);
     const isBlackout = Boolean(slot.blackout);
+    const isPendingBooking = isBooked && slot.booking?.status === 'PENDING_PAYMENT';
+    const isAvailable = !isBooked && !isBlackout && slot.status === 'AVAILABLE';
 
-    let styleClass =
-      'border-emerald-200 bg-emerald-50/70 text-emerald-950 hover:border-blue-400 hover:bg-blue-50';
-    let labelText = slot.pricePerHour ? formatIdr(slot.pricePerHour) : 'Tersedia';
+    let cardStyle =
+      'border-emerald-200 border-l-emerald-500 bg-gradient-to-br from-emerald-50/80 via-white to-white text-emerald-950 hover:border-blue-400 hover:border-l-blue-600 hover:bg-blue-50/40 hover:shadow-md';
 
     if (isBlackout) {
-      styleClass = 'border-slate-300 bg-slate-200 text-slate-800 hover:bg-slate-300';
-      labelText = `Diblokir: ${slot.blackout!.reason}`;
-    } else if (isBooked && slot.booking) {
-      styleClass =
-        slot.booking.status === 'PENDING_PAYMENT'
-          ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-          : 'border-blue-300 bg-blue-50 text-blue-950 hover:bg-blue-100';
-      labelText = `${slot.booking.code} · ${slot.booking.customerName}`;
+      cardStyle =
+        'border-slate-300 border-l-slate-600 bg-slate-100/90 text-slate-800 hover:border-slate-400 hover:bg-slate-200/80';
+    } else if (isPendingBooking) {
+      cardStyle =
+        'border-amber-300 border-l-amber-500 bg-gradient-to-br from-amber-50/90 via-white to-amber-50/40 text-amber-950 hover:border-amber-400 hover:shadow-md';
+    } else if (isBooked) {
+      cardStyle =
+        'border-blue-200 border-l-blue-600 bg-gradient-to-br from-blue-50/85 via-white to-sky-50/40 text-blue-950 hover:border-blue-400 hover:shadow-md';
     } else if (slot.status === 'UNAVAILABLE') {
-      styleClass = 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed';
-      labelText = slot.reason ?? 'Tidak tersedia';
+      cardStyle =
+        'border-dashed border-slate-200 border-l-slate-300 bg-slate-50/80 text-slate-400 cursor-not-allowed';
     }
 
     return (
@@ -195,70 +232,268 @@ export function AdminScheduleCalendar({
             setBlackoutReason('');
           }
         }}
-        className={`w-full rounded-lg border p-2.5 text-left transition-colors ${styleClass}`}
+        className={cn(
+          'group w-full rounded-xl border border-l-4 text-left transition-all',
+          compact ? 'p-2.5' : 'p-3.5 shadow-2xs',
+          cardStyle,
+        )}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold">{slot.label}</span>
-          {!compact && slot.booking ? (
-            <Badge variant="outline" className="text-[10px]">
-              {getBookingStatusMeta(slot.booking.status).label}
-            </Badge>
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums',
+              isAvailable
+                ? 'bg-emerald-100/90 text-emerald-900'
+                : isPendingBooking
+                  ? 'bg-amber-100 text-amber-900'
+                  : isBooked
+                    ? 'bg-blue-100 text-blue-900'
+                    : isBlackout
+                      ? 'bg-slate-200 text-slate-800'
+                      : 'bg-slate-100 text-slate-400',
+            )}
+          >
+            <Clock className="size-3 shrink-0" />
+            <span>{slot.label}</span>
+          </span>
+
+          {!compact ? (
+            isBooked && slot.booking ? (
+              <Badge
+                variant="outline"
+                className={cn(
+                  'text-[10px] font-bold',
+                  isPendingBooking
+                    ? 'border-amber-300 bg-amber-100/80 text-amber-900'
+                    : 'border-blue-300 bg-blue-100/80 text-blue-900',
+                )}
+              >
+                {getBookingStatusMeta(slot.booking.status).label}
+              </Badge>
+            ) : isBlackout ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                <Lock className="size-3" />
+                Diblokir
+              </span>
+            ) : isAvailable ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                {slot.isPeak ? <Sparkles className="size-2.5 text-amber-600" /> : null}
+                {slot.isPeak ? 'Tersedia · Malam' : 'Tersedia'}
+              </span>
+            ) : (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                Tutup
+              </span>
+            )
+          ) : isBlackout ? (
+            <Lock className="size-3.5 shrink-0 text-slate-600" />
           ) : null}
-          {!compact && isBlackout ? <Lock className="size-3.5 text-slate-600" /> : null}
         </div>
-        <p className="mt-1 truncate text-xs font-medium">{labelText}</p>
+
+        {isBlackout ? (
+          <div className="mt-2 space-y-0.5">
+            <p className="truncate text-xs font-bold text-slate-900">
+              Diblokir: {slot.blackout!.reason}
+            </p>
+            {!compact ? (
+              <p className="text-[11px] text-slate-500">Klik untuk melihat atau membuka blokir</p>
+            ) : null}
+          </div>
+        ) : isBooked && slot.booking ? (
+          <div className="mt-2 space-y-1">
+            <p className="flex items-center gap-1.5 truncate text-xs font-extrabold text-slate-900">
+              <User className="size-3.5 shrink-0 text-blue-600" />
+              <span className="truncate">{slot.booking.customerName}</span>
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <span className="rounded bg-white/90 px-1.5 py-0.5 font-mono font-bold text-slate-800 ring-1 ring-slate-200">
+                {slot.booking.code}
+              </span>
+              {!compact ? (
+                <span
+                  className={cn(
+                    'rounded-full px-2 py-0.5 font-bold',
+                    slot.booking.paymentStatus === 'PAID'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : slot.booking.paymentStatus === 'PARTIAL'
+                        ? 'bg-sky-100 text-sky-800'
+                        : 'bg-rose-100 text-rose-800',
+                  )}
+                >
+                  {getPaymentStatusMeta(slot.booking.paymentStatus).label}
+                  {slot.booking.remainingAmount > 0
+                    ? ` · Sisa ${formatIdr(slot.booking.remainingAmount)}`
+                    : ''}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : isAvailable ? (
+          <div className="mt-2 flex items-end justify-between gap-2">
+            <div>
+              <p className="text-sm font-black text-emerald-800">
+                {slot.pricePerHour ? formatIdr(slot.pricePerHour) : 'Tersedia'}
+                {slot.pricePerHour && !compact ? (
+                  <span className="text-[11px] font-medium text-slate-500"> / jam</span>
+                ) : null}
+              </p>
+              {!compact ? (
+                <p className="mt-0.5 text-[11px] text-slate-500 group-hover:text-blue-700">
+                  Klik untuk booking kasir / blokir slot
+                </p>
+              ) : null}
+            </div>
+            {!compact ? (
+              <span className="rounded-lg bg-emerald-600/10 px-2 py-1 text-[10px] font-bold text-emerald-800 transition group-hover:bg-blue-600 group-hover:text-white">
+                Kelola
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-2 truncate text-xs font-medium text-slate-400">
+            {slot.reason ?? 'Tidak tersedia'}
+          </p>
+        )}
       </button>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-4 rounded-xl border border-blue-100 bg-white p-4 shadow-sm">
+    <div className="space-y-5">
+      {/* Ringkasan Cepat Slot Hari / Minggu Dipilih */}
+      <div
+        data-testid="schedule-summary-strip"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-600">Slot Tersedia</p>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+              <CheckCircle2 className="size-4" />
+            </span>
+          </div>
+          <p className="mt-2 font-display text-2xl font-black text-emerald-800">
+            {slotStats.available}{' '}
+            <span className="text-sm font-semibold text-slate-500">slot</span>
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600">Siap dipesan atau diblokir</p>
+        </div>
+
+        <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-600">Terkonfirmasi / Main</p>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+              <Calendar className="size-4" />
+            </span>
+          </div>
+          <p className="mt-2 font-display text-2xl font-black text-blue-900">
+            {slotStats.booked}{' '}
+            <span className="text-sm font-semibold text-slate-500">slot</span>
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600">Sudah dipesan &amp; aktif</p>
+        </div>
+
+        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-600">Menunggu Bayar</p>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+              <Clock className="size-4" />
+            </span>
+          </div>
+          <p className="mt-2 font-display text-2xl font-black text-amber-800">
+            {slotStats.pending}{' '}
+            <span className="text-sm font-semibold text-slate-500">slot</span>
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600">Hold sementara menunggu bukti bayar</p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-600">Slot Diblokir</p>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-slate-200 text-slate-700">
+              <Lock className="size-4" />
+            </span>
+          </div>
+          <p className="mt-2 font-display text-2xl font-black text-slate-900">
+            {slotStats.blackout}{' '}
+            <span className="text-sm font-semibold text-slate-500">slot</span>
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600">Maintenance, turnamen, atau acara</p>
+        </div>
+      </div>
+
+      <div className="space-y-4 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant={schedule.mode === 'day' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => navigateTo('day', schedule.anchorDate)}
-            >
-              Harian
-            </Button>
-            <Button
-              type="button"
-              variant={schedule.mode === 'week' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => navigateTo('week', schedule.anchorDate)}
-            >
-              Mingguan
-            </Button>
-            <div className="mx-1 h-5 w-px bg-slate-200" />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Sebelumnya"
-              onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, -stepDays))}
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              variant={schedule.anchorDate === todayDate ? 'secondary' : 'outline'}
-              size="sm"
-              onClick={() => navigateTo(schedule.mode, todayDate)}
-            >
-              Hari Ini
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Berikutnya"
-              onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, stepDays))}
-            >
-              <ChevronRight className="size-4" />
-            </Button>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+              <Button
+                type="button"
+                variant={schedule.mode === 'day' ? 'default' : 'ghost'}
+                size="sm"
+                className={cn(
+                  'h-8 rounded-lg px-3.5 text-xs font-bold',
+                  schedule.mode === 'day'
+                    ? 'bg-blue-600 text-white shadow-xs hover:bg-blue-700'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900',
+                )}
+                onClick={() => navigateTo('day', schedule.anchorDate)}
+              >
+                Harian
+              </Button>
+              <Button
+                type="button"
+                variant={schedule.mode === 'week' ? 'default' : 'ghost'}
+                size="sm"
+                className={cn(
+                  'h-8 rounded-lg px-3.5 text-xs font-bold',
+                  schedule.mode === 'week'
+                    ? 'bg-blue-600 text-white shadow-xs hover:bg-blue-700'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900',
+                )}
+                onClick={() => navigateTo('week', schedule.anchorDate)}
+              >
+                Mingguan
+              </Button>
+            </div>
+
+            <div className="mx-0.5 h-6 w-px bg-slate-200" />
+
+            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Sebelumnya"
+                className="h-8 px-2 text-slate-700 hover:bg-white"
+                onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, -stepDays))}
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                variant={schedule.anchorDate === todayDate ? 'default' : 'ghost'}
+                size="sm"
+                className={cn(
+                  'h-8 px-3 text-xs font-bold',
+                  schedule.anchorDate === todayDate
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'text-slate-700 hover:bg-white',
+                )}
+                onClick={() => navigateTo(schedule.mode, todayDate)}
+              >
+                Hari Ini
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Berikutnya"
+                className="h-8 px-2 text-slate-700 hover:bg-white"
+                onClick={() => navigateTo(schedule.mode, addIsoDays(schedule.anchorDate, stepDays))}
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
 
             <Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
               <DialogTrigger
@@ -320,7 +555,13 @@ export function AdminScheduleCalendar({
             </Dialog>
           </div>
 
-          <Link href="/admin/booking/baru" className={buttonVariants({ size: 'sm' })}>
+          <Link
+            href="/admin/booking/baru"
+            className={buttonVariants({
+              size: 'sm',
+              className: 'bg-blue-600 font-bold text-white shadow-xs hover:bg-blue-700',
+            })}
+          >
             <Plus className="mr-1.5 size-4" />
             Booking di Tempat
           </Link>
@@ -414,63 +655,179 @@ export function AdminScheduleCalendar({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded border border-emerald-300 bg-emerald-50" /> Tersedia (klik
-          untuk booking di tempat / blokir)
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-slate-200 bg-slate-50/90 px-4 py-3 text-xs font-medium text-slate-700">
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+          Keterangan:
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded border border-amber-300 bg-amber-50" /> Menunggu Bayar
+          <span className="size-3 rounded-sm border-l-4 border-l-emerald-500 bg-emerald-100 ring-1 ring-emerald-300" />
+          Tersedia (klik untuk booking di tempat / blokir)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded border border-blue-300 bg-blue-50" /> Terkonfirmasi /
-          Check-in
+          <span className="size-3 rounded-sm border-l-4 border-l-amber-500 bg-amber-100 ring-1 ring-amber-300" />
+          Menunggu Bayar
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded border border-slate-400 bg-slate-200" /> Diblokir (Tutup
-          Sementara)
+          <span className="size-3 rounded-sm border-l-4 border-l-blue-600 bg-blue-100 ring-1 ring-blue-300" />
+          Terkonfirmasi / Check-in
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3 rounded-sm border-l-4 border-l-slate-600 bg-slate-200 ring-1 ring-slate-400" />
+          Diblokir (Tutup Sementara)
         </span>
       </div>
 
       {schedule.mode === 'day' ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          {!schedule.days[0]?.isOpen ? (
-            <p className="py-8 text-center text-sm text-slate-500">
-              Lapangan tutup pada hari ini sesuai pengaturan jam operasional.
-            </p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {schedule.days[0].slots.map((slot) =>
-                renderSlotButton(schedule.days[0]!.date, slot, false),
-              )}
+        <div className="overflow-hidden rounded-2xl border border-slate-200 border-t-4 border-t-blue-600 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/75 px-5 py-3.5">
+            <div>
+              <h2 className="font-display text-base font-extrabold text-slate-900">
+                Jadwal Lapangan · {formatHeaderDate(schedule.anchorDate)}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Klik slot hijau untuk catat booking kasir / blokir jam, atau klik slot biru/kuning
+                untuk membuka rincian pesanan.
+              </p>
             </div>
-          )}
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
+              {slotStats.available} Tersedia · {slotStats.booked + slotStats.pending} Terisi
+            </span>
+          </div>
+
+          <div className="p-5">
+            {!schedule.days[0]?.isOpen ? (
+              <p className="py-10 text-center text-sm font-medium text-slate-500">
+                Lapangan tutup pada hari ini sesuai pengaturan jam operasional.
+              </p>
+            ) : (
+              (() => {
+                const day = schedule.days[0]!;
+                const sessions = [
+                  {
+                    id: 'pagi',
+                    title: 'Sesi Pagi (06:00 – 11:00 WIB)',
+                    icon: Sunrise,
+                    iconClass: 'bg-amber-50 text-amber-600',
+                    slots: day.slots.filter((s) => s.hour < 12),
+                  },
+                  {
+                    id: 'siang',
+                    title: 'Sesi Siang & Sore (12:00 – 17:00 WIB)',
+                    icon: Sun,
+                    iconClass: 'bg-sky-50 text-sky-600',
+                    slots: day.slots.filter((s) => s.hour >= 12 && s.hour < 18),
+                  },
+                  {
+                    id: 'malam',
+                    title: 'Sesi Malam / Lampu (18:00 – 24:00 WIB)',
+                    icon: Moon,
+                    iconClass: 'bg-indigo-50 text-indigo-700',
+                    slots: day.slots.filter((s) => s.hour >= 18),
+                  },
+                ].filter((group) => group.slots.length > 0);
+
+                if (sessions.length === 0) {
+                  return (
+                    <p className="py-10 text-center text-sm text-slate-500">
+                      Belum ada slot jadwal yang tersedia untuk tanggal ini.
+                    </p>
+                  );
+                }
+
+                return (
+                  <div className="space-y-6">
+                    {sessions.map((session) => {
+                      const SessionIcon = session.icon;
+                      const availCount = session.slots.filter(
+                        (s) => !s.booking && !s.blackout && s.status === 'AVAILABLE',
+                      ).length;
+                      return (
+                        <div key={session.id} className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={cn(
+                                  'flex size-7 items-center justify-center rounded-lg',
+                                  session.iconClass,
+                                )}
+                              >
+                                <SessionIcon className="size-4" />
+                              </span>
+                              <h3 className="text-sm font-extrabold text-slate-800">
+                                {session.title}
+                              </h3>
+                            </div>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                              {availCount} dari {session.slots.length} tersedia
+                            </span>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {session.slots.map((slot) => renderSlotButton(day.date, slot, false))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
+            )}
+          </div>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {schedule.days.map((day) => (
-            <div
-              key={day.date}
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-            >
-              <div className="mb-3 border-b border-slate-100 pb-2">
-                <button
-                  type="button"
-                  onClick={() => navigateTo('day', day.date)}
-                  className="text-left text-sm font-bold text-slate-900 hover:text-blue-700 hover:underline"
+          {schedule.days.map((day) => {
+            const isTodayCard = day.date === todayDate;
+            const dayAvail = day.isOpen
+              ? day.slots.filter((s) => !s.booking && !s.blackout && s.status === 'AVAILABLE')
+                  .length
+              : 0;
+            const dayBooked = day.isOpen ? day.slots.filter((s) => Boolean(s.booking)).length : 0;
+
+            return (
+              <div
+                key={day.date}
+                className={cn(
+                  'overflow-hidden rounded-2xl border bg-white shadow-sm',
+                  isTodayCard ? 'border-blue-300 ring-1 ring-blue-200' : 'border-slate-200',
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex items-center justify-between gap-2 border-b px-4 py-3',
+                    isTodayCard
+                      ? 'border-blue-200 bg-blue-50/80'
+                      : 'border-slate-100 bg-slate-50/80',
+                  )}
                 >
-                  {formatHeaderDate(day.date)}
-                </button>
-              </div>
-              {!day.isOpen ? (
-                <p className="py-6 text-center text-xs text-slate-400">Tutup</p>
-              ) : (
-                <div className="space-y-2">
-                  {day.slots.map((slot) => renderSlotButton(day.date, slot, true))}
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('day', day.date)}
+                    className="text-left text-xs font-extrabold text-slate-900 hover:text-blue-700 hover:underline sm:text-sm"
+                  >
+                    {formatHeaderDate(day.date)}
+                  </button>
+                  {day.isOpen ? (
+                    <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-700 ring-1 ring-slate-200">
+                      {dayAvail} kosong · {dayBooked} isi
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      Tutup
+                    </span>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
+                <div className="p-3">
+                  {!day.isOpen ? (
+                    <p className="py-6 text-center text-xs text-slate-400">Tutup</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {day.slots.map((slot) => renderSlotButton(day.date, slot, true))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -15,6 +15,7 @@ import {
   type AdminScheduleRangeResult,
 } from '@/modules/admin/booking-service';
 import { AdminBookingDetailPanel } from '@/components/admin/admin-booking-detail-panel';
+import { AdminBookingListPanel } from '@/components/admin/admin-booking-list-panel';
 import { AdminScheduleCalendar } from '@/components/admin/admin-schedule-calendar';
 import { AdminDashboardPanel } from '@/components/admin/admin-dashboard-panel';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
@@ -1620,6 +1621,181 @@ describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {
     const day18 = screen.getByRole('button', { name: /18/i });
     fireEvent.click(day18);
     expect(pushed).toContain('/admin/jadwal?mode=day&date=2026-12-18');
+  });
+
+  it('menampilkan ringkasan slot dan pengelompokan sesi Pagi/Siang/Malam pada kalender jadwal', () => {
+    const schedule: AdminScheduleRangeResult = {
+      mode: 'day',
+      anchorDate: '2026-12-02',
+      minBookingHours: 1,
+      maxBookingHours: 3,
+      dpMode: 'FIXED',
+      dpMinPercent: 30,
+      dpMinAmount: 100_000,
+      days: [
+        {
+          date: '2026-12-02',
+          isOpen: true,
+          slots: [
+            {
+              hour: 8,
+              startIso: '2026-12-02T01:00:00Z',
+              endIso: '2026-12-02T02:00:00Z',
+              label: '08:00 - 09:00',
+              status: 'AVAILABLE',
+              pricePerHour: 350_000,
+              isPeak: false,
+            },
+            {
+              hour: 19,
+              startIso: '2026-12-02T12:00:00Z',
+              endIso: '2026-12-02T13:00:00Z',
+              label: '19:00 - 20:00',
+              status: 'BOOKED',
+              pricePerHour: 650_000,
+              isPeak: true,
+              booking: {
+                id: 'b-cal-1',
+                code: 'CAL100',
+                status: 'CONFIRMED',
+                paymentStatus: 'PARTIAL',
+                source: 'online',
+                userId: 'u-1',
+                customerName: 'Tim Malam FC',
+                customerPhone: '+6281234567800',
+                startAt: '2026-12-02T12:00:00Z',
+                endAt: '2026-12-02T13:00:00Z',
+                totalAmount: 650_000,
+                paidAmount: 150_000,
+                remainingAmount: 500_000,
+                plannedPayAmount: 150_000,
+                expiresAt: null,
+                needsAdminReview: false,
+                reviewNote: null,
+                policyVersion: 'v1',
+                createdAt: '2026-12-01T10:00:00Z',
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    render(<AdminScheduleCalendar schedule={schedule} todayDate="2026-12-02" />);
+    expect(screen.getByTestId('schedule-summary-strip')).toBeInTheDocument();
+    expect(screen.getByText(/Sesi Pagi \(06:00 – 11:00 WIB\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sesi Malam \/ Lampu \(18:00 – 24:00 WIB\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Tim Malam FC')).toBeInTheDocument();
+    expect(screen.getByText('CAL100')).toBeInTheDocument();
+  });
+});
+
+describe('AdminBookingListPanel — Tab Status Pembayaran & Tampilan Tabel', () => {
+  it('menghilangkan dropdown status pembayaran dan mengelompokkan booking ke 4 tab (Semua, Belum Bayar, Baru DP, Lunas)', () => {
+    const sampleBookings: AdminBookingItem[] = [
+      {
+        id: 'b-unpaid-1',
+        code: 'UNP001',
+        status: 'PENDING_PAYMENT',
+        paymentStatus: 'UNPAID',
+        source: 'online',
+        userId: 'u-1',
+        customerName: 'Tim Belum Bayar',
+        customerPhone: '+6281111111111',
+        startAt: '2026-12-10T09:00:00Z',
+        endAt: '2026-12-10T10:00:00Z',
+        totalAmount: 400_000,
+        paidAmount: 0,
+        remainingAmount: 400_000,
+        plannedPayAmount: 150_000,
+        expiresAt: null,
+        needsAdminReview: true,
+        reviewNote: 'Cek transfer',
+        policyVersion: 'v1',
+        createdAt: '2026-12-10T01:00:00Z',
+      },
+      {
+        id: 'b-dp-1',
+        code: 'DP0002',
+        status: 'CONFIRMED',
+        paymentStatus: 'PARTIAL',
+        source: 'offline',
+        userId: null,
+        customerName: 'Tim Baru DP',
+        customerPhone: '+6282222222222',
+        startAt: '2026-12-10T11:00:00Z',
+        endAt: '2026-12-10T12:00:00Z',
+        totalAmount: 500_000,
+        paidAmount: 150_000,
+        remainingAmount: 350_000,
+        plannedPayAmount: 150_000,
+        expiresAt: null,
+        needsAdminReview: false,
+        reviewNote: null,
+        policyVersion: 'v1',
+        createdAt: '2026-12-10T02:00:00Z',
+      },
+      {
+        id: 'b-paid-1',
+        code: 'LUN003',
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        source: 'online',
+        userId: 'u-3',
+        customerName: 'Tim Sudah Lunas',
+        customerPhone: '+6283333333333',
+        startAt: '2026-12-10T13:00:00Z',
+        endAt: '2026-12-10T14:00:00Z',
+        totalAmount: 650_000,
+        paidAmount: 650_000,
+        remainingAmount: 0,
+        plannedPayAmount: 650_000,
+        expiresAt: null,
+        needsAdminReview: false,
+        reviewNote: null,
+        policyVersion: 'v1',
+        createdAt: '2026-12-10T03:00:00Z',
+      },
+    ];
+
+    render(<AdminBookingListPanel bookings={sampleBookings} />);
+
+    // Dropdown Filter Status Pembayaran sudah dihilangkan
+    expect(screen.queryByLabelText('Filter status pembayaran')).not.toBeInTheDocument();
+
+    // 4 tab status pembayaran tersedia dengan jumlah akurat
+    const tabList = screen.getByTestId('booking-payment-tabs');
+    expect(tabList).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Semua Status Pembayaran.*3/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: /Belum Bayar.*1/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Baru DP.*1/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Lunas.*1/i })).toBeInTheDocument();
+
+    // Default tab Semua menampilkan ketiga booking
+    expect(screen.getByText('UNP001')).toBeInTheDocument();
+    expect(screen.getByText('DP0002')).toBeInTheDocument();
+    expect(screen.getByText('LUN003')).toBeInTheDocument();
+
+    // Klik tab Belum Bayar
+    fireEvent.click(screen.getByRole('tab', { name: /Belum Bayar/i }));
+    expect(screen.getByText('UNP001')).toBeInTheDocument();
+    expect(screen.queryByText('DP0002')).not.toBeInTheDocument();
+    expect(screen.queryByText('LUN003')).not.toBeInTheDocument();
+
+    // Klik tab Baru DP
+    fireEvent.click(screen.getByRole('tab', { name: /Baru DP/i }));
+    expect(screen.getByText('DP0002')).toBeInTheDocument();
+    expect(screen.queryByText('UNP001')).not.toBeInTheDocument();
+    expect(screen.queryByText('LUN003')).not.toBeInTheDocument();
+
+    // Klik tab Lunas
+    fireEvent.click(screen.getByRole('tab', { name: /Lunas/i }));
+    expect(screen.getByText('LUN003')).toBeInTheDocument();
+    expect(screen.queryByText('UNP001')).not.toBeInTheDocument();
+    expect(screen.queryByText('DP0002')).not.toBeInTheDocument();
   });
 });
 
