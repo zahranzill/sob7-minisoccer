@@ -73,11 +73,13 @@ export function BookingReceiptCard({
   overview,
   payError,
   showImagePreview = true,
+  showCustomerInfoBanners = true,
   extraNotes,
 }: {
   overview: BookingPaymentOverview;
   payError?: string | null;
   showImagePreview?: boolean;
+  showCustomerInfoBanners?: boolean;
   extraNotes?: string[];
 }) {
   const [exporting, setExporting] = useState(false);
@@ -318,24 +320,26 @@ export function BookingReceiptCard({
             aria-hidden="true"
             className="absolute -right-3 -top-3 h-6 w-6 rounded-full border border-blue-100 bg-slate-50 dark:border-slate-700 dark:bg-[#060d1c] print:hidden"
           />
-          <div className="mb-5 space-y-3">
-            <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50/75 p-3.5 text-xs text-sky-950">
-              <Clock className="mt-0.5 size-4 shrink-0 text-sky-600" />
-              <p className="leading-relaxed">
-                <strong>Pengingat Kedatangan:</strong> Mohon hadir{' '}
-                <strong>30 menit sebelum jam main dimulai</strong> untuk daftar ulang di meja kasir
-                dan persiapan tim di pinggir lapangan.
-              </p>
-            </div>
+          {showCustomerInfoBanners ? (
+            <div className="mb-5 space-y-3">
+              <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50/75 p-3.5 text-xs text-sky-950">
+                <Clock className="mt-0.5 size-4 shrink-0 text-sky-600" />
+                <p className="leading-relaxed">
+                  <strong>Pengingat Kedatangan:</strong> Mohon hadir{' '}
+                  <strong>30 menit sebelum jam main dimulai</strong> untuk daftar ulang di meja
+                  kasir dan persiapan tim di pinggir lapangan.
+                </p>
+              </div>
 
-            <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950">
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-              <p className="leading-relaxed">
-                <strong>Fasilitas Gratis Termasuk:</strong> 1 booking <strong>free wasit</strong>{' '}
-                &amp; <strong>free minuman per karton</strong> saat bermain di venue.
-              </p>
+              <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs text-emerald-950">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                <p className="leading-relaxed">
+                  <strong>Fasilitas Gratis Termasuk:</strong> 1 booking <strong>free wasit</strong>{' '}
+                  &amp; <strong>free minuman per karton</strong> saat bermain di venue.
+                </p>
+              </div>
             </div>
-          </div>
+          ) : null}
 
           <div className="space-y-6">
             <div>

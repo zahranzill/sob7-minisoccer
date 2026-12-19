@@ -1379,10 +1379,12 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
 
-    // QR Code dihilangkan dari detail tiket & tombol Unduh E-Ticket berada di dalam header tiket
+    // QR Code & banner Pengingat Kedatangan / Fasilitas Gratis dihilangkan di detail booking admin
     expect(
       screen.queryByRole('img', { name: new RegExp(`QR E-Ticket Check-in kode ${baseBooking.code}`, 'i') }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pengingat Kedatangan:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Fasilitas Gratis Termasuk:/i)).not.toBeInTheDocument();
     const headerActions = screen.getByTestId('eticket-header-actions');
     expect(ticketSection).toContainElement(headerActions);
     expect(headerActions).toContainElement(

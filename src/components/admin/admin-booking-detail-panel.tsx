@@ -428,6 +428,7 @@ export function AdminBookingDetailPanel({
           overview={overviewForReceipt}
           extraNotes={cashierNoteEntries}
           showImagePreview={false}
+          showCustomerInfoBanners={false}
         />
       </div>
 
