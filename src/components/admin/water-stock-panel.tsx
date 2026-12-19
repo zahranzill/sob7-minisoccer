@@ -7,7 +7,9 @@ import {
   AlertTriangle,
   ArrowDownCircle,
   CalendarDays,
+  Download,
   FileDown,
+  FileSpreadsheet,
   RotateCcw,
   ArrowUpCircle,
   CheckCircle2,
@@ -18,7 +20,12 @@ import {
 import { toast } from 'sonner';
 import { formatJakartaDate, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { InventoryDateBar } from '@/components/admin/inventory-date-bar';
+import {
+  buildInventoryExportQuery,
+  InventoryDateBar,
+  resolveInventoryPeriodSelection,
+  type InventoryPeriodSelection,
+} from '@/components/admin/inventory-date-bar';
 import {
   adjustWaterStockAction,
   updateWaterStockSettingsAction,
@@ -46,7 +53,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) {
+export function WaterStockPanel({
+  overview,
+  period,
+}: {
+  overview: WaterStockOverview;
+  period?: InventoryPeriodSelection;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -58,19 +71,31 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
   const fallbackToday = new Date().toISOString().slice(0, 10);
   const selectedDate = overview.selectedDate ?? fallbackToday;
   const todayDate = overview.todayDate ?? selectedDate;
+  const effectivePeriod = resolveInventoryPeriodSelection({
+    period,
+    selectedDate,
+    fromDate: overview.fromDate,
+    toDate: overview.toDate,
+    todayDate,
+  });
+  const isMultiDayPeriod = effectivePeriod.fromDate !== effectivePeriod.toDate;
   const hasExplicitDateContext = Boolean(overview.selectedDate && overview.todayDate);
   const isHistoricalDate = hasExplicitDateContext && selectedDate < todayDate;
-  const isFutureDate = hasExplicitDateContext && selectedDate > todayDate;
+  const isFutureDate = hasExplicitDateContext && !isMultiDayPeriod && selectedDate > todayDate;
   const activeStockDateParam =
-    hasExplicitDateContext && selectedDate !== todayDate && !isFutureDate
+    hasExplicitDateContext && !isMultiDayPeriod && selectedDate !== todayDate && !isFutureDate
       ? selectedDate
       : undefined;
   const formattedSelectedDate = formatJakartaDate(`${selectedDate}T12:00:00+07:00`);
   const daySummary = overview.selectedDaySummary;
   const displayedCartons =
-    hasExplicitDateContext && selectedDate !== todayDate && daySummary
+    hasExplicitDateContext && (isMultiDayPeriod || selectedDate !== todayDate) && daySummary
       ? daySummary.closingCartons
       : localState.currentCartons;
+  const exportQuery = buildInventoryExportQuery(effectivePeriod);
+  const pdfExportHref = `/api/admin/water-stock/export?format=pdf&${exportQuery}`;
+  const xlsxExportHref = `/api/admin/water-stock/export?format=xlsx&${exportQuery}`;
+  const csvExportHref = `/api/admin/water-stock/export?format=csv&${exportQuery}`;
 
   const [addQty, setAddQty] = useState('');
   const [addNotes, setAddNotes] = useState('');
@@ -178,25 +203,51 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
 
   return (
     <div className="space-y-6">
-      {/* Pemilih Tanggal / Hari Laporan Stok Air */}
+      {/* Filter Periode & Ekspor Laporan Stok Air (PDF, Excel, CSV) */}
       <InventoryDateBar
         basePath="/admin/stok-air"
         selectedDate={selectedDate}
         todayDate={todayDate}
-        title="Pilih Tanggal Stok Air per Dus"
-        description="Pantau posisi stok awal, penambahan, pemakaian booking, dan sisa akhir dus air pada setiap hari."
+        period={effectivePeriod}
+        title="Laporan & Pengelolaan Stok Air per Dus"
+        description="Pilih periode harian, bulanan (1 bulan), atau rentang tanggal untuk memantau stok awal, penambahan, pemakaian booking, serta ekspor PDF, Excel, atau CSV."
         rightActions={
-          <a
-            href={`/api/admin/water-stock/export?date=${encodeURIComponent(selectedDate)}`}
-            className={buttonVariants({
-              variant: 'default',
-              size: 'sm',
-              className: 'h-9 bg-rose-600 font-bold text-white hover:bg-rose-700',
-            })}
-          >
-            <FileDown className="mr-1.5 h-4 w-4" />
-            Export PDF
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={pdfExportHref}
+              className={buttonVariants({
+                variant: 'default',
+                size: 'sm',
+                className: 'h-9 bg-rose-600 font-bold text-white hover:bg-rose-700',
+              })}
+            >
+              <FileDown className="mr-1.5 h-4 w-4" />
+              Export PDF
+            </a>
+            <a
+              href={xlsxExportHref}
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className:
+                  'h-9 border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-800 hover:bg-emerald-100',
+              })}
+            >
+              <FileSpreadsheet className="mr-1.5 h-4 w-4 text-emerald-700" />
+              Export Excel
+            </a>
+            <a
+              href={csvExportHref}
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className: 'h-9 border-slate-300 font-semibold text-slate-700 hover:bg-slate-50',
+              })}
+            >
+              <Download className="mr-1.5 h-4 w-4 text-slate-600" />
+              Export CSV
+            </a>
+          </div>
         }
       />
 
@@ -236,9 +287,11 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                {isHistoricalDate
-                  ? `Stok Akhir (${formattedSelectedDate})`
-                  : 'Stok Tersedia Sekarang'}
+                {isMultiDayPeriod
+                  ? `Stok Akhir (${effectivePeriod.fromDate} s/d ${effectivePeriod.toDate})`
+                  : isHistoricalDate
+                    ? `Stok Akhir (${formattedSelectedDate})`
+                    : 'Stok Tersedia Sekarang'}
               </p>
               <h2 className="mt-0.5 text-lg font-extrabold text-slate-900">
                 {localState.itemName}
@@ -274,12 +327,15 @@ export function WaterStockPanel({ overview }: { overview: WaterStockOverview }) 
 
           {daySummary ? (
             <p className="mt-2 text-xs text-slate-600">
-              Awal hari: <span className="font-bold text-slate-800">{daySummary.openingCartons} dus</span>{' '}
-              · Masuk:{' '}
+              {isMultiDayPeriod ? 'Awal periode' : 'Awal hari'}:{' '}
+              <span className="font-bold text-slate-800">{daySummary.openingCartons} dus</span> ·
+              Masuk:{' '}
               <span className="font-bold text-emerald-700">+{daySummary.inCartons} dus</span> ·
               Keluar:{' '}
               <span className="font-bold text-rose-700">-{daySummary.totalOutCartons} dus</span>
-              {isHistoricalDate ? ` · Fisik saat ini: ${localState.currentCartons} dus` : ''}
+              {isHistoricalDate || isMultiDayPeriod
+                ? ` · Fisik saat ini: ${localState.currentCartons} dus`
+                : ''}
             </p>
           ) : null}
 

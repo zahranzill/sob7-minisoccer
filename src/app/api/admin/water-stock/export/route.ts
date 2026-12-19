@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
+import { addIsoDays } from '@/lib/format';
 import { handleRouteError } from '@/lib/security';
 import { requireRole } from '@/modules/auth/guards';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { getWaterStockOverview, resolveValidIsoDate } from '@/modules/inventory/service';
+import {
+  buildWaterStockReportCsv,
+  buildWaterStockReportXlsx,
+} from '@/modules/inventory/water-export';
 import { buildWaterStockReportPdf } from '@/modules/inventory/water-pdf';
+import { resolveReportPeriod, type ReportPeriodMode } from '@/modules/report/service';
 
 export async function GET(request: Request) {
   try {
@@ -11,9 +17,47 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const now = new Date();
     const todayDate = getJakartaParts(now).localDate;
-    const selectedDate = resolveValidIsoDate(url.searchParams.get('date') ?? undefined, todayDate);
 
-    const overviewRes = await getWaterStockOverview(actor, { date: selectedDate }, undefined, now);
+    const rawFormat = url.searchParams.get('format');
+    const format = rawFormat === 'xlsx' ? 'xlsx' : rawFormat === 'csv' ? 'csv' : 'pdf';
+
+    const rawMode = url.searchParams.get('mode');
+    const rawMonth = url.searchParams.get('month') ?? undefined;
+    const rawFrom = url.searchParams.get('from') ?? undefined;
+    const rawTo = url.searchParams.get('to') ?? undefined;
+
+    const mode: ReportPeriodMode =
+      rawMode === 'monthly' || rawMode === 'range' || rawMode === 'daily'
+        ? rawMode
+        : rawMonth && /^\d{4}-\d{2}$/.test(rawMonth)
+          ? 'monthly'
+          : rawFrom || rawTo
+            ? 'range'
+            : 'daily';
+
+    const selectedDate = resolveValidIsoDate(url.searchParams.get('date') ?? undefined, todayDate);
+    const selectedMonth = rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : todayDate.slice(0, 7);
+    const selectedTo = resolveValidIsoDate(rawTo, selectedDate);
+    const selectedFrom = resolveValidIsoDate(rawFrom, addIsoDays(selectedTo, -6));
+
+    const period = resolveReportPeriod(
+      {
+        mode,
+        date: selectedDate,
+        month: selectedMonth,
+        from: selectedFrom,
+        to: selectedTo,
+      },
+      null,
+      now,
+    );
+
+    const overviewRes = await getWaterStockOverview(
+      actor,
+      { date: period.toDate, fromDate: period.fromDate, toDate: period.toDate },
+      undefined,
+      now,
+    );
     if (!overviewRes.ok) {
       return NextResponse.json(
         {
@@ -22,6 +66,36 @@ export async function GET(request: Request) {
         },
         { status: overviewRes.status },
       );
+    }
+
+    const periodSlug =
+      overviewRes.data.fromDate === overviewRes.data.toDate
+        ? overviewRes.data.toDate ?? selectedDate
+        : `${overviewRes.data.fromDate}-sd-${overviewRes.data.toDate}`;
+    const baseName = `laporan-stok-air-sob7-${periodSlug}`;
+
+    if (format === 'xlsx') {
+      const xlsxBuffer = buildWaterStockReportXlsx(overviewRes.data);
+      return new NextResponse(new Uint8Array(xlsxBuffer), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${baseName}.xlsx"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (format === 'csv') {
+      const csv = buildWaterStockReportCsv(overviewRes.data);
+      return new NextResponse(csv, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${baseName}.csv"`,
+          'Cache-Control': 'no-store',
+        },
+      });
     }
 
     const pdfBuffer = buildWaterStockReportPdf(overviewRes.data, {
@@ -33,7 +107,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="laporan-stok-air-sob7-${selectedDate}.pdf"`,
+        'Content-Disposition': `attachment; filename="${baseName}.pdf"`,
         'Cache-Control': 'no-store',
       },
     });

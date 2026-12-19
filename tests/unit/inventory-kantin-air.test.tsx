@@ -6,7 +6,15 @@ import type { AuthUser } from '@/modules/auth/session';
 import * as inventoryActions from '@/modules/inventory/actions';
 import { addIsoDays } from '@/lib/format';
 import { getJakartaParts } from '@/modules/booking/pricing';
+import {
+  buildCanteenSalesReportCsv,
+  buildCanteenSalesReportXlsx,
+} from '@/modules/inventory/canteen-export';
 import { buildCanteenSalesReportPdf } from '@/modules/inventory/canteen-pdf';
+import {
+  buildWaterStockReportCsv,
+  buildWaterStockReportXlsx,
+} from '@/modules/inventory/water-export';
 import { buildWaterStockReportPdf } from '@/modules/inventory/water-pdf';
 import {
   adjustCanteenStock,
@@ -516,9 +524,10 @@ function createInventoryMockPool(options?: {
     }
 
     if (norm.includes('FROM water_stock_movements m LEFT JOIN users u')) {
-      const [selectedDate] = params as [string];
+      const [fromDate, toDate] = params as [string, string | undefined];
+      const effectiveTo = toDate ?? fromDate;
       const filtered = waterMovements
-        .filter((m) => m.stock_date === selectedDate)
+        .filter((m) => m.stock_date >= fromDate && m.stock_date <= effectiveTo)
         .map((m) => ({
           ...m,
           created_by_name: 'Admin Kasir',
@@ -1898,14 +1907,74 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     expect(screen.getByText(/Laporan Stok Air Harian \(7 Hari Terakhir\)/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Export PDF/i })).toHaveAttribute(
       'href',
-      `/api/admin/water-stock/export?date=${today}`,
+      `/api/admin/water-stock/export?format=pdf&mode=daily&date=${today}`,
+    );
+    expect(screen.getByRole('link', { name: /Export Excel/i })).toHaveAttribute(
+      'href',
+      `/api/admin/water-stock/export?format=xlsx&mode=daily&date=${today}`,
+    );
+    expect(screen.getByRole('link', { name: /Export CSV/i })).toHaveAttribute(
+      'href',
+      `/api/admin/water-stock/export?format=csv&mode=daily&date=${today}`,
     );
     expect(screen.getAllByText(/Tidak ada mutasi/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Ada mutasi/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText('Pilih tanggal stok')).toHaveValue(today);
+
+    const waterPeriodSelect = screen.getByLabelText(/^Periode$/i) as HTMLSelectElement;
+    expect(waterPeriodSelect.value).toBe('daily');
+    fireEvent.change(waterPeriodSelect, { target: { value: 'monthly' } });
+    expect(screen.getByLabelText(/^Bulan$/i)).toHaveValue(today.slice(0, 7));
+    fireEvent.change(waterPeriodSelect, { target: { value: 'range' } });
+    expect(screen.getByLabelText(/Dari Tanggal/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Sampai Tanggal/i)).toBeInTheDocument();
     unmount();
 
-    const waterPdf = buildWaterStockReportPdf(waterToday.data, {
+    const waterRangeRes = await getWaterStockOverview(
+      adminUser,
+      { date: today, fromDate: twoDaysAgo, toDate: today },
+      mock.pool,
+    );
+    expect(waterRangeRes.ok).toBe(true);
+    if (!waterRangeRes.ok) return;
+    expect(waterRangeRes.data.fromDate).toBe(twoDaysAgo);
+    expect(waterRangeRes.data.toDate).toBe(today);
+    expect(waterRangeRes.data.selectedDaySummary).toMatchObject({
+      openingCartons: 0,
+      inCartons: 25,
+      manualOutCartons: 5,
+      closingCartons: 20,
+    });
+
+    const { unmount: unmountWaterRange } = render(
+      <WaterStockPanel
+        overview={waterRangeRes.data}
+        period={{
+          mode: 'range',
+          fromDate: twoDaysAgo,
+          toDate: today,
+          selectedDate: today,
+          selectedMonth: today.slice(0, 7),
+          selectedFrom: twoDaysAgo,
+          selectedTo: today,
+        }}
+      />,
+    );
+    expect(screen.getByRole('link', { name: /Export PDF/i })).toHaveAttribute(
+      'href',
+      `/api/admin/water-stock/export?format=pdf&mode=range&from=${twoDaysAgo}&to=${today}`,
+    );
+    expect(screen.getByRole('link', { name: /Export Excel/i })).toHaveAttribute(
+      'href',
+      `/api/admin/water-stock/export?format=xlsx&mode=range&from=${twoDaysAgo}&to=${today}`,
+    );
+    expect(screen.getByRole('link', { name: /Export CSV/i })).toHaveAttribute(
+      'href',
+      `/api/admin/water-stock/export?format=csv&mode=range&from=${twoDaysAgo}&to=${today}`,
+    );
+    unmountWaterRange();
+
+    const waterPdf = buildWaterStockReportPdf(waterRangeRes.data, {
       exportedByRole: 'admin',
       now: new Date('2026-12-10T10:00:00Z'),
     });
@@ -1916,15 +1985,48 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     expect(waterPdfText).toContain('Rekapitulasi Harian Stok Air per Dus');
     expect(waterPdfText).toContain('Alokasi Air Mineral per Booking');
 
+    const waterCsv = buildWaterStockReportCsv(waterRangeRes.data);
+    expect(waterCsv).toContain('Laporan Pengelolaan Stok Air per Dus SOB.7 Mini Soccer');
+    expect(waterCsv).toContain(`${twoDaysAgo} s/d ${today}`);
+    const waterXlsx = buildWaterStockReportXlsx(waterRangeRes.data);
+    expect(waterXlsx.subarray(0, 2).toString('ascii')).toBe('PK');
+
     const canteenToday = await getCanteenInventoryOverview(adminUser, { date: today }, mock.pool);
     expect(canteenToday.ok).toBe(true);
     if (!canteenToday.ok) return;
-    render(<CanteenInventoryPanel overview={canteenToday.data} />);
-    expect(screen.getByRole('link', { name: /Export PDF Harian/i })).toHaveAttribute(
-      'href',
-      `/api/admin/canteen/export?date=${today}`,
+    render(
+      <CanteenInventoryPanel
+        overview={canteenToday.data}
+        period={{
+          mode: 'monthly',
+          fromDate: `${today.slice(0, 7)}-01`,
+          toDate: today,
+          selectedDate: today,
+          selectedMonth: today.slice(0, 7),
+          selectedFrom: twoDaysAgo,
+          selectedTo: today,
+        }}
+      />,
     );
-    expect(screen.getByRole('link', { name: /Export PDF 7 Hari/i })).toBeInTheDocument();
+    const canteenPeriodSelect = screen.getByLabelText(/^Periode$/i) as HTMLSelectElement;
+    expect(canteenPeriodSelect.value).toBe('monthly');
+    expect(screen.getByRole('link', { name: /Export PDF/i })).toHaveAttribute(
+      'href',
+      `/api/admin/canteen/export?format=pdf&mode=monthly&month=${today.slice(0, 7)}`,
+    );
+    expect(screen.getByRole('link', { name: /Export Excel/i })).toHaveAttribute(
+      'href',
+      `/api/admin/canteen/export?format=xlsx&mode=monthly&month=${today.slice(0, 7)}`,
+    );
+    expect(screen.getByRole('link', { name: /Export CSV/i })).toHaveAttribute(
+      'href',
+      `/api/admin/canteen/export?format=csv&mode=monthly&month=${today.slice(0, 7)}`,
+    );
+
+    const canteenCsv = buildCanteenSalesReportCsv(canteenToday.data);
+    expect(canteenCsv).toContain('Laporan Pengelolaan Kantin & Kasir SOB.7 Mini Soccer');
+    const canteenXlsx = buildCanteenSalesReportXlsx(canteenToday.data);
+    expect(canteenXlsx.subarray(0, 2).toString('ascii')).toBe('PK');
   });
 
   it('menyimpan harga produk kantin dan memproses transaksi penjualan kasir multi-item dengan total otomatis & potongan stok', async () => {

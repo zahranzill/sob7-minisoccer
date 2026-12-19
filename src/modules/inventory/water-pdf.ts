@@ -41,14 +41,17 @@ export function buildWaterStockReportPdf(
   const roleLabel = isOwner ? 'Pemilik (Owner)' : 'Admin / Kasir';
   const printedAt = formatJakartaDateTime(now.toISOString());
   const todayDate = overview.todayDate ?? getJakartaParts(now).localDate;
-  const selectedDate = overview.selectedDate ?? todayDate;
+  const fromDate = overview.fromDate ?? overview.selectedDate ?? todayDate;
+  const toDate = overview.toDate ?? overview.selectedDate ?? fromDate;
+  const isSingleDay = fromDate === toDate;
+  const periodLabel = isSingleDay ? toDate : `${fromDate} s.d. ${toDate}`;
   const docTitle = 'LAPORAN STOK AIR MINERAL PER DUS';
 
-  const doc = new PdfDocCanvas(selectedDate, docTitle);
+  const doc = new PdfDocCanvas(periodLabel, docTitle);
   const { state, summary, movements, recentBookings } = overview;
   const dailyRecap = overview.dailyRecap ?? [];
   const selectedDay = overview.selectedDaySummary ?? {
-    date: selectedDate,
+    date: toDate,
     openingCartons: state.currentCartons,
     inCartons: summary.totalRestocked,
     bookingDeductedCartons: summary.totalDeductedForBookings,
@@ -62,17 +65,20 @@ export function buildWaterStockReportPdf(
   drawHeaderBanner(doc, {
     eyebrow: 'SOB.7 MINI SOCCER - INVENTARIS AIR MINERAL PER DUS (1 JAM = 1 DUS)',
     title: docTitle,
-    subtitle: `Tanggal: ${selectedDate}  |  Barang: ${state.itemName}  |  Peran: ${roleLabel}  |  Dicetak: ${printedAt}`,
+    subtitle: `${isSingleDay ? `Tanggal: ${toDate}` : `Periode: ${periodLabel}`}  |  Barang: ${state.itemName}  |  Peran: ${roleLabel}  |  Dicetak: ${printedAt}`,
     badgeText: summary.isLowStock ? 'STOK MENIPIS' : `${selectedDay.closingCartons} DUS TERSEDIA`,
     badgeColor: summary.isLowStock ? '#dc2626' : '#0284c7',
     accentColor: isOwner ? '#b45309' : '#0284c7',
   });
 
-  // Bagian 1: Ringkasan KPI Harian
-  doc.drawSectionTitle('Ringkasan Stok Air Mineral per Dus', `Tanggal ${selectedDate}`);
+  // Bagian 1: Ringkasan KPI Periode
+  doc.drawSectionTitle(
+    'Ringkasan Stok Air Mineral per Dus',
+    isSingleDay ? `Tanggal ${toDate}` : `Periode ${periodLabel}`,
+  );
   const kpiCards: KpiCardSpec[] = [
     {
-      title: 'STOK AKHIR HARI INI',
+      title: isSingleDay ? 'STOK AKHIR HARI INI' : 'STOK AKHIR PERIODE',
       value: `${selectedDay.closingCartons} dus`,
       detail: `Stok awal ${selectedDay.openingCartons} dus | Batas min ${state.minAlertCartons} dus`,
       accent: summary.isLowStock ? '#dc2626' : '#0284c7',
@@ -80,7 +86,7 @@ export function buildWaterStockReportPdf(
     {
       title: 'PENAMBAHAN STOK (IN)',
       value: `+${selectedDay.inCartons} dus`,
-      detail: `Restok masuk pada ${selectedDate} (kumulatif: ${summary.totalRestocked} dus)`,
+      detail: `Restok masuk pada ${periodLabel} (kumulatif: ${summary.totalRestocked} dus)`,
       accent: '#059669',
     },
     {
@@ -98,10 +104,10 @@ export function buildWaterStockReportPdf(
   ];
   drawKpiCardsRow(doc, kpiCards);
 
-  // Bagian 2: Rekapitulasi Harian (7 Hari Terakhir)
+  // Bagian 2: Rekapitulasi Harian
   doc.drawSectionTitle(
     'Rekapitulasi Harian Stok Air per Dus',
-    dailyRecap.length > 0 ? `${dailyRecap.length} Hari` : selectedDate,
+    dailyRecap.length > 0 ? `${dailyRecap.length} Hari` : periodLabel,
   );
   const recapCols: TableColumn[] = [
     { label: 'Tanggal', width: 120 },
@@ -119,7 +125,7 @@ export function buildWaterStockReportPdf(
     drawTableRow(
       doc,
       [{ label: 'Keterangan', width: CONTENT_W }],
-      [`Belum ada rekap harian stok air untuk tanggal ${selectedDate}.`],
+      [`Belum ada rekap harian stok air untuk periode ${periodLabel}.`],
       0,
     );
   } else {
@@ -147,7 +153,7 @@ export function buildWaterStockReportPdf(
     const sumManual = dailyRecap.reduce((s, r) => s + r.manualOutCartons, 0);
     const sumShortfall = dailyRecap.reduce((s, r) => s + r.shortfallCartons, 0);
     const sumBookingsCount = dailyRecap.reduce((s, r) => s + r.bookingsCount, 0);
-    const latestClosing = dailyRecap[dailyRecap.length - 1]?.closingCartons ?? selectedDay.closingCartons;
+    const latestClosing = dailyRecap[0]?.closingCartons ?? selectedDay.closingCartons;
 
     drawTableRow(
       doc,
@@ -168,10 +174,10 @@ export function buildWaterStockReportPdf(
   }
   doc.y += 14;
 
-  // Bagian 3: Alokasi Air Mineral per Booking pada Tanggal Dipilih
+  // Bagian 3: Alokasi Air Mineral per Booking pada Periode Dipilih
   doc.drawSectionTitle(
     'Alokasi Air Mineral per Booking',
-    `${recentBookings.length} Jadwal (${selectedDate})`,
+    `${recentBookings.length} Jadwal (${periodLabel})`,
   );
   const bookingCols: TableColumn[] = [
     { label: 'Kode', width: 75 },
@@ -188,7 +194,7 @@ export function buildWaterStockReportPdf(
     drawTableRow(
       doc,
       [{ label: 'Keterangan', width: CONTENT_W }],
-      [`Belum ada booking aktif pada tanggal ${selectedDate}.`],
+      [`Belum ada booking aktif pada periode ${periodLabel}.`],
       0,
     );
   } else {
@@ -220,7 +226,7 @@ export function buildWaterStockReportPdf(
   // Bagian 4: Riwayat Mutasi Stok Air per Dus
   doc.drawSectionTitle(
     'Riwayat Mutasi Stok Air per Dus',
-    `${movements.length} Catatan (${selectedDate})`,
+    `${movements.length} Catatan (${periodLabel})`,
   );
   const movementCols: TableColumn[] = [
     { label: 'Waktu (WIB)', width: 125 },
@@ -237,7 +243,7 @@ export function buildWaterStockReportPdf(
     drawTableRow(
       doc,
       [{ label: 'Keterangan', width: CONTENT_W }],
-      [`Belum ada mutasi stok air yang tercatat pada tanggal ${selectedDate}.`],
+      [`Belum ada mutasi stok air yang tercatat pada periode ${periodLabel}.`],
       0,
     );
   } else {
@@ -261,7 +267,7 @@ export function buildWaterStockReportPdf(
   }
 
   const pageStreams = doc.buildPageStreams(
-    `SOB.7 Mini Soccer | Laporan Stok Air Mineral (${selectedDate}) | Dicetak: ${printedAt}`,
+    `SOB.7 Mini Soccer | Laporan Stok Air Mineral (${periodLabel}) | Dicetak: ${printedAt}`,
   );
   return serializePdfFromStreams(pageStreams);
 }

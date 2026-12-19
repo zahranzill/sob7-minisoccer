@@ -32,13 +32,19 @@ async function AdminKantinContent({
   const isOwner = check.user.role === 'owner';
 
   const mode: ReportPeriodMode =
-    sp.mode === 'monthly' || sp.mode === 'range' || sp.mode === 'daily' ? sp.mode : 'daily';
+    sp.mode === 'monthly' || sp.mode === 'range' || sp.mode === 'daily'
+      ? sp.mode
+      : sp.month && /^\d{4}-\d{2}$/.test(sp.month)
+        ? 'monthly'
+        : sp.from || sp.to
+          ? 'range'
+          : 'daily';
   const selectedDate = resolveValidIsoDate(sp.date, todayDate);
   const selectedMonth = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : todayDate.slice(0, 7);
   const selectedFrom = resolveValidIsoDate(sp.from, addIsoDays(todayDate, -6));
   const selectedTo = resolveValidIsoDate(sp.to, todayDate);
 
-  const ownerPeriod = resolveReportPeriod(
+  const resolvedPeriod = resolveReportPeriod(
     {
       mode,
       date: selectedDate,
@@ -53,13 +59,11 @@ async function AdminKantinContent({
   const [res, venue] = await Promise.all([
     getCanteenInventoryOverview(
       check.user,
-      isOwner
-        ? {
-            date: ownerPeriod.toDate,
-            fromDate: ownerPeriod.fromDate,
-            toDate: ownerPeriod.toDate,
-          }
-        : { date: selectedDate },
+      {
+        date: resolvedPeriod.toDate,
+        fromDate: resolvedPeriod.fromDate,
+        toDate: resolvedPeriod.toDate,
+      },
       undefined,
       now,
     ),
@@ -86,10 +90,10 @@ async function AdminKantinContent({
         <OwnerCanteenStockPanel
           items={res.data.items}
           period={{
-            mode: ownerPeriod.mode,
-            fromDate: ownerPeriod.fromDate,
-            toDate: ownerPeriod.toDate,
-            label: ownerPeriod.label,
+            mode: resolvedPeriod.mode,
+            fromDate: resolvedPeriod.fromDate,
+            toDate: resolvedPeriod.toDate,
+            label: resolvedPeriod.label,
             selectedDate,
             selectedMonth,
             selectedFrom,
@@ -105,11 +109,20 @@ async function AdminKantinContent({
       <AdminPageBanner
         eyebrow="Kasir & Inventaris Harian Venue"
         title="Pengelolaan Kantin & Kasir"
-        description="Kelola stok dan harga produk kantin per hari, catat penjualan dengan nama pelanggan & pembayaran otomatis, cetak struk thermal, serta ekspor laporan PDF."
+        description="Kelola stok dan harga produk kantin per periode harian, bulanan, atau rentang tanggal, catat penjualan dengan struk thermal, serta ekspor laporan PDF, Excel, dan CSV."
       />
 
       <CanteenInventoryPanel
         overview={res.data}
+        period={{
+          mode: resolvedPeriod.mode,
+          fromDate: resolvedPeriod.fromDate,
+          toDate: resolvedPeriod.toDate,
+          selectedDate,
+          selectedMonth,
+          selectedFrom,
+          selectedTo,
+        }}
         venueInfo={
           venue
             ? {

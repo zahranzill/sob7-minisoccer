@@ -10,7 +10,9 @@ import {
   CalendarDays,
   Camera,
   CreditCard,
+  Download,
   FileDown,
+  FileSpreadsheet,
   History,
   ImageIcon,
   Minus,
@@ -31,10 +33,15 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { addIsoDays, formatIdr, formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
+import { formatIdr, formatJakartaDate, formatJakartaDateTime } from '@/lib/format';
 import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
-import { InventoryDateBar } from '@/components/admin/inventory-date-bar';
+import {
+  buildInventoryExportQuery,
+  InventoryDateBar,
+  resolveInventoryPeriodSelection,
+  type InventoryPeriodSelection,
+} from '@/components/admin/inventory-date-bar';
 import { CanteenThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
 import {
   adjustCanteenStockAction,
@@ -291,9 +298,11 @@ export interface CanteenVenueInfo {
 export function CanteenInventoryPanel({
   overview,
   venueInfo,
+  period,
 }: {
   overview: CanteenInventoryOverview;
   venueInfo?: CanteenVenueInfo;
+  period?: InventoryPeriodSelection;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -317,15 +326,26 @@ export function CanteenInventoryPanel({
   const fallbackToday = new Date().toISOString().slice(0, 10);
   const selectedDate = overview.selectedDate ?? fallbackToday;
   const todayDate = overview.todayDate ?? selectedDate;
+  const effectivePeriod = resolveInventoryPeriodSelection({
+    period,
+    selectedDate,
+    fromDate: overview.fromDate,
+    toDate: overview.toDate,
+    todayDate,
+  });
+  const isMultiDayPeriod = effectivePeriod.fromDate !== effectivePeriod.toDate;
   const hasExplicitDateContext = Boolean(overview.selectedDate && overview.todayDate);
   const isHistoricalDate = hasExplicitDateContext && selectedDate < todayDate;
-  const isFutureDate = hasExplicitDateContext && selectedDate > todayDate;
+  const isFutureDate = hasExplicitDateContext && !isMultiDayPeriod && selectedDate > todayDate;
   const activeStockDateParam =
-    hasExplicitDateContext && selectedDate !== todayDate && !isFutureDate
+    hasExplicitDateContext && !isMultiDayPeriod && selectedDate !== todayDate && !isFutureDate
       ? selectedDate
       : undefined;
   const formattedSelectedDate = formatJakartaDate(`${selectedDate}T12:00:00+07:00`);
-  const sevenDayStart = addIsoDays(selectedDate, -6);
+  const exportQuery = buildInventoryExportQuery(effectivePeriod);
+  const pdfExportHref = `/api/admin/canteen/export?format=pdf&${exportQuery}`;
+  const xlsxExportHref = `/api/admin/canteen/export?format=xlsx&${exportQuery}`;
+  const csvExportHref = `/api/admin/canteen/export?format=csv&${exportQuery}`;
 
   // Create item dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -868,11 +888,17 @@ export function CanteenInventoryPanel({
       iconTone: 'bg-blue-50 text-blue-600',
     },
     {
-      label: hasExplicitDateContext ? 'Stok Akhir Hari Ini' : 'Total Unit Tersedia',
+      label: isMultiDayPeriod
+        ? 'Stok Akhir Periode'
+        : hasExplicitDateContext
+          ? 'Stok Akhir Hari Ini'
+          : 'Total Unit Tersedia',
       value: `${computedSummary.totalUnits}`,
       sub:
         overview.summary.openingUnits !== undefined
-          ? `Stok awal ${computedSummary.openingUnits} unit · sisa ${formattedSelectedDate}`
+          ? isMultiDayPeriod
+            ? `Stok awal ${computedSummary.openingUnits} unit · periode ${effectivePeriod.fromDate} s/d ${effectivePeriod.toDate}`
+            : `Stok awal ${computedSummary.openingUnits} unit · sisa ${formattedSelectedDate}`
           : 'Akumulasi stok fisik kantin',
       icon: Package,
       tone: 'border-emerald-100 bg-white text-slate-900',
@@ -893,7 +919,11 @@ export function CanteenInventoryPanel({
           : 'bg-slate-100 text-slate-600',
     },
     {
-      label: isHistoricalDate ? 'Omzet Tanggal Dipilih' : 'Omzet Penjualan Hari Ini',
+      label: isMultiDayPeriod
+        ? 'Omzet Periode Dipilih'
+        : isHistoricalDate
+          ? 'Omzet Tanggal Dipilih'
+          : 'Omzet Penjualan Hari Ini',
       value: formatIdr(computedSummary.todayRevenue),
       sub: `Tunai ${formatIdr(computedSummary.todayCashRevenue)} · Transfer ${formatIdr(computedSummary.todayTransferRevenue)} · QRIS ${formatIdr(computedSummary.todayQrisRevenue)}`,
       icon: Sparkles,
@@ -904,17 +934,18 @@ export function CanteenInventoryPanel({
 
   return (
     <div className="space-y-6">
-      {/* Pemilih Hari & Ekspor PDF Laporan Penjualan Kantin */}
+      {/* Filter Periode & Ekspor Laporan Kantin (PDF, Excel, CSV) */}
       <InventoryDateBar
         basePath="/admin/kantin"
         selectedDate={selectedDate}
         todayDate={todayDate}
-        title="Laporan & Pengelolaan Stok Harian Kantin"
-        description="Pilih hari untuk melihat posisi stok awal, penambahan, penjualan/barang keluar, serta mencetak laporan PDF."
+        period={effectivePeriod}
+        title="Laporan & Pengelolaan Stok Kantin"
+        description="Pilih periode harian, bulanan (1 bulan), atau rentang tanggal untuk melihat stok, transaksi, dan ekspor PDF, Excel, atau CSV."
         rightActions={
           <div className="flex flex-wrap items-center gap-2">
             <a
-              href={`/api/admin/canteen/export?date=${encodeURIComponent(selectedDate)}`}
+              href={pdfExportHref}
               className={buttonVariants({
                 variant: 'default',
                 size: 'sm',
@@ -922,18 +953,30 @@ export function CanteenInventoryPanel({
               })}
             >
               <FileDown className="mr-1.5 h-4 w-4" />
-              Export PDF Harian
+              Export PDF
             </a>
             <a
-              href={`/api/admin/canteen/export?mode=range&from=${encodeURIComponent(sevenDayStart)}&to=${encodeURIComponent(selectedDate)}`}
+              href={xlsxExportHref}
+              className={buttonVariants({
+                variant: 'outline',
+                size: 'sm',
+                className:
+                  'h-9 border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-800 hover:bg-emerald-100',
+              })}
+            >
+              <FileSpreadsheet className="mr-1.5 h-4 w-4 text-emerald-700" />
+              Export Excel
+            </a>
+            <a
+              href={csvExportHref}
               className={buttonVariants({
                 variant: 'outline',
                 size: 'sm',
                 className: 'h-9 border-slate-300 font-semibold text-slate-700 hover:bg-slate-50',
               })}
             >
-              <FileDown className="mr-1.5 h-4 w-4 text-rose-600" />
-              Export PDF 7 Hari
+              <Download className="mr-1.5 h-4 w-4 text-slate-600" />
+              Export CSV
             </a>
           </div>
         }

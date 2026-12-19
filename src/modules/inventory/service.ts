@@ -196,6 +196,8 @@ export interface BookingWaterAllocationItem {
 
 export interface WaterStockOverview {
   selectedDate?: string;
+  fromDate?: string;
+  toDate?: string;
   todayDate?: string;
   state: WaterStockState;
   selectedDaySummary?: WaterDailyRecapRow;
@@ -274,6 +276,24 @@ function enumerateIsoDatesDescending(endDate: string, days: number): string[] {
   const result: string[] = [];
   for (let i = 0; i < days; i += 1) {
     result.push(addIsoDays(endDate, -i));
+  }
+  return result;
+}
+
+function enumerateIsoDatesDescendingRange(
+  fromDate: string,
+  toDate: string,
+  minDaysForSingleDay = 7,
+  maxDays = 62,
+): string[] {
+  if (fromDate === toDate) {
+    return enumerateIsoDatesDescending(toDate, minDaysForSingleDay);
+  }
+  const result: string[] = [];
+  let cursor = toDate;
+  while (cursor >= fromDate && result.length < maxDays) {
+    result.push(cursor);
+    cursor = addIsoDays(cursor, -1);
   }
   return result;
 }
@@ -855,7 +875,7 @@ export async function getCanteenInventoryOverview(
       }
       let cursorClosingUnits = Math.max(0, totalLiveUnitsAll - netGlobalAfterToDate);
       const dailyRecap: CanteenDailyRecapRow[] = [];
-      for (const d of enumerateIsoDatesDescending(toDate, 7)) {
+      for (const d of enumerateIsoDatesDescendingRange(fromDate, toDate, 7, 62)) {
         const dayStat = globalDayMap.get(d);
         const saleStat = salesDayMap.get(d);
         const inUnits = dayStat?.inUnits ?? 0;
@@ -1367,9 +1387,14 @@ export async function getWaterStockOverview(
 
   const todayDate = getJakartaParts(now).localDate;
   const selectedDate = resolveValidIsoDate(options.date, todayDate);
-  const recapStartDate = addIsoDays(selectedDate, -6);
-  const dayStart = jakartaDateHourToDate(selectedDate, 0);
-  const dayEnd = jakartaDateHourToDate(selectedDate, 24);
+  const rawFrom = resolveValidIsoDate(options.fromDate, selectedDate);
+  const rawTo = resolveValidIsoDate(options.toDate, selectedDate);
+  const fromDate = rawFrom <= rawTo ? rawFrom : rawTo;
+  const toDate = rawFrom <= rawTo ? rawTo : rawFrom;
+  const recapStartDate = addIsoDays(toDate, -6);
+  const querySinceDate = recapStartDate < fromDate ? recapStartDate : fromDate;
+  const periodStart = jakartaDateHourToDate(fromDate, 0);
+  const periodEnd = jakartaDateHourToDate(toDate, 24);
 
   const data = await withDbContext(
     { userId: actor.id, role: actor.role },
@@ -1418,10 +1443,10 @@ export async function getWaterStockOverview(
              m.created_at
            FROM water_stock_movements m
            LEFT JOIN users u ON u.id = m.created_by
-           WHERE m.stock_date = $1::date
-           ORDER BY m.created_at DESC
-           LIMIT 100`,
-          [selectedDate],
+           WHERE m.stock_date >= $1::date AND m.stock_date <= $2::date
+           ORDER BY m.stock_date DESC, m.created_at DESC
+           LIMIT 300`,
+          [fromDate, toDate],
         ),
         client.query<{
           stock_date: string;
@@ -1441,7 +1466,7 @@ export async function getWaterStockOverview(
            FROM water_stock_movements
            WHERE stock_date >= $1::date
            GROUP BY stock_date`,
-          [recapStartDate],
+          [querySinceDate],
         ),
         client.query<{
           id: string;
@@ -1470,8 +1495,8 @@ export async function getWaterStockOverview(
              AND b.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED')
              AND b.time_range && tstzrange($1::timestamptz, $2::timestamptz, '[)')
            ORDER BY lower(b.time_range) ASC
-           LIMIT 50`,
-          [dayStart.toISOString(), dayEnd.toISOString()],
+           LIMIT 200`,
+          [periodStart.toISOString(), periodEnd.toISOString()],
         ),
       ]);
 
@@ -1518,7 +1543,7 @@ export async function getWaterStockOverview(
           bookingsCount: number;
         }
       >();
-      let netAfterSelected = 0;
+      let netAfterToDate = 0;
       for (const agg of dailyAggRes.rows) {
         const entry = {
           inCartons: Number(agg.in_cartons),
@@ -1528,14 +1553,14 @@ export async function getWaterStockOverview(
           bookingsCount: Number(agg.bookings_count),
         };
         dayAggMap.set(agg.stock_date, entry);
-        if (agg.stock_date > selectedDate) {
-          netAfterSelected += entry.inCartons - (entry.bookingOutCartons + entry.manualOutCartons);
+        if (agg.stock_date > toDate) {
+          netAfterToDate += entry.inCartons - (entry.bookingOutCartons + entry.manualOutCartons);
         }
       }
 
-      let cursorClosing = Math.max(0, state.currentCartons - netAfterSelected);
+      let cursorClosing = Math.max(0, state.currentCartons - netAfterToDate);
       const dailyRecap: WaterDailyRecapRow[] = [];
-      for (const d of enumerateIsoDatesDescending(selectedDate, 7)) {
+      for (const d of enumerateIsoDatesDescendingRange(fromDate, toDate, 7, 62)) {
         const row = dayAggMap.get(d);
         const inCartons = row?.inCartons ?? 0;
         const bookingDeductedCartons = row?.bookingOutCartons ?? 0;
@@ -1557,7 +1582,38 @@ export async function getWaterStockOverview(
         cursorClosing = openingCartons;
       }
 
-      const selectedDaySummary = dailyRecap[0]!;
+      let periodIn = 0;
+      let periodBookingOut = 0;
+      let periodManualOut = 0;
+      let periodShortfall = 0;
+      let periodBookingsCount = 0;
+      for (const [d, entry] of dayAggMap.entries()) {
+        if (d >= fromDate && d <= toDate) {
+          periodIn += entry.inCartons;
+          periodBookingOut += entry.bookingOutCartons;
+          periodManualOut += entry.manualOutCartons;
+          periodShortfall += entry.shortfallCartons;
+          periodBookingsCount += entry.bookingsCount;
+        }
+      }
+      const periodClosing = dailyRecap[0]?.closingCartons ?? Math.max(0, state.currentCartons - netAfterToDate);
+      const periodTotalOut = periodBookingOut + periodManualOut;
+      const periodOpening = Math.max(0, periodClosing - (periodIn - periodTotalOut));
+
+      const selectedDaySummary: WaterDailyRecapRow =
+        fromDate === toDate
+          ? dailyRecap[0]!
+          : {
+              date: toDate,
+              openingCartons: periodOpening,
+              inCartons: periodIn,
+              bookingDeductedCartons: periodBookingOut,
+              manualOutCartons: periodManualOut,
+              totalOutCartons: periodTotalOut,
+              shortfallCartons: periodShortfall,
+              closingCartons: periodClosing,
+              bookingsCount: periodBookingsCount,
+            };
 
       const recentBookings: BookingWaterAllocationItem[] = bookingsRes.rows.map((b) => {
         const bounds = parseTstzrangeBounds(b.time_range);
@@ -1585,7 +1641,9 @@ export async function getWaterStockOverview(
       );
 
       return {
-        selectedDate,
+        selectedDate: toDate,
+        fromDate,
+        toDate,
         todayDate,
         state,
         selectedDaySummary,

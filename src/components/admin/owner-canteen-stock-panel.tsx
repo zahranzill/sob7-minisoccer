@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ImageIcon, Package, Search } from 'lucide-react';
+import { CalendarDays, Download, FileDown, FileSpreadsheet, ImageIcon, Package, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { buildInventoryExportQuery } from '@/components/admin/inventory-date-bar';
 import type { CanteenItemRecord } from '@/modules/inventory/service';
 import type { ReportPeriodMode } from '@/modules/report/service';
 import { Badge } from '@/components/ui/badge';
@@ -238,13 +239,56 @@ export function OwnerCanteenStockPanel({
             </Link>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/70 px-3 py-1 text-xs font-bold text-amber-900">
-            <CalendarDays className="h-3.5 w-3.5" />
-            <span>
-              {period.fromDate === period.toDate
-                ? `Tanggal: ${period.fromDate}`
-                : `Periode: ${period.fromDate} s/d ${period.toDate}`}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50/70 px-3 py-1 text-xs font-bold text-amber-900">
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>
+                {period.fromDate === period.toDate
+                  ? `Tanggal: ${period.fromDate}`
+                  : `Periode: ${period.fromDate} s/d ${period.toDate}`}
+              </span>
+            </div>
+            {(() => {
+              const query = buildInventoryExportQuery(period);
+              return (
+                <>
+                  <a
+                    href={`/api/admin/canteen/export?format=pdf&${query}`}
+                    className={buttonVariants({
+                      variant: 'default',
+                      size: 'sm',
+                      className: 'h-9 bg-rose-600 font-bold text-white hover:bg-rose-700',
+                    })}
+                  >
+                    <FileDown className="mr-1.5 h-4 w-4" />
+                    Export PDF
+                  </a>
+                  <a
+                    href={`/api/admin/canteen/export?format=xlsx&${query}`}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                      className:
+                        'h-9 border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-800 hover:bg-emerald-100',
+                    })}
+                  >
+                    <FileSpreadsheet className="mr-1.5 h-4 w-4 text-emerald-700" />
+                    Export Excel
+                  </a>
+                  <a
+                    href={`/api/admin/canteen/export?format=csv&${query}`}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                      className: 'h-9 border-slate-300 font-semibold text-slate-700 hover:bg-slate-50',
+                    })}
+                  >
+                    <Download className="mr-1.5 h-4 w-4 text-slate-600" />
+                    Export CSV
+                  </a>
+                </>
+              );
+            })()}
           </div>
         </form>
       ) : null}
