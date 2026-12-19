@@ -4,13 +4,29 @@ import { requirePageRole } from '@/modules/auth/guards';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import { getFieldAndRefereeOverview } from '@/modules/admin/operations-service';
 import { AdminPageBanner } from '@/components/admin/admin-page-banner';
-import { RefereeWorkloadPanel } from '@/components/admin/field-maintenance-referee-panel';
+import {
+  RefereeWorkloadPanel,
+  type RefereePeriodMode,
+} from '@/components/admin/field-maintenance-referee-panel';
+
+function getMonthDateRange(ym: string): { fromDate: string; toDate: string } {
+  const [yStr, mStr] = ym.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    fromDate: `${ym}-01`,
+    toDate: `${ym}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
 
 async function AdminWasitContent({
   searchParamsPromise,
 }: {
   searchParamsPromise: Promise<{
+    mode?: string;
     date?: string;
+    month?: string;
     from?: string;
     to?: string;
   }>;
@@ -24,12 +40,37 @@ async function AdminWasitContent({
   const now = new Date();
   const today = getJakartaParts(now).localDate;
   const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
-  const validSingleDate = sp.date && isoDateRe.test(sp.date) ? sp.date : null;
-  const rawFrom =
-    validSingleDate ?? (sp.from && isoDateRe.test(sp.from) ? sp.from : addIsoDays(today, -29));
-  const rawTo = validSingleDate ?? (sp.to && isoDateRe.test(sp.to) ? sp.to : today);
-  const fromDate = rawFrom <= rawTo ? rawFrom : rawTo;
-  const toDate = rawFrom <= rawTo ? rawTo : rawFrom;
+  const isoMonthRe = /^\d{4}-\d{2}$/;
+
+  const mode: RefereePeriodMode =
+    sp.mode === 'daily' || sp.mode === 'monthly' || sp.mode === 'range'
+      ? sp.mode
+      : sp.date && isoDateRe.test(sp.date)
+        ? 'daily'
+        : sp.month && isoMonthRe.test(sp.month)
+          ? 'monthly'
+          : (sp.from && isoDateRe.test(sp.from)) || (sp.to && isoDateRe.test(sp.to))
+            ? 'range'
+            : 'daily';
+
+  const selectedDate = sp.date && isoDateRe.test(sp.date) ? sp.date : today;
+  const selectedMonth = sp.month && isoMonthRe.test(sp.month) ? sp.month : today.slice(0, 7);
+  const selectedFrom = sp.from && isoDateRe.test(sp.from) ? sp.from : addIsoDays(today, -6);
+  const selectedTo = sp.to && isoDateRe.test(sp.to) ? sp.to : today;
+
+  let fromDate: string;
+  let toDate: string;
+  if (mode === 'daily') {
+    fromDate = selectedDate;
+    toDate = selectedDate;
+  } else if (mode === 'monthly') {
+    const monthRange = getMonthDateRange(selectedMonth);
+    fromDate = monthRange.fromDate;
+    toDate = monthRange.toDate;
+  } else {
+    fromDate = selectedFrom <= selectedTo ? selectedFrom : selectedTo;
+    toDate = selectedFrom <= selectedTo ? selectedTo : selectedFrom;
+  }
 
   const res = await getFieldAndRefereeOverview(check.user, {
     fromDate,
@@ -53,7 +94,7 @@ async function AdminWasitContent({
       <AdminPageBanner
         eyebrow={isOwner ? 'Pengawasan Kinerja Wasit' : 'Operasional Wasit Pertandingan'}
         title="Rekap Jam Kerja Wasit"
-        description="Pantau jam kerja masing-masing wasit harian, bulanan, dan keseluruhan, serta lengkapi penugasan wasit untuk pertandingan yang sudah check-in."
+        description="Pantau jam kerja dan upah wasit sesuai filter harian, bulanan (1 bulan), atau rentang tanggal, serta lengkapi penugasan wasit untuk pertandingan yang sudah check-in."
         className={isOwner ? 'from-[#061233] via-[#122d73] to-[#b45309]' : undefined}
       />
 
@@ -62,6 +103,11 @@ async function AdminWasitContent({
         fromDate={res.data.fromDate}
         toDate={res.data.toDate}
         todayDate={today}
+        periodMode={mode}
+        selectedDate={selectedDate}
+        selectedMonth={selectedMonth}
+        selectedFrom={selectedFrom}
+        selectedTo={selectedTo}
       />
     </div>
   );
@@ -70,7 +116,13 @@ async function AdminWasitContent({
 export default function AdminWasitPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; from?: string; to?: string }>;
+  searchParams: Promise<{
+    mode?: string;
+    date?: string;
+    month?: string;
+    from?: string;
+    to?: string;
+  }>;
 }) {
   return (
     <Suspense

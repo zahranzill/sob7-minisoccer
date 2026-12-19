@@ -15,6 +15,7 @@ import {
   Landmark,
   MessageCircle,
   Printer,
+  Shield,
   ShieldCheck,
   StickyNote,
   UserX,
@@ -421,7 +422,93 @@ export function AdminBookingDetailPanel({
         </section>
       ) : null}
 
-      <div className="overflow-hidden rounded-2xl border border-blue-200/80 bg-white shadow-md shadow-blue-950/[0.04] dark:border-slate-800 dark:bg-slate-900 print:hidden">
+      {/* 2. Detail Tiket Pelanggan (Kode Booking, Waktu, Nama/No Telp, Status, Tombol Unduh E-Ticket & Catatan — Tanpa QR) */}
+      <div data-testid="admin-booking-ticket-section">
+        <BookingReceiptCard
+          overview={overviewForReceipt}
+          extraNotes={cashierNoteEntries}
+          showImagePreview={false}
+        />
+      </div>
+
+      {/* 3. Inputan Nama Wasit (Di bawah Detail Tiket Pelanggan) */}
+      {booking.status === 'PENDING_PAYMENT' ||
+      booking.status === 'CONFIRMED' ||
+      booking.status === 'CHECKED_IN' ||
+      booking.status === 'COMPLETED' ? (
+        <section
+          data-testid="admin-booking-referee-section"
+          className="overflow-hidden rounded-2xl border border-blue-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 print:hidden"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 via-sky-50/60 to-white px-4 py-3.5 dark:border-slate-800 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900 sm:px-5">
+            <div className="flex items-center gap-3">
+              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                <Shield className="size-4" />
+              </span>
+              <div>
+                <h2 className="font-display text-sm font-extrabold text-slate-900 dark:text-slate-100 sm:text-base">
+                  Penugasan Wasit Pertandingan
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Tetapkan wasit yang bertugas untuk booking{' '}
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                    {booking.code}
+                  </span>{' '}
+                  agar jam kerja &amp; upah wasit tercatat otomatis.
+                </p>
+              </div>
+            </div>
+            {booking.refereeName ? (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold',
+                  isNoRefereeValue(booking.refereeName)
+                    ? 'border-slate-300 bg-slate-100 text-slate-700'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-800',
+                )}
+              >
+                {formatRefereeDisplayLabel(booking.refereeName)}
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+                Belum Diisi Wasit
+              </span>
+            )}
+          </div>
+
+          <form action={refereeAction} className="p-4 sm:p-5">
+            <input type="hidden" name="bookingCode" value={booking.code} />
+            <RefereeNameField
+              id="bookingDetailReferee"
+              value={refereeInput}
+              savedValue={booking.refereeName ?? null}
+              showStatusBadge
+              onChange={setRefereeInput}
+              suggestions={refereeSuggestions}
+              helperText={
+                canCheckIn
+                  ? 'Ketik nama wasit atau pilih dari daftar cepat lalu klik Simpan Wasit. Nama wasit juga ikut tersimpan otomatis saat Anda klik Check-in di bawah.'
+                  : 'Jam kerja dan upah wasit otomatis masuk ke rekap Jam Kerja Wasit sesuai durasi booking ini.'
+              }
+              actionSlot={
+                <Button
+                  type="submit"
+                  disabled={isRefereePending}
+                  className="h-10 w-full rounded-xl bg-blue-600 px-5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 sm:w-auto"
+                >
+                  {isRefereePending ? 'Menyimpan...' : 'Simpan Wasit'}
+                </Button>
+              }
+            />
+          </form>
+        </section>
+      ) : null}
+
+      {/* 4. Panel Aksi & Kontrol Kasir (Di bawah Inputan Nama Wasit) */}
+      <div
+        data-testid="admin-booking-actions-section"
+        className="overflow-hidden rounded-2xl border border-blue-200/80 bg-white shadow-md shadow-blue-950/[0.04] dark:border-slate-800 dark:bg-slate-900 print:hidden"
+      >
         <div
           style={{ backgroundColor: '#020817' }}
           className="relative overflow-hidden bg-gradient-to-r from-[#020817] via-[#0a1d56] to-[#1d4ed8] px-4 py-3.5 text-white sm:px-5"
@@ -442,18 +529,6 @@ export function AdminBookingDetailPanel({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {booking.refereeName ? (
-                <span
-                  className={cn(
-                    'rounded-full border px-3 py-1 text-xs font-bold',
-                    isNoRefereeValue(booking.refereeName)
-                      ? 'border-slate-300/60 bg-white/15 text-slate-100'
-                      : 'border-sky-300/60 bg-sky-400/20 text-sky-100',
-                  )}
-                >
-                  {formatRefereeDisplayLabel(booking.refereeName)}
-                </span>
-              ) : null}
               <BookingStatusBadge status={booking.status} />
               <PaymentStatusBadge status={booking.paymentStatus} />
               <span
@@ -484,40 +559,6 @@ export function AdminBookingDetailPanel({
                 <p className="mt-0.5 text-amber-900">{cashierNoteEntries.join(' · ')}</p>
               </div>
             </div>
-          ) : null}
-
-          {booking.status === 'PENDING_PAYMENT' ||
-          booking.status === 'CONFIRMED' ||
-          booking.status === 'CHECKED_IN' ||
-          booking.status === 'COMPLETED' ? (
-            <form
-              action={refereeAction}
-              className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4 dark:border-slate-700 dark:bg-slate-800/50"
-            >
-              <input type="hidden" name="bookingCode" value={booking.code} />
-              <RefereeNameField
-                id="bookingDetailReferee"
-                value={refereeInput}
-                savedValue={booking.refereeName ?? null}
-                showStatusBadge
-                onChange={setRefereeInput}
-                suggestions={refereeSuggestions}
-                helperText={
-                  canCheckIn
-                    ? 'Isi nama wasit lalu klik Simpan Wasit, atau langsung klik Check-in di bawah agar nama wasit otomatis ikut tersimpan.'
-                    : 'Jam kerja wasit otomatis terhitung ke rekap Jam Kerja Wasit berdasarkan durasi booking ini.'
-                }
-                actionSlot={
-                  <Button
-                    type="submit"
-                    disabled={isRefereePending}
-                    className="h-10 w-full rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-blue-700 sm:w-auto"
-                  >
-                    {isRefereePending ? 'Menyimpan...' : 'Simpan Wasit'}
-                  </Button>
-                }
-              />
-            </form>
           ) : null}
 
           <div>
@@ -637,8 +678,6 @@ export function AdminBookingDetailPanel({
           ) : null}
         </div>
       </div>
-
-      <BookingReceiptCard overview={overviewForReceipt} showImagePreview={false} />
 
       <div className="grid gap-6 lg:grid-cols-2 print:hidden">
         <div className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm">

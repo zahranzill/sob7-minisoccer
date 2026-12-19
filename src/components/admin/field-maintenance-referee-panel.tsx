@@ -784,118 +784,247 @@ export function FieldMaintenancePanel({
   );
 }
 
+export type RefereePeriodMode = 'daily' | 'monthly' | 'range';
+
+function toJakartaIsoDate(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(dt);
+}
+
+function isFullMonthRange(fromDate: string, toDate: string): boolean {
+  if (!fromDate.endsWith('-01') || fromDate.slice(0, 7) !== toDate.slice(0, 7)) {
+    return false;
+  }
+  const [yStr, mStr] = fromDate.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return false;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return toDate === `${fromDate.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`;
+}
+
+function inferRefereePeriodMode(fromDate: string, toDate: string): RefereePeriodMode {
+  if (fromDate === toDate) return 'daily';
+  if (isFullMonthRange(fromDate, toDate)) return 'monthly';
+  return 'range';
+}
+
 export function RefereeWorkloadPanel({
   overview,
   fromDate,
   toDate,
   todayDate,
+  periodMode,
+  selectedDate,
+  selectedMonth,
+  selectedFrom,
+  selectedTo,
 }: {
   overview: FieldAndRefereeOverview;
   fromDate: string;
   toDate: string;
   todayDate?: string;
+  periodMode?: RefereePeriodMode;
+  selectedDate?: string;
+  selectedMonth?: string;
+  selectedFrom?: string;
+  selectedTo?: string;
 }) {
   const router = useRouter();
+  const activeMode = periodMode ?? inferRefereePeriodMode(fromDate, toDate);
+  const [mode, setMode] = useState<RefereePeriodMode>(activeMode);
   const [refSearch, setRefSearch] = useState('');
   const [expandedRefereeKey, setExpandedRefereeKey] = useState<string | null>(null);
 
   const { referees, knownReferees, refereeSummary, unassignedBookings } = overview;
   const effectiveToday = todayDate ?? toDate;
-  const isDailyFilter = fromDate === toDate;
+  const effectiveSelectedDate = selectedDate ?? (fromDate === toDate ? fromDate : effectiveToday);
+  const effectiveSelectedMonth = selectedMonth ?? fromDate.slice(0, 7);
+  const effectiveSelectedFrom = selectedFrom ?? fromDate;
+  const effectiveSelectedTo = selectedTo ?? toDate;
+
+  const isDailyFilter = activeMode === 'daily';
   const isTodayDailyFilter = isDailyFilter && fromDate === effectiveToday;
-  const dailyDateValue = isDailyFilter ? fromDate : effectiveToday;
+  const isMonthlyFilter = activeMode === 'monthly';
+
+  const periodShortLabel = isDailyFilter
+    ? isTodayDailyFilter
+      ? `Hari Ini (${fromDate})`
+      : `Harian (${fromDate})`
+    : isMonthlyFilter
+      ? `Bulan ${fromDate.slice(0, 7)}`
+      : `${fromDate} s/d ${toDate}`;
+
   const filterSummaryText = isDailyFilter
     ? isTodayDailyFilter
       ? `Filter Harian (Hari Ini): ${fromDate}`
       : `Filter Harian: ${fromDate}`
-    : `Periode dipilih: ${fromDate} s/d ${toDate}`;
+    : isMonthlyFilter
+      ? `Filter Bulanan (1 Bulan): ${fromDate} s/d ${toDate}`
+      : `Filter Rentang Tanggal: ${fromDate} s/d ${toDate}`;
 
-  const filteredReferees = referees.filter((r) => {
-    const q = refSearch.trim().toLowerCase();
-    if (!q) return true;
-    return r.refereeName.toLowerCase().includes(q);
+  const periodReferees = referees.filter((r) => r.periodMatches > 0 || r.periodHours > 0);
+  const trimmedSearch = refSearch.trim().toLowerCase();
+  const filteredReferees = periodReferees.filter((r) => {
+    if (!trimmedSearch) return true;
+    return r.refereeName.toLowerCase().includes(trimmedSearch);
   });
+
+  const feePerHour = refereeSummary.feePerHour ?? REFEREE_FEE_PER_HOUR;
+  const displayTotalHours = trimmedSearch
+    ? Math.round(filteredReferees.reduce((sum, r) => sum + r.periodHours, 0) * 100) / 100
+    : refereeSummary.periodHours;
+  const displayTotalMatches = trimmedSearch
+    ? filteredReferees.reduce((sum, r) => sum + r.periodMatches, 0)
+    : refereeSummary.periodMatches;
+  const displayTotalFee = trimmedSearch
+    ? filteredReferees.reduce(
+        (sum, r) => sum + (r.periodFee ?? computeRefereeFee(r.periodHours)),
+        0,
+      )
+    : (refereeSummary.periodFee ?? computeRefereeFee(refereeSummary.periodHours));
+
+  const periodUnassignedBookings = unassignedBookings.filter((item) => {
+    const localDate = toJakartaIsoDate(item.startAt);
+    return localDate >= fromDate && localDate <= toDate;
+  });
+  const periodUnassignedCount =
+    refereeSummary.periodUnassignedCount ?? periodUnassignedBookings.length;
 
   return (
     <div className="space-y-5">
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        {/* Filter Harian (Per Hari Ini / Pilih Tanggal Harian) */}
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-3">
-          <form method="get" className="flex flex-wrap items-end gap-2.5">
-            <div>
-              <Field>
-                <FieldLabel htmlFor="refDailyDate">Filter Harian (Per Tanggal)</FieldLabel>
-                <Input
-                  id="refDailyDate"
-                  name="date"
-                  type="date"
-                  defaultValue={dailyDateValue}
-                  key={`daily-${dailyDateValue}`}
-                />
-              </Field>
-            </div>
-            <Button type="submit" variant={isDailyFilter ? 'default' : 'outline'}>
-              <CalendarDays className="mr-1.5 size-4" />
-              Terapkan Harian
-            </Button>
-            <Link
-              href={`/admin/wasit?date=${encodeURIComponent(effectiveToday)}`}
-              className={buttonVariants({
-                variant: isTodayDailyFilter ? 'default' : 'outline',
-                className: isTodayDailyFilter
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100',
-              })}
+      <form
+        method="get"
+        action="/admin/wasit"
+        className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm"
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label
+              htmlFor="refPeriodMode"
+              className="mb-1 block text-xs font-medium text-slate-600"
             >
-              Hari Ini ({effectiveToday})
-            </Link>
-            <Link
-              href="/admin/wasit"
-              className={buttonVariants({
-                variant: !isDailyFilter ? 'secondary' : 'ghost',
-                size: 'sm',
-              })}
+              Periode Jam Kerja
+            </label>
+            <select
+              id="refPeriodMode"
+              name="mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as RefereePeriodMode)}
+              className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
             >
-              30 Hari Terakhir
-            </Link>
-          </form>
+              <option value="daily">Harian</option>
+              <option value="monthly">Bulanan (1 Bulan)</option>
+              <option value="range">Rentang Tanggal</option>
+            </select>
+          </div>
 
-          <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">
-            {filterSummaryText}
-          </span>
+          {mode === 'daily' ? (
+            <div>
+              <label
+                htmlFor="refDailyDate"
+                className="mb-1 block text-xs font-medium text-slate-600"
+              >
+                Tanggal
+              </label>
+              <Input
+                id="refDailyDate"
+                name="date"
+                type="date"
+                defaultValue={effectiveSelectedDate}
+                key={`daily-${effectiveSelectedDate}`}
+              />
+            </div>
+          ) : mode === 'monthly' ? (
+            <div>
+              <label htmlFor="refMonth" className="mb-1 block text-xs font-medium text-slate-600">
+                Bulan
+              </label>
+              <Input
+                id="refMonth"
+                name="month"
+                type="month"
+                defaultValue={effectiveSelectedMonth}
+                key={`month-${effectiveSelectedMonth}`}
+              />
+            </div>
+          ) : (
+            <>
+              <div>
+                <label
+                  htmlFor="refFromDate"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Dari Tanggal
+                </label>
+                <Input
+                  id="refFromDate"
+                  name="from"
+                  type="date"
+                  defaultValue={effectiveSelectedFrom}
+                  key={`from-${effectiveSelectedFrom}`}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="refToDate"
+                  className="mb-1 block text-xs font-medium text-slate-600"
+                >
+                  Sampai Tanggal
+                </label>
+                <Input
+                  id="refToDate"
+                  name="to"
+                  type="date"
+                  defaultValue={effectiveSelectedTo}
+                  key={`to-${effectiveSelectedTo}`}
+                />
+              </div>
+            </>
+          )}
+
+          <Button type="submit">
+            <CalendarDays className="mr-1.5 size-4" />
+            Tampilkan
+          </Button>
+
+          <Link
+            href={`/admin/wasit?mode=daily&date=${encodeURIComponent(effectiveToday)}`}
+            className={buttonVariants({
+              variant: isTodayDailyFilter ? 'default' : 'outline',
+              size: 'sm',
+              className: isTodayDailyFilter
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100',
+            })}
+          >
+            Hari Ini ({effectiveToday})
+          </Link>
+
+          <Link
+            href={`/admin/wasit?mode=monthly&month=${encodeURIComponent(effectiveSelectedMonth)}`}
+            className={buttonVariants({
+              variant: isMonthlyFilter ? 'secondary' : 'outline',
+              size: 'sm',
+            })}
+          >
+            Rekap 1 Bulan ({effectiveSelectedMonth})
+          </Link>
         </div>
 
-        {/* Filter Rentang Tanggal */}
-        <form method="get" className="flex flex-wrap items-end gap-3">
-          <div>
-            <Field>
-              <FieldLabel htmlFor="refFromDate">Dari Tanggal</FieldLabel>
-              <Input
-                id="refFromDate"
-                name="from"
-                type="date"
-                defaultValue={fromDate}
-                key={`from-${fromDate}`}
-              />
-            </Field>
-          </div>
-          <div>
-            <Field>
-              <FieldLabel htmlFor="refToDate">Sampai Tanggal</FieldLabel>
-              <Input
-                id="refToDate"
-                name="to"
-                type="date"
-                defaultValue={toDate}
-                key={`to-${toDate}`}
-              />
-            </Field>
-          </div>
-          <Button type="submit" variant="outline">
-            Terapkan Rentang Tanggal
-          </Button>
-        </form>
-      </div>
+        <span
+          data-testid="referee-period-badge"
+          className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800"
+        >
+          {filterSummaryText}
+        </span>
+      </form>
 
       <div className="rounded-2xl border border-slate-200 border-t-4 border-t-blue-600 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -905,12 +1034,12 @@ export function RefereeWorkloadPanel({
                 Rekap Jam Kerja &amp; Upah Wasit
               </h2>
               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-emerald-800">
-                Tarif {formatIdr(refereeSummary.feePerHour ?? REFEREE_FEE_PER_HOUR)} / jam
+                Tarif {formatIdr(feePerHour)} / jam
               </span>
             </div>
             <p className="text-sm text-slate-600">
-              Menghitung total jam bertugas dan akumulasi fee wasit (Rp 30.000 per 1 jam) dari
-              setiap booking yang sudah check-in maupun selesai bermain.
+              Menampilkan total jam bertugas dan upah wasit ({formatIdr(feePerHour)} per 1 jam)
+              sesuai filter periode yang dipilih: <strong className="text-slate-900">{periodShortLabel}</strong>.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -937,50 +1066,52 @@ export function RefereeWorkloadPanel({
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Jumlah Wasit &amp; Tarif</p>
+          <div
+            data-testid="referee-kpi-count"
+            className="rounded-xl border border-slate-200 bg-slate-50/80 p-4"
+          >
+            <p className="text-xs font-semibold text-slate-500">Wasit Bertugas ({periodShortLabel})</p>
             <p className="mt-1 font-display text-2xl font-black text-slate-900">
-              {refereeSummary.totalReferees} Wasit
+              {filteredReferees.length} Wasit
             </p>
             <p className="mt-0.5 text-xs font-semibold text-emerald-700">
-              Fee {formatIdr(refereeSummary.feePerHour ?? REFEREE_FEE_PER_HOUR)} / jam
+              Fee {formatIdr(feePerHour)} / jam
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Jam &amp; Upah Hari Ini</p>
-            <p className="mt-1 font-display text-2xl font-black text-slate-900">
-              {formatHoursText(refereeSummary.todayHours)} jam
-            </p>
-            <p className="mt-0.5 text-xs font-bold text-emerald-700">
-              {formatIdr(refereeSummary.todayFee ?? computeRefereeFee(refereeSummary.todayHours))} ·{' '}
-              <span className="font-normal text-slate-500">
-                {refereeSummary.todayMatches} pertandingan
-              </span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <p className="text-xs font-semibold text-slate-500">Jam &amp; Upah Bulan Ini</p>
-            <p className="mt-1 font-display text-2xl font-black text-slate-900">
-              {formatHoursText(refereeSummary.monthHours)} jam
-            </p>
-            <p className="mt-0.5 text-xs font-bold text-emerald-700">
-              {formatIdr(refereeSummary.monthFee ?? computeRefereeFee(refereeSummary.monthHours))} ·{' '}
-              <span className="font-normal text-slate-500">
-                {refereeSummary.monthMatches} pertandingan
-              </span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-            <p className="text-xs font-semibold text-slate-600">Total Jam &amp; Upah Keseluruhan</p>
-            <p className="mt-1 font-display text-2xl font-black text-emerald-700">
-              {formatIdr(
-                refereeSummary.totalFeeAllTime ??
-                  computeRefereeFee(refereeSummary.totalHoursAllTime),
-              )}
+          <div
+            data-testid="referee-kpi-hours"
+            className="rounded-xl border border-blue-200 bg-blue-50/50 p-4"
+          >
+            <p className="text-xs font-semibold text-slate-600">Total Jam Kerja ({periodShortLabel})</p>
+            <p className="mt-1 font-display text-2xl font-black text-blue-800">
+              {formatHoursText(displayTotalHours)} jam
             </p>
             <p className="mt-0.5 text-xs text-slate-600">
-              {formatHoursText(refereeSummary.totalHoursAllTime)} jam &middot;{' '}
-              {refereeSummary.totalMatchesAllTime} pertandingan
+              {displayTotalMatches} pertandingan tercatat
+            </p>
+          </div>
+          <div
+            data-testid="referee-kpi-fee"
+            className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4"
+          >
+            <p className="text-xs font-semibold text-slate-600">Total Upah Wasit ({periodShortLabel})</p>
+            <p className="mt-1 font-display text-2xl font-black text-emerald-700">
+              {formatIdr(displayTotalFee)}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600">
+              {formatHoursText(displayTotalHours)} jam &times; {formatIdr(feePerHour)}
+            </p>
+          </div>
+          <div
+            data-testid="referee-kpi-unassigned"
+            className="rounded-xl border border-amber-200 bg-amber-50/60 p-4"
+          >
+            <p className="text-xs font-semibold text-slate-600">Belum Diisi Wasit</p>
+            <p className="mt-1 font-display text-2xl font-black text-amber-800">
+              {periodUnassignedCount} Laga
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Pada periode {periodShortLabel}
             </p>
           </div>
         </div>
@@ -990,133 +1121,137 @@ export function RefereeWorkloadPanel({
             <TableHeader>
               <TableRow>
                 <TableHead>Nama Wasit</TableHead>
-                <TableHead className="text-right">Hari Ini</TableHead>
-                <TableHead className="text-right">Bulan Ini</TableHead>
-                <TableHead className="text-right">Periode Dipilih</TableHead>
-                <TableHead className="text-right">Total Keseluruhan</TableHead>
+                <TableHead className="text-right">Jumlah Pertandingan</TableHead>
+                <TableHead className="text-right">Total Jam ({periodShortLabel})</TableHead>
+                <TableHead className="text-right">Total Upah ({periodShortLabel})</TableHead>
                 <TableHead className="text-right">Rincian</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredReferees.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-sm text-slate-500">
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-slate-500">
                     {refSearch
-                      ? `Tidak ada wasit yang cocok dengan "${refSearch}".`
-                      : 'Belum ada data jam kerja wasit. Isi nama wasit saat check-in booking.'}
+                      ? `Tidak ada wasit yang cocok dengan "${refSearch}" pada ${periodShortLabel}.`
+                      : `Belum ada data jam kerja wasit pada ${periodShortLabel}.`}
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredReferees.map((ref) => {
-                  const isExpanded = expandedRefereeKey === ref.key;
-                  return (
-                    <TableRow key={ref.key} className="align-top">
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
-                            <Shield className="size-4" />
-                          </span>
-                          <div>
-                            <p className="font-bold text-slate-900">{ref.refereeName}</p>
-                            <p className="text-[11px] text-slate-500">
-                              Terakhir tugas:{' '}
-                              {ref.lastMatchAt ? formatJakartaDateTime(ref.lastMatchAt) : '-'}
-                            </p>
-                          </div>
-                        </div>
+                <>
+                  {filteredReferees.map((ref) => {
+                    const isExpanded = expandedRefereeKey === ref.key;
+                    const periodMatches =
+                      ref.periodMatchesList ??
+                      ref.matches.filter((m) => {
+                        const localDate = toJakartaIsoDate(m.startAt);
+                        return localDate >= fromDate && localDate <= toDate;
+                      });
+                    const shownMatches = periodMatches.length > 0 ? periodMatches : ref.matches;
+                    const refPeriodFee = ref.periodFee ?? computeRefereeFee(ref.periodHours);
 
-                        {isExpanded && ref.matches.length > 0 ? (
-                          <div className="mt-3 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                            <p className="font-bold text-slate-700">
-                              Riwayat Pertandingan Dipimpin ({ref.matches.length} terbaru)
-                            </p>
-                            {ref.matches.map((m) => (
-                              <div
-                                key={m.bookingId}
-                                className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-1.5"
-                              >
-                                <div>
-                                  <span className="font-mono font-bold text-slate-900">
-                                    {m.bookingCode}
-                                  </span>{' '}
-                                  · {m.customerName}
-                                  <p className="text-[11px] text-slate-500">
-                                    {formatJakartaSchedule(m.startAt, m.endAt)}
-                                  </p>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <BookingStatusBadge status={m.status} />
-                                  <span className="font-bold text-blue-700">
-                                    {formatHoursText(m.hours)} jam
-                                  </span>
-                                  <span className="font-mono font-bold text-emerald-700">
-                                    {formatIdr(m.fee ?? computeRefereeFee(m.hours))}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
+                    return (
+                      <TableRow key={ref.key} className="align-top">
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+                              <Shield className="size-4" />
+                            </span>
+                            <div>
+                              <p className="font-bold text-slate-900">{ref.refereeName}</p>
+                              <p className="text-[11px] text-slate-500">
+                                Terakhir tugas:{' '}
+                                {ref.lastMatchAt ? formatJakartaDateTime(ref.lastMatchAt) : '-'}
+                              </p>
+                            </div>
                           </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <p className="font-bold text-slate-900">
-                          {formatHoursText(ref.todayHours)} jam
-                        </p>
-                        <p className="text-[11px] font-semibold text-emerald-700">
-                          {formatIdr(ref.todayFee ?? computeRefereeFee(ref.todayHours))} ·{' '}
-                          {ref.todayMatches} laga
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <p className="font-bold text-slate-900">
-                          {formatHoursText(ref.monthHours)} jam
-                        </p>
-                        <p className="text-[11px] font-semibold text-emerald-700">
-                          {formatIdr(ref.monthFee ?? computeRefereeFee(ref.monthHours))} ·{' '}
-                          {ref.monthMatches} laga
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <p className="font-bold text-slate-900">
-                          {formatHoursText(ref.periodHours)} jam
-                        </p>
-                        <p className="text-[11px] font-semibold text-emerald-700">
-                          {formatIdr(ref.periodFee ?? computeRefereeFee(ref.periodHours))} ·{' '}
+
+                          {isExpanded && shownMatches.length > 0 ? (
+                            <div className="mt-3 space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                              <p className="font-bold text-slate-700">
+                                Riwayat Pertandingan Dipimpin ({shownMatches.length} laga pada{' '}
+                                {periodShortLabel})
+                              </p>
+                              {shownMatches.map((m) => (
+                                <div
+                                  key={m.bookingId}
+                                  className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-1.5"
+                                >
+                                  <div>
+                                    <span className="font-mono font-bold text-slate-900">
+                                      {m.bookingCode}
+                                    </span>{' '}
+                                    · {m.customerName}
+                                    <p className="text-[11px] text-slate-500">
+                                      {formatJakartaSchedule(m.startAt, m.endAt)}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <BookingStatusBadge status={m.status} />
+                                    <span className="font-bold text-blue-700">
+                                      {formatHoursText(m.hours)} jam
+                                    </span>
+                                    <span className="font-mono font-bold text-emerald-700">
+                                      {formatIdr(m.fee ?? computeRefereeFee(m.hours))}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-right font-semibold text-slate-700">
                           {ref.periodMatches} laga
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <p className="font-extrabold text-blue-700">
-                          {formatHoursText(ref.totalHours)} jam
-                        </p>
-                        <p className="text-[11px] font-extrabold text-emerald-700">
-                          {formatIdr(ref.totalFee ?? computeRefereeFee(ref.totalHours))}
-                        </p>
-                        <p className="text-[10px] text-slate-500">{ref.totalMatches} laga</p>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setExpandedRefereeKey(isExpanded ? null : ref.key)}
-                        >
-                          {isExpanded ? (
-                            <>
-                              Tutup
-                              <ChevronUp className="ml-1 size-3.5" />
-                            </>
-                          ) : (
-                            <>
-                              Lihat Laga
-                              <ChevronDown className="ml-1 size-3.5" />
-                            </>
-                          )}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <p className="font-extrabold text-blue-700">
+                            {formatHoursText(ref.periodHours)} jam
+                          </p>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <p className="font-extrabold text-emerald-700">
+                            {formatIdr(refPeriodFee)}
+                          </p>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => setExpandedRefereeKey(isExpanded ? null : ref.key)}
+                          >
+                            {isExpanded ? (
+                              <>
+                                Tutup
+                                <ChevronUp className="ml-1 size-3.5" />
+                              </>
+                            ) : (
+                              <>
+                                Lihat Laga
+                                <ChevronDown className="ml-1 size-3.5" />
+                              </>
+                            )}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  <TableRow
+                    data-testid="referee-total-row"
+                    className="bg-slate-50/90 font-extrabold text-slate-900"
+                  >
+                    <TableCell>
+                      Total ({periodShortLabel}) &middot; {filteredReferees.length} Wasit
+                    </TableCell>
+                    <TableCell className="text-right">{displayTotalMatches} laga</TableCell>
+                    <TableCell className="text-right text-blue-800">
+                      {formatHoursText(displayTotalHours)} jam
+                    </TableCell>
+                    <TableCell className="text-right text-emerald-700">
+                      {formatIdr(displayTotalFee)}
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                </>
               )}
             </TableBody>
           </Table>

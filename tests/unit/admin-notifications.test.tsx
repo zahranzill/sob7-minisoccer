@@ -1360,9 +1360,33 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     );
 
     const confirmHeading = screen.getByText('Konfirmasi Pembayaran & Bukti Transfer Pelanggan');
+    const ticketSection = screen.getByTestId('admin-booking-ticket-section');
+    const refereeSection = screen.getByTestId('admin-booking-referee-section');
+    const actionsSection = screen.getByTestId('admin-booking-actions-section');
     const actionsHeading = screen.getByText(`Panel Aksi & Kontrol Kasir (${baseBooking.code})`);
+
+    // Urutan tata letak: Konfirmasi Pembayaran -> Detail Tiket -> Input Wasit -> Tombol Aksi
+    expect(confirmHeading.compareDocumentPosition(ticketSection)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(ticketSection.compareDocumentPosition(refereeSection)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(refereeSection.compareDocumentPosition(actionsSection)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     expect(confirmHeading.compareDocumentPosition(actionsHeading)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    // QR Code dihilangkan dari detail tiket & tombol Unduh E-Ticket berada di dalam header tiket
+    expect(
+      screen.queryByRole('img', { name: new RegExp(`QR E-Ticket Check-in kode ${baseBooking.code}`, 'i') }),
+    ).not.toBeInTheDocument();
+    const headerActions = screen.getByTestId('eticket-header-actions');
+    expect(ticketSection).toContainElement(headerActions);
+    expect(headerActions).toContainElement(
+      screen.getByRole('button', { name: /Unduh Gambar E-Ticket \(PNG\)/i }),
     );
 
     const zoomBtn = screen.getByRole('button', {

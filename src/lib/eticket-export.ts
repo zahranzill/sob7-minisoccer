@@ -1,5 +1,4 @@
 import { getBookingStatusMeta, getPaymentStatusMeta } from '@/lib/labels';
-import { buildDeterministicQrMatrix } from '@/lib/qr-matrix';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
 
 function formatIdr(amount: number): string {
@@ -142,11 +141,12 @@ function getStatusPillPalette(status: BookingPaymentOverview['booking']['status'
 
 /**
  * Menggambar visual kartu E-Ticket SOB.7 Mini Soccer lengkap (logo, header, jadwal,
- * rincian pembayaran, stub kode check-in, dan QR Code) ke HTMLCanvasElement.
+ * rincian pembayaran, catatan booking/kasir bila ada, dan stub kode check-in tanpa QR Code)
+ * ke HTMLCanvasElement.
  */
 export async function renderEticketCanvas(
   booking: BookingPaymentOverview['booking'],
-  options?: { logoSrc?: string; skipImageFetch?: boolean },
+  options?: { logoSrc?: string; skipImageFetch?: boolean; notes?: string[] },
 ): Promise<HTMLCanvasElement | null> {
   if (typeof document === 'undefined') return null;
 
@@ -388,7 +388,7 @@ export async function renderEticketCanvas(
     ctx.fillText(line, leftX + 18, cursorY + 52 + idx * 22);
   });
 
-  // 6. Stub E-Ticket Kanan: Kode Check-in + QR E-Ticket
+  // 6. Stub E-Ticket Kanan: Kode Booking Resmi + Catatan Booking / Kasir (Tanpa QR Code)
   const stubX = stubDividerX + 28;
   const stubW = cardX + cardW - stubX - 28;
   const stubCenterX = stubX + stubW / 2;
@@ -396,68 +396,84 @@ export async function renderEticketCanvas(
   ctx.textAlign = 'center';
   ctx.fillStyle = '#64748b';
   ctx.font = 'bold 14px sans-serif';
-  ctx.fillText('KODE CHECK-IN E-TICKET', stubCenterX, cardY + headerH + 44);
+  ctx.fillText('KODE BOOKING RESMI', stubCenterX, cardY + headerH + 46);
+
+  // Kotak Kode Booking menonjol
+  const codeBoxY = cardY + headerH + 64;
+  const codeBoxH = 88;
+  traceRoundedRect(ctx, stubX, codeBoxY, stubW, codeBoxH, 18);
+  ctx.fillStyle = '#eff6ff';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#93c5fd';
+  ctx.stroke();
 
   ctx.fillStyle = '#1d4ed8';
   ctx.font = 'bold 42px monospace';
-  ctx.fillText(booking.code, stubCenterX, cardY + headerH + 92);
+  ctx.fillText(booking.code, stubCenterX, codeBoxY + 58);
 
-  // Bingkai QR E-Ticket
-  const qrBoxSize = 248;
-  const qrBoxX = stubCenterX - qrBoxSize / 2;
-  const qrBoxY = cardY + headerH + 116;
+  // Catatan Booking / Kasir (jika admin menambahkan catatan) atau Fasilitas Termasuk
+  const cleanNotes = (options?.notes ?? [])
+    .map((n) => n.trim())
+    .filter((n, idx, arr) => Boolean(n) && arr.indexOf(n) === idx);
 
-  traceRoundedRect(ctx, qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 20);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.stroke();
+  let stubCursorY = codeBoxY + codeBoxH + 24;
 
-  const matrix = buildDeterministicQrMatrix(`ETICKET|SOB7|${booking.code}|${booking.id}`);
-  const qrPad = 20;
-  const cellSize = (qrBoxSize - qrPad * 2) / matrix.length;
-  ctx.fillStyle = '#020817';
+  if (cleanNotes.length > 0) {
+    const notesText = cleanNotes.join(' · ');
+    const notesBoxH = 196;
+    traceRoundedRect(ctx, stubX, stubCursorY, stubW, notesBoxH, 16);
+    ctx.fillStyle = '#fffbeb';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#fcd34d';
+    ctx.stroke();
 
-  matrix.forEach((row, rIdx) => {
-    row.forEach((active, cIdx) => {
-      if (!active) return;
-      ctx.fillRect(
-        qrBoxX + qrPad + cIdx * cellSize,
-        qrBoxY + qrPad + rIdx * cellSize,
-        Math.ceil(cellSize),
-        Math.ceil(cellSize),
-      );
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#b45309';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('CATATAN BOOKING / KASIR', stubX + 16, stubCursorY + 28);
+
+    ctx.fillStyle = '#78350f';
+    ctx.font = 'bold 16px sans-serif';
+    const wrappedNotes = wrapTextLines(ctx, notesText, stubW - 32, 6);
+    wrappedNotes.forEach((line, idx) => {
+      ctx.fillText(line, stubX + 16, stubCursorY + 56 + idx * 23);
     });
-  });
 
-  // Emblem SOB.7 di tengah QR E-Ticket
-  const emblemW = 62;
-  const emblemH = 26;
-  traceRoundedRect(
-    ctx,
-    stubCenterX - emblemW / 2,
-    qrBoxY + qrBoxSize / 2 - emblemH / 2,
-    emblemW,
-    emblemH,
-    7,
-  );
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#bfdbfe';
-  ctx.stroke();
+    stubCursorY += notesBoxH + 20;
+    ctx.textAlign = 'center';
+  } else {
+    const perkBoxH = 160;
+    traceRoundedRect(ctx, stubX, stubCursorY, stubW, perkBoxH, 16);
+    ctx.fillStyle = '#ecfdf5';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#a7f3d0';
+    ctx.stroke();
 
-  ctx.fillStyle = '#1d4ed8';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.fillText('SOB.7', stubCenterX, qrBoxY + qrBoxSize / 2 + 5);
+    ctx.fillStyle = '#047857';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('FASILITAS GRATIS TERMASUK', stubCenterX, stubCursorY + 34);
 
-  ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#065f46';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText('Free Wasit Pertandingan', stubCenterX, stubCursorY + 72);
+    ctx.fillText('& Free Minuman 1 Karton', stubCenterX, stubCursorY + 98);
+
+    ctx.fillStyle = '#047857';
+    ctx.font = '13px sans-serif';
+    ctx.fillText(`Kebijakan ${booking.policyVersion}`, stubCenterX, stubCursorY + 134);
+
+    stubCursorY += perkBoxH + 24;
+  }
+
+  ctx.fillStyle = '#334155';
   ctx.font = 'bold 14px sans-serif';
-  ctx.fillText('Tunjukkan QR atau Kode Booking', stubCenterX, qrBoxY + qrBoxSize + 34);
+  ctx.fillText('Sebutkan Kode Booking ini', stubCenterX, Math.min(stubCursorY + 16, cardY + cardH - 48));
   ctx.font = '13px sans-serif';
   ctx.fillStyle = '#64748b';
-  ctx.fillText('kepada petugas kasir saat tiba', stubCenterX, qrBoxY + qrBoxSize + 56);
+  ctx.fillText('kepada petugas kasir saat tiba', stubCenterX, Math.min(stubCursorY + 38, cardY + cardH - 26));
   ctx.textAlign = 'left';
 
   return canvas;
@@ -469,7 +485,7 @@ export async function renderEticketCanvas(
  */
 export async function exportEticketPng(
   booking: BookingPaymentOverview['booking'],
-  options?: { logoSrc?: string; skipImageFetch?: boolean },
+  options?: { logoSrc?: string; skipImageFetch?: boolean; notes?: string[] },
 ): Promise<boolean> {
   const canvas = await renderEticketCanvas(booking, options);
   if (!canvas) return false;

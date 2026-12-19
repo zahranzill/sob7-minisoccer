@@ -14,7 +14,6 @@ import {
   FileText,
   ImageIcon,
   Printer,
-  QrCode,
   Share2,
   Ticket,
 } from 'lucide-react';
@@ -22,7 +21,6 @@ import { toast } from 'sonner';
 import { exportEticketPng, renderEticketCanvas } from '@/lib/eticket-export';
 import { getBookingStatusMeta, getPaymentStatusMeta, getPaymentTypeLabel } from '@/lib/labels';
 import { resolveBookingProofState } from '@/lib/payment-proof-status';
-import { buildDeterministicQrMatrix } from '@/lib/qr-matrix';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
 import { Button } from '@/components/ui/button';
 import {
@@ -75,34 +73,33 @@ export function BookingReceiptCard({
   overview,
   payError,
   showImagePreview = true,
+  extraNotes,
 }: {
   overview: BookingPaymentOverview;
   payError?: string | null;
   showImagePreview?: boolean;
+  extraNotes?: string[];
 }) {
   const [exporting, setExporting] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [eticketPreviewUrl, setEticketPreviewUrl] = useState<string | null>(null);
   const { booking, payments, activePendingPayment } = overview;
-  const ticketNotes = payments
-    .map((p) => p.cashierNotes?.trim())
-    .filter((v, idx, arr): v is string => Boolean(v) && arr.indexOf(v) === idx);
+  const ticketNotes = useMemo(
+    () =>
+      [...payments.map((p) => p.cashierNotes?.trim()), ...(extraNotes ?? []).map((n) => n.trim())]
+        .filter((v, idx, arr): v is string => Boolean(v) && arr.indexOf(v) === idx),
+    [payments, extraNotes],
+  );
   const { unresolvedRejectedProof } = resolveBookingProofState(
     booking,
     payments,
     activePendingPayment,
   );
 
-  const qrMatrix = useMemo(
-    () => buildDeterministicQrMatrix(`ETICKET|SOB7|${booking.code}|${booking.id}`),
-    [booking.code, booking.id],
-  );
-  const qrSize = qrMatrix.length;
-
   useEffect(() => {
     if (!showImagePreview) return;
     let cancelled = false;
-    void renderEticketCanvas(booking).then((canvas) => {
+    void renderEticketCanvas(booking, { notes: ticketNotes }).then((canvas) => {
       if (cancelled || !canvas) return;
       try {
         const dataUrl = canvas.toDataURL('image/png');
@@ -116,7 +113,7 @@ export function BookingReceiptCard({
     return () => {
       cancelled = true;
     };
-  }, [booking, showImagePreview]);
+  }, [booking, showImagePreview, ticketNotes]);
 
   const statusText = `${getBookingStatusMeta(booking.status).label} (${
     getPaymentStatusMeta(booking.paymentStatus).label
@@ -137,7 +134,7 @@ export function BookingReceiptCard({
   async function handleSaveImage() {
     setExporting(true);
     try {
-      const ok = await exportEticketPng(booking);
+      const ok = await exportEticketPng(booking, { notes: ticketNotes });
       if (!ok) {
         toast.error('Browser tidak mendukung pembuatan gambar E-Ticket.');
         return;
@@ -266,9 +263,48 @@ export function BookingReceiptCard({
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 print:text-slate-900">
-              <BookingStatusBadge status={booking.status} />
-              <PaymentStatusBadge status={booking.paymentStatus} />
+            <div className="flex flex-col items-start gap-2.5 sm:items-end print:text-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <BookingStatusBadge status={booking.status} />
+                <PaymentStatusBadge status={booking.paymentStatus} />
+              </div>
+              <div
+                data-testid="eticket-header-actions"
+                className="flex flex-wrap items-center gap-2 print:hidden"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9 rounded-xl bg-white px-3.5 text-xs font-extrabold text-blue-900 shadow-sm hover:bg-sky-50"
+                  onClick={() => {
+                    void handleSaveImage();
+                  }}
+                  disabled={exporting}
+                >
+                  <Download className="mr-1.5 size-3.5 text-blue-700" />
+                  {exporting ? 'Menyiapkan E-Ticket...' : 'Unduh Gambar E-Ticket (PNG)'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-9 rounded-xl border-white/25 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
+                  onClick={handleSavePdf}
+                >
+                  <Printer className="mr-1.5 size-3.5" />
+                  Cetak / PDF
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-9 rounded-xl border-white/25 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
+                  onClick={handleShare}
+                >
+                  <Share2 className="mr-1.5 size-3.5" />
+                  Bagikan
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -301,9 +337,9 @@ export function BookingReceiptCard({
             </div>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-[1fr_240px]">
+          <div className="space-y-6">
             <div>
-              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
                   <dt className="text-xs text-slate-500">Pemesan</dt>
                   <dd className="mt-0.5 font-bold text-slate-900">{booking.customerName}</dd>
@@ -313,6 +349,12 @@ export function BookingReceiptCard({
                   <dt className="text-xs text-slate-500">Jadwal Bermain</dt>
                   <dd className="mt-0.5 font-bold text-slate-900">
                     {formatJakartaSchedule(booking.startAt, booking.endAt)}
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
+                  <dt className="text-xs text-slate-500">Ketentuan yang Disetujui</dt>
+                  <dd className="mt-0.5 font-semibold text-slate-800">
+                    Versi {booking.policyVersion}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
@@ -339,14 +381,11 @@ export function BookingReceiptCard({
                     </dd>
                   ) : null}
                 </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
-                  <dt className="text-xs text-slate-500">Ketentuan yang Disetujui</dt>
-                  <dd className="mt-0.5 font-semibold text-slate-800">
-                    Versi {booking.policyVersion}
-                  </dd>
-                </div>
                 {ticketNotes.length > 0 ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/75 p-3.5 sm:col-span-2">
+                  <div
+                    data-testid="eticket-cashier-notes"
+                    className="rounded-xl border border-amber-200 bg-amber-50/75 p-3.5 sm:col-span-2 lg:col-span-3"
+                  >
                     <dt className="text-xs font-bold text-amber-900">Catatan Booking / Kasir</dt>
                     <dd className="mt-0.5 text-sm font-medium text-amber-950">
                       {ticketNotes.join(' · ')}
@@ -453,51 +492,6 @@ export function BookingReceiptCard({
                 )}
               </div>
             </div>
-
-            {/* Stub Pass QR E-Ticket Check-in */}
-            <aside className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-blue-200 bg-gradient-to-b from-blue-50/60 to-white p-4 text-center dark:border-blue-500/35 dark:from-blue-950/40 dark:to-slate-900 print:border-slate-300 print:bg-white">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-100/80 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-800">
-                <QrCode className="size-3" />
-                Kartu Check-in E-Ticket
-              </div>
-
-              <div className="sob7-keep-light relative mt-3 rounded-2xl border border-blue-100 bg-white p-2.5 shadow-sm">
-                <svg
-                  viewBox={`0 0 ${qrSize} ${qrSize}`}
-                  className="h-36 w-36 text-slate-950"
-                  role="img"
-                  aria-label={`QR E-Ticket Check-in kode ${booking.code}`}
-                >
-                  <rect width={qrSize} height={qrSize} fill="#ffffff" rx={1} />
-                  {qrMatrix.map((row, rIdx) =>
-                    row.map((active, cIdx) =>
-                      active ? (
-                        <rect
-                          key={`${rIdx}-${cIdx}`}
-                          x={cIdx}
-                          y={rIdx}
-                          width={1}
-                          height={1}
-                          fill="currentColor"
-                        />
-                      ) : null,
-                    ),
-                  )}
-                </svg>
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-black tracking-wider text-blue-700 shadow-xs">
-                    SOB.7
-                  </div>
-                </div>
-              </div>
-
-              <p className="mt-3 font-mono text-lg font-black tracking-wider text-blue-700">
-                {booking.code}
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                Tunjukkan QR atau kode booking ini ke petugas kasir saat tiba di arena.
-              </p>
-            </aside>
           </div>
         </div>
       </div>
@@ -532,40 +526,6 @@ export function BookingReceiptCard({
           </div>
         </div>
       ) : null}
-
-      <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:gap-3 print:hidden">
-        <Button
-          type="button"
-          className="h-10 w-full rounded-xl bg-blue-600 font-bold text-white hover:bg-blue-700 sm:w-auto"
-          onClick={() => {
-            void handleSaveImage();
-          }}
-          disabled={exporting}
-        >
-          <Download className="mr-1.5 size-4" />
-          {exporting ? 'Menyiapkan E-Ticket...' : 'Unduh Gambar E-Ticket (PNG)'}
-        </Button>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 w-full rounded-xl sm:w-auto"
-            onClick={handleSavePdf}
-          >
-            <Printer className="mr-1.5 size-4" />
-            Simpan PDF / Cetak
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 w-full rounded-xl sm:w-auto"
-            onClick={handleShare}
-          >
-            <Share2 className="mr-1.5 size-4" />
-            Bagikan
-          </Button>
-        </div>
-      </div>
     </motion.div>
   );
 }

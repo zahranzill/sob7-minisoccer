@@ -1090,7 +1090,7 @@ describe('BookingReceiptCard & E-Ticket Export PNG', () => {
     return { ctx, texts, rects };
   }
 
-  it('menampilkan kartu E-Ticket dengan QR Check-in, kode booking, dan pratinjau gambar siap unduh', async () => {
+  it('menampilkan kartu E-Ticket tanpa QR Code, tombol unduh di header dekat status, dan pratinjau gambar siap unduh', async () => {
     const { ctx } = createFakeCanvasContext();
     const getContextSpy = vi
       .spyOn(HTMLCanvasElement.prototype, 'getContext')
@@ -1102,15 +1102,24 @@ describe('BookingReceiptCard & E-Ticket Export PNG', () => {
       );
 
     try {
-      render(<BookingReceiptCard overview={sampleOverview} />);
+      render(
+        <BookingReceiptCard
+          overview={sampleOverview}
+          extraNotes={['Booking di tempat: minta 2 rompi cadangan']}
+        />,
+      );
 
       expect(
-        screen.getByRole('img', { name: /QR E-Ticket Check-in kode TIX777/i }),
-      ).toBeInTheDocument();
-      expect(screen.getAllByText('TIX777').length).toBeGreaterThanOrEqual(2);
-      expect(
-        screen.getByRole('button', { name: /Unduh Gambar E-Ticket \(PNG\)/i }),
-      ).toBeInTheDocument();
+        screen.queryByRole('img', { name: /QR E-Ticket Check-in kode TIX777/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.getAllByText('TIX777').length).toBeGreaterThanOrEqual(1);
+
+      const headerActions = screen.getByTestId('eticket-header-actions');
+      const downloadBtn = screen.getByRole('button', { name: /Unduh Gambar E-Ticket \(PNG\)/i });
+      expect(headerActions).toContainElement(downloadBtn);
+
+      const notesBox = screen.getByTestId('eticket-cashier-notes');
+      expect(notesBox).toHaveTextContent('Booking di tempat: minta 2 rompi cadangan');
 
       await waitFor(
         () => {
@@ -1127,7 +1136,7 @@ describe('BookingReceiptCard & E-Ticket Export PNG', () => {
     }
   });
 
-  it('menggambar E-Ticket lengkap (header, rincian, QR matrix) dan mengunduh blob PNG saat diekspor', async () => {
+  it('menggambar E-Ticket PNG tanpa QR Code dengan catatan booking/kasir dan mengunduh blob PNG saat diekspor', async () => {
     const { ctx, texts, rects } = createFakeCanvasContext();
     const getContextSpy = vi
       .spyOn(HTMLCanvasElement.prototype, 'getContext')
@@ -1148,15 +1157,23 @@ describe('BookingReceiptCard & E-Ticket Export PNG', () => {
       .mockImplementation(() => {});
 
     try {
-      const canvas = await renderEticketCanvas(sampleOverview.booking, { skipImageFetch: true });
+      const canvas = await renderEticketCanvas(sampleOverview.booking, {
+        skipImageFetch: true,
+        notes: ['Booking di tempat: minta 2 rompi cadangan'],
+      });
       expect(canvas).not.toBeNull();
       expect(texts).toContain('SOB.7 MINI SOCCER');
       expect(texts).toContain('TIX777');
       expect(texts).toContain('Tim Garuda Jaya');
-      // 1 fillRect background studio + 100+ sel modul QR E-Ticket 21x21
-      expect(rects.length).toBeGreaterThan(100);
+      expect(texts).toContain('CATATAN BOOKING / KASIR');
+      expect(texts.join(' ')).toContain('Booking di tempat: minta 2 rompi cadangan');
+      // Tidak menggambar modul QR Code matrix lagi (hanya background canvas)
+      expect(rects.length).toBeLessThan(10);
 
-      const exported = await exportEticketPng(sampleOverview.booking, { skipImageFetch: true });
+      const exported = await exportEticketPng(sampleOverview.booking, {
+        skipImageFetch: true,
+        notes: ['Booking di tempat: minta 2 rompi cadangan'],
+      });
       expect(exported).toBe(true);
       expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
       expect(anchorClickSpy).toHaveBeenCalledTimes(1);

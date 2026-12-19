@@ -114,6 +114,7 @@ export interface RefereeWorkloadItem {
   totalFee?: number;
   lastMatchAt: string | null;
   matches: RefereeMatchSummaryItem[];
+  periodMatchesList?: RefereeMatchSummaryItem[];
 }
 
 export interface UnassignedRefereeBookingItem {
@@ -143,6 +144,8 @@ export interface RefereeWorkloadSummary {
     periodHours: number;
     periodMatches: number;
     periodFee?: number;
+    periodRefereesCount?: number;
+    periodUnassignedCount?: number;
     unassignedCount: number;
   };
   referees: RefereeWorkloadItem[];
@@ -447,11 +450,13 @@ export function computeRefereeWorkload(params: {
     totalMatches: number;
     lastMatchAtMs: number;
     matches: RefereeMatchSummaryItem[];
+    periodMatchesList: RefereeMatchSummaryItem[];
   }
 
   const knownNameMap = new Map<string, { name: string; count: number; latestMs: number }>();
   const refMap = new Map<string, Acc>();
   const unassignedBookings: UnassignedRefereeBookingItem[] = [];
+  let periodUnassignedCount = 0;
 
   let todayHoursTotal = 0;
   let todayMatchesTotal = 0;
@@ -499,6 +504,9 @@ export function computeRefereeWorkload(params: {
     }
 
     if (!normalizedName) {
+      if (startMs >= periodStartMs && startMs < periodEndMs) {
+        periodUnassignedCount += 1;
+      }
       unassignedBookings.push({
         bookingId: booking.id,
         bookingCode: booking.code,
@@ -527,6 +535,7 @@ export function computeRefereeWorkload(params: {
         totalMatches: 0,
         lastMatchAtMs: 0,
         matches: [],
+        periodMatchesList: [],
       };
       refMap.set(key, acc);
     }
@@ -553,19 +562,7 @@ export function computeRefereeWorkload(params: {
       monthMatchesTotal += 1;
     }
 
-    if (startMs >= periodStartMs && startMs < periodEndMs) {
-      acc.periodHours += hours;
-      acc.periodMatches += 1;
-      periodHoursTotal += hours;
-      periodMatchesTotal += 1;
-    }
-
-    if (endMs >= acc.lastMatchAtMs) {
-      acc.lastMatchAtMs = endMs;
-      acc.refereeName = normalizedName;
-    }
-
-    acc.matches.push({
+    const matchEntry: RefereeMatchSummaryItem = {
       bookingId: booking.id,
       bookingCode: booking.code,
       customerName: booking.customerName,
@@ -574,7 +571,22 @@ export function computeRefereeWorkload(params: {
       hours,
       fee: computeRefereeFee(hours),
       status: booking.status,
-    });
+    };
+
+    if (startMs >= periodStartMs && startMs < periodEndMs) {
+      acc.periodHours += hours;
+      acc.periodMatches += 1;
+      periodHoursTotal += hours;
+      periodMatchesTotal += 1;
+      acc.periodMatchesList.push(matchEntry);
+    }
+
+    if (endMs >= acc.lastMatchAtMs) {
+      acc.lastMatchAtMs = endMs;
+      acc.refereeName = normalizedName;
+    }
+
+    acc.matches.push(matchEntry);
   }
 
   const referees: RefereeWorkloadItem[] = Array.from(refMap.values())
@@ -602,6 +614,9 @@ export function computeRefereeWorkload(params: {
         matches: acc.matches
           .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime())
           .slice(0, 15),
+        periodMatchesList: acc.periodMatchesList.sort(
+          (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime(),
+        ),
       };
     })
     .sort((a, b) => {
@@ -641,6 +656,8 @@ export function computeRefereeWorkload(params: {
       periodHours: roundedPeriodHours,
       periodMatches: periodMatchesTotal,
       periodFee: computeRefereeFee(roundedPeriodHours),
+      periodRefereesCount: referees.filter((r) => r.periodMatches > 0 || r.periodHours > 0).length,
+      periodUnassignedCount,
       unassignedCount: unassignedBookings.length,
     },
     referees,

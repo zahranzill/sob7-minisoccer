@@ -987,16 +987,26 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     );
     expect(screen.getByText('Rekap Jam Kerja & Upah Wasit')).toBeInTheDocument();
     expect(screen.getByText(/Tarif Rp\s*30\.000 \/ jam/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Filter Harian \(Per Tanggal\)/i)).toHaveValue('2026-12-04');
-    expect(screen.getByRole('button', { name: /Terapkan Harian/i })).toBeInTheDocument();
+    const periodSelect = screen.getByLabelText(/Periode Jam Kerja/i) as HTMLSelectElement;
+    expect(periodSelect.value).toBe('range');
+    expect(screen.getByLabelText(/Dari Tanggal/i)).toHaveValue('2026-12-01');
+    expect(screen.getByLabelText(/Sampai Tanggal/i)).toHaveValue('2026-12-04');
+    expect(screen.getByRole('button', { name: /Tampilkan/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Hari Ini \(2026-12-04\)/i })).toHaveAttribute(
       'href',
-      '/admin/wasit?date=2026-12-04',
+      '/admin/wasit?mode=daily&date=2026-12-04',
     );
-    expect(screen.getByRole('link', { name: /30 Hari Terakhir/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Rekap 1 Bulan \(2026-12\)/i })).toHaveAttribute(
       'href',
-      '/admin/wasit',
+      '/admin/wasit?mode=monthly&month=2026-12',
     );
+
+    // Beralih dropdown ke Harian dan Bulanan (1 Bulan)
+    fireEvent.change(periodSelect, { target: { value: 'daily' } });
+    expect(screen.getByLabelText(/^Tanggal$/i)).toHaveValue('2026-12-04');
+    fireEvent.change(periodSelect, { target: { value: 'monthly' } });
+    expect(screen.getByLabelText(/^Bulan$/i)).toHaveValue('2026-12');
+
     const refPdfLink = screen.getByRole('link', { name: /Ekspor PDF/i });
     expect(refPdfLink).toHaveAttribute(
       'href',
@@ -1013,16 +1023,58 @@ describe('UI Input Wasit & Panel Pemeliharaan Admin + Owner', () => {
     expect(screen.getByText('MTC001')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*60\.000/).length).toBeGreaterThanOrEqual(1);
 
+    // Filter harian menampilkan total jam & upah sesuai hari itu saja (mis. 1 jam -> Rp 30.000, bukan 26 jam all-time)
     cleanup();
+    const dailyOnlyOneHourOverview: FieldAndRefereeOverview = {
+      ...sampleOverview,
+      fromDate: '2026-12-04',
+      toDate: '2026-12-04',
+      refereeSummary: {
+        ...sampleOverview.refereeSummary,
+        todayHours: 1,
+        todayMatches: 1,
+        todayFee: 30_000,
+        periodHours: 1,
+        periodMatches: 1,
+        periodFee: 30_000,
+        totalHoursAllTime: 26,
+        totalMatchesAllTime: 13,
+        totalFeeAllTime: 780_000,
+      },
+      referees: [
+        {
+          ...sampleOverview.referees[0]!,
+          todayHours: 1,
+          todayMatches: 1,
+          todayFee: 30_000,
+          periodHours: 1,
+          periodMatches: 1,
+          periodFee: 30_000,
+          totalHours: 26,
+          totalMatches: 13,
+          totalFee: 780_000,
+        },
+      ],
+    };
     render(
       <RefereeWorkloadPanel
-        overview={sampleOverview}
+        overview={dailyOnlyOneHourOverview}
         fromDate="2026-12-04"
         toDate="2026-12-04"
         todayDate="2026-12-04"
+        periodMode="daily"
+        selectedDate="2026-12-04"
       />,
     );
-    expect(screen.getByText('Filter Harian (Hari Ini): 2026-12-04')).toBeInTheDocument();
+    expect(screen.getByTestId('referee-period-badge')).toHaveTextContent(
+      'Filter Harian (Hari Ini): 2026-12-04',
+    );
+    expect(screen.getByTestId('referee-kpi-hours')).toHaveTextContent('1 jam');
+    expect(screen.getByTestId('referee-kpi-fee')).toHaveTextContent(/Rp\s*30\.000/);
+    expect(screen.getByTestId('referee-total-row')).toHaveTextContent('1 jam');
+    expect(screen.getByTestId('referee-total-row')).toHaveTextContent(/Rp\s*30\.000/);
+    expect(screen.queryByText(/26 jam/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/780\.000/)).not.toBeInTheDocument();
   });
 
   it('menyediakan tombol Tidak Pakai Wasit di daftar booking belum diisi wasit pada panel Wasit', async () => {
