@@ -1676,6 +1676,36 @@ describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {
                 createdAt: '2026-12-01T10:00:00Z',
               },
             },
+            {
+              hour: 15,
+              startIso: '2026-12-02T08:00:00Z',
+              endIso: '2026-12-02T09:00:00Z',
+              label: '15:00 - 16:00',
+              status: 'BOOKED',
+              pricePerHour: 450_000,
+              isPeak: false,
+              booking: {
+                id: 'b-cal-2',
+                code: 'CAL200',
+                status: 'COMPLETED',
+                paymentStatus: 'PAID',
+                source: 'offline',
+                userId: null,
+                customerName: 'Tim Selesai FC',
+                customerPhone: '+6281234567801',
+                startAt: '2026-12-02T08:00:00Z',
+                endAt: '2026-12-02T09:00:00Z',
+                totalAmount: 450_000,
+                paidAmount: 450_000,
+                remainingAmount: 0,
+                plannedPayAmount: 450_000,
+                expiresAt: null,
+                needsAdminReview: false,
+                reviewNote: null,
+                policyVersion: 'v1',
+                createdAt: '2026-12-01T11:00:00Z',
+              },
+            },
           ],
         },
       ],
@@ -1684,9 +1714,25 @@ describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {
     render(<AdminScheduleCalendar schedule={schedule} todayDate="2026-12-02" />);
     expect(screen.getByTestId('schedule-summary-strip')).toBeInTheDocument();
     expect(screen.getByText(/Sesi Pagi \(06:00 – 11:00 WIB\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sesi Siang & Sore \(12:00 – 17:00 WIB\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Sesi Malam \/ Lampu \(18:00 – 24:00 WIB\)/i)).toBeInTheDocument();
     expect(screen.getByText('Tim Malam FC')).toBeInTheDocument();
     expect(screen.getByText('CAL100')).toBeInTheDocument();
+    expect(screen.getByText('Tim Selesai FC')).toBeInTheDocument();
+
+    // Warna pembeda jelas antara Masih Kosong, Terkonfirmasi, dan Selesai
+    const emptySlotBtn = screen.getByRole('button', { name: /08:00 - 09:00/i });
+    const confirmedSlotBtn = screen.getByRole('button', { name: /19:00 - 20:00/i });
+    const completedSlotBtn = screen.getByRole('button', { name: /15:00 - 16:00/i });
+    expect(emptySlotBtn).toHaveAttribute('data-slot-visual-state', 'available');
+    expect(emptySlotBtn.className).toContain('bg-white');
+    expect(emptySlotBtn.className).toContain('border-l-emerald-500');
+    expect(confirmedSlotBtn).toHaveAttribute('data-slot-visual-state', 'confirmed');
+    expect(confirmedSlotBtn.className).toContain('bg-blue-100/75');
+    expect(confirmedSlotBtn.className).toContain('border-l-blue-600');
+    expect(completedSlotBtn).toHaveAttribute('data-slot-visual-state', 'completed');
+    expect(completedSlotBtn.className).toContain('bg-slate-100/95');
+    expect(completedSlotBtn.className).toContain('border-l-slate-500');
   });
 });
 

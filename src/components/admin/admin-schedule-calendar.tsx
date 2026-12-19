@@ -173,6 +173,8 @@ export function AdminScheduleCalendar({
         } else if (slot.booking) {
           if (slot.booking.status === 'PENDING_PAYMENT') {
             acc.pending += 1;
+          } else if (slot.booking.status === 'COMPLETED') {
+            acc.completed += 1;
           } else {
             acc.booked += 1;
           }
@@ -182,7 +184,7 @@ export function AdminScheduleCalendar({
       }
       return acc;
     },
-    { available: 0, booked: 0, pending: 0, blackout: 0 },
+    { available: 0, booked: 0, completed: 0, pending: 0, blackout: 0 },
   );
 
   function navigateTo(nextMode: 'day' | 'week', nextDate: string) {
@@ -196,21 +198,45 @@ export function AdminScheduleCalendar({
   function renderSlotButton(dateIso: string, slot: AdminScheduleSlot, compact: boolean) {
     const isBooked = Boolean(slot.booking);
     const isBlackout = Boolean(slot.blackout);
-    const isPendingBooking = isBooked && slot.booking?.status === 'PENDING_PAYMENT';
+    const bookingStatus = slot.booking?.status;
+    const isPendingBooking = isBooked && bookingStatus === 'PENDING_PAYMENT';
+    const isCompletedBooking = isBooked && bookingStatus === 'COMPLETED';
+    const isCheckedInBooking = isBooked && bookingStatus === 'CHECKED_IN';
+    const isConfirmedBooking = isBooked && !isPendingBooking && !isCompletedBooking && !isCheckedInBooking;
     const isAvailable = !isBooked && !isBlackout && slot.status === 'AVAILABLE';
 
+    const visualState = isBlackout
+      ? 'blackout'
+      : isPendingBooking
+        ? 'pending'
+        : isCompletedBooking
+          ? 'completed'
+          : isCheckedInBooking
+            ? 'checked_in'
+            : isConfirmedBooking
+              ? 'confirmed'
+              : isAvailable
+                ? 'available'
+                : 'unavailable';
+
     let cardStyle =
-      'border-emerald-200 border-l-emerald-500 bg-gradient-to-br from-emerald-50/80 via-white to-white text-emerald-950 hover:border-blue-400 hover:border-l-blue-600 hover:bg-blue-50/40 hover:shadow-md';
+      'border-emerald-300 border-l-emerald-500 bg-white text-emerald-950 hover:border-emerald-500 hover:bg-emerald-50/70 hover:shadow-md';
 
     if (isBlackout) {
       cardStyle =
-        'border-slate-300 border-l-slate-600 bg-slate-100/90 text-slate-800 hover:border-slate-400 hover:bg-slate-200/80';
+        'border-rose-300 border-l-rose-600 bg-rose-100/75 text-rose-950 hover:border-rose-400 hover:bg-rose-100';
     } else if (isPendingBooking) {
       cardStyle =
-        'border-amber-300 border-l-amber-500 bg-gradient-to-br from-amber-50/90 via-white to-amber-50/40 text-amber-950 hover:border-amber-400 hover:shadow-md';
+        'border-amber-300 border-l-amber-500 bg-amber-100/75 text-amber-950 hover:border-amber-400 hover:bg-amber-100 hover:shadow-md';
+    } else if (isCompletedBooking) {
+      cardStyle =
+        'border-slate-300 border-l-slate-500 bg-slate-100/95 text-slate-700 hover:border-slate-400 hover:bg-slate-200/75';
+    } else if (isCheckedInBooking) {
+      cardStyle =
+        'border-violet-300 border-l-violet-600 bg-violet-100/75 text-violet-950 hover:border-violet-400 hover:bg-violet-100 hover:shadow-md';
     } else if (isBooked) {
       cardStyle =
-        'border-blue-200 border-l-blue-600 bg-gradient-to-br from-blue-50/85 via-white to-sky-50/40 text-blue-950 hover:border-blue-400 hover:shadow-md';
+        'border-blue-300 border-l-blue-600 bg-blue-100/75 text-blue-950 hover:border-blue-400 hover:bg-blue-100 hover:shadow-md';
     } else if (slot.status === 'UNAVAILABLE') {
       cardStyle =
         'border-dashed border-slate-200 border-l-slate-300 bg-slate-50/80 text-slate-400 cursor-not-allowed';
@@ -220,6 +246,7 @@ export function AdminScheduleCalendar({
       <button
         key={`${dateIso}-${slot.hour}`}
         type="button"
+        data-slot-visual-state={visualState}
         disabled={!isBooked && !isBlackout && slot.status === 'UNAVAILABLE'}
         onClick={() => {
           if (isBlackout) {
@@ -243,14 +270,18 @@ export function AdminScheduleCalendar({
             className={cn(
               'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums',
               isAvailable
-                ? 'bg-emerald-100/90 text-emerald-900'
+                ? 'bg-emerald-100 text-emerald-900'
                 : isPendingBooking
-                  ? 'bg-amber-100 text-amber-900'
-                  : isBooked
-                    ? 'bg-blue-100 text-blue-900'
-                    : isBlackout
-                      ? 'bg-slate-200 text-slate-800'
-                      : 'bg-slate-100 text-slate-400',
+                  ? 'bg-amber-500 text-white'
+                  : isCompletedBooking
+                    ? 'bg-slate-600 text-white'
+                    : isCheckedInBooking
+                      ? 'bg-violet-600 text-white'
+                      : isBooked
+                        ? 'bg-blue-600 text-white'
+                        : isBlackout
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-slate-100 text-slate-400',
             )}
           >
             <Clock className="size-3 shrink-0" />
@@ -264,21 +295,25 @@ export function AdminScheduleCalendar({
                 className={cn(
                   'text-[10px] font-bold',
                   isPendingBooking
-                    ? 'border-amber-300 bg-amber-100/80 text-amber-900'
-                    : 'border-blue-300 bg-blue-100/80 text-blue-900',
+                    ? 'border-amber-400 bg-white/90 text-amber-900'
+                    : isCompletedBooking
+                      ? 'border-slate-300 bg-white/90 text-slate-700'
+                      : isCheckedInBooking
+                        ? 'border-violet-300 bg-white/90 text-violet-900'
+                        : 'border-blue-300 bg-white/90 text-blue-900',
                 )}
               >
                 {getBookingStatusMeta(slot.booking.status).label}
               </Badge>
             ) : isBlackout ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
                 <Lock className="size-3" />
                 Diblokir
               </span>
             ) : isAvailable ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200">
                 {slot.isPeak ? <Sparkles className="size-2.5 text-amber-600" /> : null}
-                {slot.isPeak ? 'Tersedia · Malam' : 'Tersedia'}
+                {slot.isPeak ? 'Kosong · Malam' : 'Kosong'}
               </span>
             ) : (
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
@@ -286,27 +321,49 @@ export function AdminScheduleCalendar({
               </span>
             )
           ) : isBlackout ? (
-            <Lock className="size-3.5 shrink-0 text-slate-600" />
+            <Lock className="size-3.5 shrink-0 text-rose-700" />
+          ) : isCompletedBooking ? (
+            <CheckCircle2 className="size-3.5 shrink-0 text-slate-500" />
           ) : null}
         </div>
 
         {isBlackout ? (
           <div className="mt-2 space-y-0.5">
-            <p className="truncate text-xs font-bold text-slate-900">
+            <p className="truncate text-xs font-bold text-rose-950">
               Diblokir: {slot.blackout!.reason}
             </p>
             {!compact ? (
-              <p className="text-[11px] text-slate-500">Klik untuk melihat atau membuka blokir</p>
+              <p className="text-[11px] text-rose-800/80">
+                Klik untuk melihat atau membuka blokir
+              </p>
             ) : null}
           </div>
         ) : isBooked && slot.booking ? (
           <div className="mt-2 space-y-1">
-            <p className="flex items-center gap-1.5 truncate text-xs font-extrabold text-slate-900">
-              <User className="size-3.5 shrink-0 text-blue-600" />
+            <p
+              className={cn(
+                'flex items-center gap-1.5 truncate text-xs font-extrabold',
+                isCompletedBooking ? 'text-slate-700' : 'text-slate-900',
+              )}
+            >
+              {isCompletedBooking ? (
+                <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+              ) : (
+                <User
+                  className={cn(
+                    'size-3.5 shrink-0',
+                    isPendingBooking
+                      ? 'text-amber-700'
+                      : isCheckedInBooking
+                        ? 'text-violet-700'
+                        : 'text-blue-700',
+                  )}
+                />
+              )}
               <span className="truncate">{slot.booking.customerName}</span>
             </p>
             <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-              <span className="rounded bg-white/90 px-1.5 py-0.5 font-mono font-bold text-slate-800 ring-1 ring-slate-200">
+              <span className="rounded bg-white/90 px-1.5 py-0.5 font-mono font-bold text-slate-800 ring-1 ring-slate-200/80">
                 {slot.booking.code}
               </span>
               {!compact ? (
@@ -338,13 +395,13 @@ export function AdminScheduleCalendar({
                 ) : null}
               </p>
               {!compact ? (
-                <p className="mt-0.5 text-[11px] text-slate-500 group-hover:text-blue-700">
+                <p className="mt-0.5 text-[11px] text-slate-500 group-hover:text-emerald-800">
                   Klik untuk booking kasir / blokir slot
                 </p>
               ) : null}
             </div>
             {!compact ? (
-              <span className="rounded-lg bg-emerald-600/10 px-2 py-1 text-[10px] font-bold text-emerald-800 transition group-hover:bg-blue-600 group-hover:text-white">
+              <span className="rounded-lg bg-emerald-600/10 px-2 py-1 text-[10px] font-bold text-emerald-800 transition group-hover:bg-emerald-600 group-hover:text-white">
                 Kelola
               </span>
             ) : null}
@@ -363,26 +420,26 @@ export function AdminScheduleCalendar({
       {/* Ringkasan Cepat Slot Hari / Minggu Dipilih */}
       <div
         data-testid="schedule-summary-strip"
-        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
       >
-        <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 shadow-xs">
+        <div className="rounded-2xl border border-emerald-300 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-slate-600">Slot Tersedia</p>
+            <p className="text-xs font-semibold text-slate-600">Masih Kosong</p>
             <span className="flex size-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <CheckCircle2 className="size-4" />
+              <Sparkles className="size-4" />
             </span>
           </div>
           <p className="mt-2 font-display text-2xl font-black text-emerald-800">
             {slotStats.available}{' '}
             <span className="text-sm font-semibold text-slate-500">slot</span>
           </p>
-          <p className="mt-0.5 text-xs text-slate-600">Siap dipesan atau diblokir</p>
+          <p className="mt-0.5 text-xs text-slate-600">Putih aksen hijau · siap dipesan</p>
         </div>
 
-        <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4 shadow-xs">
+        <div className="rounded-2xl border border-blue-300 bg-blue-50/75 p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-slate-600">Terkonfirmasi / Main</p>
-            <span className="flex size-8 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-blue-600 text-white">
               <Calendar className="size-4" />
             </span>
           </div>
@@ -390,13 +447,27 @@ export function AdminScheduleCalendar({
             {slotStats.booked}{' '}
             <span className="text-sm font-semibold text-slate-500">slot</span>
           </p>
-          <p className="mt-0.5 text-xs text-slate-600">Sudah dipesan &amp; aktif</p>
+          <p className="mt-0.5 text-xs text-slate-600">Biru (Terkonfirmasi) / Ungu (Check-in)</p>
         </div>
 
-        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-300 bg-slate-100/90 p-4 shadow-xs">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-slate-600">Selesai Main</p>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-slate-600 text-white">
+              <CheckCircle2 className="size-4" />
+            </span>
+          </div>
+          <p className="mt-2 font-display text-2xl font-black text-slate-800">
+            {slotStats.completed}{' '}
+            <span className="text-sm font-semibold text-slate-500">slot</span>
+          </p>
+          <p className="mt-0.5 text-xs text-slate-600">Abu-abu · pertandingan selesai</p>
+        </div>
+
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-slate-600">Menunggu Bayar</p>
-            <span className="flex size-8 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-amber-500 text-white">
               <Clock className="size-4" />
             </span>
           </div>
@@ -404,21 +475,21 @@ export function AdminScheduleCalendar({
             {slotStats.pending}{' '}
             <span className="text-sm font-semibold text-slate-500">slot</span>
           </p>
-          <p className="mt-0.5 text-xs text-slate-600">Hold sementara menunggu bukti bayar</p>
+          <p className="mt-0.5 text-xs text-slate-600">Kuning · menunggu konfirmasi bayar</p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-xs">
+        <div className="rounded-2xl border border-rose-300 bg-rose-50/75 p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-slate-600">Slot Diblokir</p>
-            <span className="flex size-8 items-center justify-center rounded-xl bg-slate-200 text-slate-700">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-rose-600 text-white">
               <Lock className="size-4" />
             </span>
           </div>
-          <p className="mt-2 font-display text-2xl font-black text-slate-900">
+          <p className="mt-2 font-display text-2xl font-black text-rose-900">
             {slotStats.blackout}{' '}
             <span className="text-sm font-semibold text-slate-500">slot</span>
           </p>
-          <p className="mt-0.5 text-xs text-slate-600">Maintenance, turnamen, atau acara</p>
+          <p className="mt-0.5 text-xs text-slate-600">Merah · tutup sementara</p>
         </div>
       </div>
 
@@ -657,23 +728,31 @@ export function AdminScheduleCalendar({
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-slate-200 bg-slate-50/90 px-4 py-3 text-xs font-medium text-slate-700">
         <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-          Keterangan:
+          Keterangan Warna:
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded-sm border-l-4 border-l-emerald-500 bg-emerald-100 ring-1 ring-emerald-300" />
-          Tersedia (klik untuk booking di tempat / blokir)
+          <span className="size-3.5 rounded-sm border border-emerald-400 border-l-4 border-l-emerald-500 bg-white" />
+          Masih Kosong (Tersedia)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded-sm border-l-4 border-l-amber-500 bg-amber-100 ring-1 ring-amber-300" />
+          <span className="size-3.5 rounded-sm border border-blue-400 border-l-4 border-l-blue-600 bg-blue-100" />
+          Terkonfirmasi
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3.5 rounded-sm border border-violet-400 border-l-4 border-l-violet-600 bg-violet-100" />
+          Sedang Main (Check-in)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3.5 rounded-sm border border-slate-400 border-l-4 border-l-slate-500 bg-slate-200" />
+          Selesai
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3.5 rounded-sm border border-amber-400 border-l-4 border-l-amber-500 bg-amber-100" />
           Menunggu Bayar
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded-sm border-l-4 border-l-blue-600 bg-blue-100 ring-1 ring-blue-300" />
-          Terkonfirmasi / Check-in
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-3 rounded-sm border-l-4 border-l-slate-600 bg-slate-200 ring-1 ring-slate-400" />
-          Diblokir (Tutup Sementara)
+          <span className="size-3.5 rounded-sm border border-rose-400 border-l-4 border-l-rose-600 bg-rose-100" />
+          Diblokir
         </span>
       </div>
 
@@ -690,7 +769,8 @@ export function AdminScheduleCalendar({
               </p>
             </div>
             <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
-              {slotStats.available} Tersedia · {slotStats.booked + slotStats.pending} Terisi
+              {slotStats.available} Kosong · {slotStats.booked + slotStats.pending} Aktif ·{' '}
+              {slotStats.completed} Selesai
             </span>
           </div>
 
