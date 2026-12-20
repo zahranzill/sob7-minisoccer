@@ -75,6 +75,7 @@ export function BookingReceiptCard({
   payError,
   showImagePreview = true,
   showCustomerInfoBanners = true,
+  showPrintAndShare = true,
   compact = false,
   extraHeaderActions,
   extraNotes,
@@ -83,6 +84,7 @@ export function BookingReceiptCard({
   payError?: string | null;
   showImagePreview?: boolean;
   showCustomerInfoBanners?: boolean;
+  showPrintAndShare?: boolean;
   compact?: boolean;
   extraHeaderActions?: ReactNode;
   extraNotes?: string[];
@@ -295,21 +297,26 @@ export function BookingReceiptCard({
                 ) : null}
               </div>
             </div>
-            <div className={cn('flex flex-col items-start sm:items-end print:text-slate-900', compact ? 'gap-1.5' : 'gap-2.5')}>
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              className={cn(
+                'flex flex-col items-start sm:items-end print:text-slate-900',
+                compact ? 'gap-2' : 'gap-2.5',
+              )}
+            >
+              <div className="flex flex-wrap items-center gap-2">
                 <BookingStatusBadge status={booking.status} />
                 <PaymentStatusBadge status={booking.paymentStatus} />
               </div>
               <div
                 data-testid="eticket-header-actions"
-                className="flex flex-wrap items-center gap-1.5 print:hidden"
+                className="flex flex-wrap items-center gap-2 print:hidden"
               >
                 <Button
                   type="button"
                   size="sm"
                   className={cn(
                     'rounded-xl bg-white text-xs font-extrabold text-blue-900 shadow-sm hover:bg-sky-50',
-                    compact ? 'h-8 px-3' : 'h-9 px-3.5',
+                    compact ? 'h-8.5 px-3.5' : 'h-9 px-3.5',
                   )}
                   onClick={() => {
                     void handleSaveImage();
@@ -320,32 +327,36 @@ export function BookingReceiptCard({
                   {exporting ? 'Menyiapkan E-Ticket...' : 'Unduh Gambar E-Ticket (PNG)'}
                 </Button>
                 {extraHeaderActions}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className={cn(
-                    'rounded-xl border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white',
-                    compact ? 'h-8 px-2.5' : 'h-9 px-3',
-                  )}
-                  onClick={handleSavePdf}
-                >
-                  <Printer className="mr-1.5 size-3.5" />
-                  Cetak / PDF
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className={cn(
-                    'rounded-xl border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white',
-                    compact ? 'h-8 px-2.5' : 'h-9 px-3',
-                  )}
-                  onClick={handleShare}
-                >
-                  <Share2 className="mr-1.5 size-3.5" />
-                  Bagikan
-                </Button>
+                {showPrintAndShare ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className={cn(
+                        'rounded-xl border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white',
+                        compact ? 'h-8.5 px-3' : 'h-9 px-3',
+                      )}
+                      onClick={handleSavePdf}
+                    >
+                      <Printer className="mr-1.5 size-3.5" />
+                      Cetak / PDF
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className={cn(
+                        'rounded-xl border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white',
+                        compact ? 'h-8.5 px-3' : 'h-9 px-3',
+                      )}
+                      onClick={handleShare}
+                    >
+                      <Share2 className="mr-1.5 size-3.5" />
+                      Bagikan
+                    </Button>
+                  </>
+                ) : null}
               </div>
             </div>
           </div>

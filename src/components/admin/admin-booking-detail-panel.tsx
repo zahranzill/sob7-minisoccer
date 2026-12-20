@@ -429,6 +429,7 @@ export function AdminBookingDetailPanel({
           extraNotes={cashierNoteEntries}
           showImagePreview={false}
           showCustomerInfoBanners={false}
+          showPrintAndShare={false}
           compact
           extraHeaderActions={
             <a
@@ -437,7 +438,7 @@ export function AdminBookingDetailPanel({
               rel="noreferrer"
               className={cn(
                 buttonVariants({ size: 'sm' }),
-                'h-8 rounded-xl bg-emerald-500 px-3 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-600',
+                'h-8.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-600',
               )}
             >
               <MessageCircle className="mr-1.5 size-3.5" />

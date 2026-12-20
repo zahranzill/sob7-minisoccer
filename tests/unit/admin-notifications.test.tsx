@@ -1395,6 +1395,8 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     const waCustomerLink = screen.getByRole('link', { name: /WhatsApp Pelanggan/i });
     expect(headerActions).toContainElement(downloadEticketBtn);
     expect(headerActions).toContainElement(waCustomerLink);
+    expect(screen.queryByRole('button', { name: /Cetak \/ PDF/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bagikan/i })).not.toBeInTheDocument();
     expect(actionsSection).not.toContainElement(waCustomerLink);
 
     const zoomBtn = screen.getByRole('button', {
