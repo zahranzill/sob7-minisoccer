@@ -745,6 +745,17 @@ describe('Pemisahan Pembayaran QRIS vs Transfer Manual & Kantin di Laporan', () 
     expect(screen.getAllByText('QRIS').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/1\.000\.000/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/350\.000/).length).toBeGreaterThanOrEqual(1);
+
+    // Kolom Metode Pelunasan di tabel Rincian per Booking menampilkan kanal pelunasan masing-masing booking
+    expect(screen.getByText('Metode Pelunasan')).toBeInTheDocument();
+    expect(screen.getByTestId('settlement-method-TRF101')).toHaveTextContent('Transfer Bank');
+    expect(screen.getByTestId('settlement-method-QRS202')).toHaveTextContent('QRIS');
+    const trfRow = res.data.bookings.find((b) => b.code === 'TRF101');
+    const qrsRow = res.data.bookings.find((b) => b.code === 'QRS202');
+    expect(trfRow?.settlementPaymentChannel).toBe('transfer');
+    expect(trfRow?.settlementPaymentLabel).toBe('Transfer Bank');
+    expect(qrsRow?.settlementPaymentChannel).toBe('qris');
+    expect(qrsRow?.settlementPaymentLabel).toBe('QRIS');
   });
 
   it('CanteenInventoryPanel memisahkan ringkasan Tunai, Transfer, dan QRIS pada kartu omzet & riwayat struk', () => {

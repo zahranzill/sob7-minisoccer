@@ -209,14 +209,14 @@ export function buildReportPdf(
 
   const bookingCols: TableColumn[] = scope.canViewFinancialSummary
     ? [
-        { label: 'Kode', width: 58 },
-        { label: 'Jadwal Main (WIB)', width: 148 },
-        { label: 'Pelanggan', width: 150 },
-        { label: 'Sumber', width: 58 },
-        { label: 'Status', width: 126 },
-        { label: 'Total', width: 78, align: 'right' },
-        { label: 'Dibayar', width: 76, align: 'right' },
-        { label: 'Sisa', width: 76, align: 'right' },
+        { label: 'Kode', width: 54 },
+        { label: 'Jadwal Main (WIB)', width: 132 },
+        { label: 'Pelanggan', width: 132 },
+        { label: 'Status', width: 112 },
+        { label: 'Pelunasan', width: 82 },
+        { label: 'Total', width: 86, align: 'right' },
+        { label: 'Dibayar', width: 86, align: 'right' },
+        { label: 'Sisa', width: 86, align: 'right' },
       ]
     : [
         { label: 'Kode', width: 90 },
@@ -242,14 +242,15 @@ export function buildReportPdf(
       const scheduleLabel = formatJakartaSchedule(b.startAt, b.endAt);
       const sourceLabel = getBookingSourceLabel(b.source);
       const statusCombined = `${bookingLabel} | ${payLabel}`;
+      const settlementLabel = b.settlementPaymentLabel ?? 'Belum Lunas';
 
       const vals = scope.canViewFinancialSummary
         ? [
             b.code,
             scheduleLabel,
             customerLabel,
-            sourceLabel,
             statusCombined,
+            settlementLabel,
             formatPdfIdr(b.totalAmount),
             formatPdfIdr(b.paidAmount),
             formatPdfIdr(b.remainingAmount),
@@ -258,7 +259,7 @@ export function buildReportPdf(
 
       drawTableRow(doc, bookingCols, vals, idx, {
         colFonts: scope.canViewFinancialSummary
-          ? ['F3', 'F1', 'F1', 'F1', 'F1', 'F1', 'F2', 'F2']
+          ? ['F3', 'F1', 'F1', 'F1', 'F2', 'F1', 'F2', 'F2']
           : ['F3', 'F1', 'F1', 'F1', 'F1'],
       });
     });

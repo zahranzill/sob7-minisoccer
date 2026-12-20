@@ -44,6 +44,8 @@ export interface ReportDailyPoint {
   cashAmount: number;
 }
 
+export type ReportSettlementChannel = 'cash' | 'transfer' | 'qris';
+
 export interface ReportBookingRow {
   id: string;
   code: string;
@@ -59,6 +61,8 @@ export interface ReportBookingRow {
   paidAmount: number;
   remainingAmount: number;
   refereeName?: string | null;
+  settlementPaymentChannel?: ReportSettlementChannel | null;
+  settlementPaymentLabel?: string | null;
 }
 
 export interface ReportRefereeRow {
@@ -336,17 +340,37 @@ export async function getOperationalReport(
           paid_amount: number;
           expires_at?: Date | null;
           referee_name?: string | null;
+          settlement_payment_method?: PaymentMethod | null;
+          settlement_payment_provider?: string | null;
         }>(
           `SELECT
-             id, code, status, payment_status, source,
-             customer_name, customer_phone, time_range::text,
-             total_amount, paid_amount, expires_at, referee_name
-           FROM bookings
-           WHERE field_id = 1
-             AND status NOT IN ('CANCELLED', 'EXPIRED')
-             AND NOT (status = 'PENDING_PAYMENT' AND expires_at IS NOT NULL AND expires_at <= $2::timestamptz)
-             AND time_range && $1::tstzrange
-           ORDER BY lower(time_range) ASC`,
+             b.id, b.code, b.status, b.payment_status, b.source,
+             b.customer_name, b.customer_phone, b.time_range::text,
+             b.total_amount, b.paid_amount, b.expires_at, b.referee_name,
+             (
+               SELECT p.method
+               FROM payments p
+               WHERE p.booking_id = b.id
+                 AND p.status = 'PAID'
+                 AND (p.type = 'PELUNASAN' OR b.payment_status = 'PAID')
+               ORDER BY (CASE WHEN p.type = 'PELUNASAN' THEN 0 ELSE 1 END) ASC, COALESCE(p.paid_at, p.created_at) DESC
+               LIMIT 1
+             ) AS settlement_payment_method,
+             (
+               SELECT p.provider
+               FROM payments p
+               WHERE p.booking_id = b.id
+                 AND p.status = 'PAID'
+                 AND (p.type = 'PELUNASAN' OR b.payment_status = 'PAID')
+               ORDER BY (CASE WHEN p.type = 'PELUNASAN' THEN 0 ELSE 1 END) ASC, COALESCE(p.paid_at, p.created_at) DESC
+               LIMIT 1
+             ) AS settlement_payment_provider
+           FROM bookings b
+           WHERE b.field_id = 1
+             AND b.status NOT IN ('CANCELLED', 'EXPIRED')
+             AND NOT (b.status = 'PENDING_PAYMENT' AND b.expires_at IS NOT NULL AND b.expires_at <= $2::timestamptz)
+             AND b.time_range && $1::tstzrange
+           ORDER BY lower(b.time_range) ASC`,
           [rangeLiteral, nowIso],
         ),
         client.query<{
@@ -557,6 +581,38 @@ export async function getOperationalReport(
     }
   >();
 
+  const resolveSettlementChannel = (
+    method: PaymentMethod | null | undefined,
+    provider: string | null | undefined,
+  ): { channel: ReportSettlementChannel; label: string } | null => {
+    if (!method) return null;
+    if (method === 'cash') {
+      return { channel: 'cash', label: 'Tunai' };
+    }
+    if (provider === 'manual_qris' || provider === 'qris_kasir') {
+      return { channel: 'qris', label: 'QRIS' };
+    }
+    return { channel: 'transfer', label: 'Transfer Bank' };
+  };
+
+  // Fallback map dari raw.payments untuk pelunasan (mendukung booking lunas pada periode ini maupun mock uji)
+  const fallbackSettlementByCode = new Map<
+    string,
+    { method: PaymentMethod; provider: string | null; isExplicitSettlement: boolean }
+  >();
+  for (const p of raw.payments) {
+    if (p.status !== 'PAID') continue;
+    const isExplicit = p.type === 'PELUNASAN';
+    const existing = fallbackSettlementByCode.get(p.booking_code);
+    if (!existing || (isExplicit && !existing.isExplicitSettlement)) {
+      fallbackSettlementByCode.set(p.booking_code, {
+        method: p.method,
+        provider: p.provider,
+        isExplicitSettlement: isExplicit,
+      });
+    }
+  }
+
   for (const row of raw.bookings) {
     const isExpiredHold =
       row.status === 'PENDING_PAYMENT' &&
@@ -640,6 +696,20 @@ export async function getOperationalReport(
     }
 
     const remaining = Math.max(0, row.total_amount - row.paid_amount);
+    const isSettledBooking = row.payment_status === 'PAID' || remaining === 0;
+    const fallbackPay = fallbackSettlementByCode.get(row.code);
+    const settlementSource = row.settlement_payment_method
+      ? { method: row.settlement_payment_method, provider: row.settlement_payment_provider }
+      : isSettledBooking && fallbackPay
+        ? { method: fallbackPay.method, provider: fallbackPay.provider }
+        : fallbackPay?.isExplicitSettlement
+          ? { method: fallbackPay.method, provider: fallbackPay.provider }
+          : null;
+    const settlementInfo =
+      scope.canViewFinancialSummary && settlementSource
+        ? resolveSettlementChannel(settlementSource.method, settlementSource.provider)
+        : null;
+
     bookingRows.push({
       id: row.id,
       code: row.code,
@@ -657,6 +727,8 @@ export async function getOperationalReport(
       paidAmount: scope.canViewFinancialSummary ? row.paid_amount : 0,
       remainingAmount: scope.canViewFinancialSummary ? remaining : 0,
       refereeName: row.referee_name?.trim() ? row.referee_name.trim().replace(/\s+/g, ' ') : null,
+      settlementPaymentChannel: settlementInfo?.channel ?? null,
+      settlementPaymentLabel: settlementInfo?.label ?? null,
     });
   }
 

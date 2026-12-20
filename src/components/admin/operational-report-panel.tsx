@@ -5,23 +5,43 @@ import Link from 'next/link';
 import {
   Banknote,
   Calendar,
+  CalendarDays,
+  Clock,
   Download,
   FileSpreadsheet,
   FileText,
+  Landmark,
   Layers,
+  Phone,
+  QrCode,
+  Shield,
   Store,
+  Ticket,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { formatIdr, formatJakartaDateTime, formatJakartaSchedule } from '@/lib/format';
+import {
+  formatIdr,
+  formatJakartaDate,
+  formatJakartaDateTime,
+  formatJakartaSchedule,
+  formatJakartaTimeRange,
+} from '@/lib/format';
 import {
   formatRefereeDisplayLabel,
   getBookingSourceLabel,
   getPaymentTypeLabel,
   isNoRefereeValue,
 } from '@/lib/labels';
+import { cn } from '@/lib/utils';
 import { filterReportBookings, type ReportBookingFilter } from '@/modules/report/config';
-import type { OperationalReportData, ReportPeriodMode } from '@/modules/report/service';
+import type {
+  OperationalReportData,
+  ReportBookingRow,
+  ReportPaymentRow,
+  ReportPeriodMode,
+  ReportSettlementChannel,
+} from '@/modules/report/service';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -39,6 +59,30 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BusinessMixDiagrams, ReportCharts } from './report-charts';
+
+function resolveSettlementDisplay(
+  booking: ReportBookingRow,
+  payments: ReportPaymentRow[],
+): { channel: ReportSettlementChannel; label: string } | null {
+  if (booking.settlementPaymentChannel && booking.settlementPaymentLabel) {
+    return {
+      channel: booking.settlementPaymentChannel,
+      label: booking.settlementPaymentLabel,
+    };
+  }
+  const matching = payments.filter((p) => p.bookingCode === booking.code && p.status === 'PAID');
+  const explicit = matching.find((p) => p.type === 'PELUNASAN');
+  const candidate =
+    explicit ?? (booking.paymentStatus === 'PAID' || booking.remainingAmount === 0 ? matching[0] : undefined);
+  if (!candidate) return null;
+  if (candidate.method === 'cash') {
+    return { channel: 'cash', label: 'Tunai' };
+  }
+  if (candidate.provider === 'manual_qris' || candidate.provider === 'qris_kasir') {
+    return { channel: 'qris', label: 'QRIS' };
+  }
+  return { channel: 'transfer', label: 'Transfer Bank' };
+}
 
 export function OperationalReportPanel({
   report,
@@ -329,63 +373,130 @@ export function OperationalReportPanel({
         </TabsList>
 
         <TabsContent value="bookings" className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-blue-100 bg-white p-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-blue-100 bg-slate-50/90 p-2.5 shadow-xs">
             {[
-              { id: 'all', label: `Semua (${bookings.length})` },
+              { id: 'all', label: 'Semua', count: bookings.length },
               {
                 id: 'checked_in',
-                label: `Sudah Check-in (${bookings.filter((b) => b.status === 'CHECKED_IN').length})`,
+                label: 'Sudah Check-in',
+                count: bookings.filter((b) => b.status === 'CHECKED_IN').length,
               },
               {
                 id: 'completed',
-                label: `Selesai (${bookings.filter((b) => b.status === 'COMPLETED').length})`,
+                label: 'Selesai',
+                count: bookings.filter((b) => b.status === 'COMPLETED').length,
               },
               {
                 id: 'confirmed',
-                label: `Terkonfirmasi (${bookings.filter((b) => b.status === 'CONFIRMED').length})`,
+                label: 'Terkonfirmasi',
+                count: bookings.filter((b) => b.status === 'CONFIRMED').length,
               },
               {
                 id: 'unpaid',
-                label: `Belum Lunas / DP (${
-                  bookings.filter(
-                    (b) =>
-                      b.remainingAmount > 0 && b.status !== 'CANCELLED' && b.status !== 'EXPIRED',
-                  ).length
-                })`,
+                label: 'Belum Lunas / DP',
+                count: bookings.filter(
+                  (b) =>
+                    b.remainingAmount > 0 && b.status !== 'CANCELLED' && b.status !== 'EXPIRED',
+                ).length,
               },
               {
                 id: 'pending',
-                label: `Menunggu Bayar (${
-                  bookings.filter((b) => b.status === 'PENDING_PAYMENT').length
-                })`,
+                label: 'Menunggu Bayar',
+                count: bookings.filter((b) => b.status === 'PENDING_PAYMENT').length,
               },
-            ].map((pill) => (
-              <Button
-                key={pill.id}
-                type="button"
-                size="sm"
-                variant={bookingFilter === pill.id ? 'default' : 'outline'}
-                onClick={() => setBookingFilter(pill.id as ReportBookingFilter)}
-                className="rounded-xl"
-              >
-                {pill.label}
-              </Button>
-            ))}
+            ].map((pill) => {
+              const active = bookingFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-label={`${pill.label} (${pill.count})`}
+                  onClick={() => setBookingFilter(pill.id as ReportBookingFilter)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all',
+                    active
+                      ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/60',
+                  )}
+                >
+                  <span>{pill.label}</span>
+                  <span
+                    className={cn(
+                      'inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums',
+                      active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600',
+                    )}
+                  >
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div
+            data-testid="report-bookings-table-card"
+            className="overflow-hidden rounded-2xl border border-slate-200 border-t-4 border-t-blue-600 bg-white shadow-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/75 px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
+                  <Ticket className="size-4" />
+                </span>
+                <div>
+                  <h3 className="font-display text-sm font-extrabold text-slate-900 sm:text-base">
+                    Rincian per Booking
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Menampilkan <strong className="text-slate-800">{filteredBookings.length}</strong>{' '}
+                    booking pada periode {report.period.label}.
+                  </p>
+                </div>
+              </div>
+              {scope.canViewFinancialSummary && filteredBookings.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
+                    Dibayar:{' '}
+                    {formatIdr(filteredBookings.reduce((sum, item) => sum + item.paidAmount, 0))}
+                  </span>
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 font-bold text-amber-800">
+                    Sisa:{' '}
+                    {formatIdr(
+                      filteredBookings.reduce((sum, item) => sum + item.remainingAmount, 0),
+                    )}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead>Kode</TableHead>
-                  <TableHead>Jadwal</TableHead>
-                  <TableHead>Pelanggan</TableHead>
-                  <TableHead>Status</TableHead>
+                <TableRow className="bg-slate-50/90 hover:bg-slate-50/90">
+                  <TableHead className="py-3 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Kode &amp; Sumber
+                  </TableHead>
+                  <TableHead className="py-3 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Jadwal Main
+                  </TableHead>
+                  <TableHead className="py-3 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Pelanggan &amp; Wasit
+                  </TableHead>
+                  <TableHead className="py-3 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Status
+                  </TableHead>
                   {scope.canViewFinancialSummary ? (
                     <>
-                      <TableHead className="text-right">Total</TableHead>
-                      <TableHead className="text-right">Dibayar</TableHead>
-                      <TableHead className="text-right">Sisa</TableHead>
+                      <TableHead className="py-3 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        Metode Pelunasan
+                      </TableHead>
+                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        Total
+                      </TableHead>
+                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        Dibayar
+                      </TableHead>
+                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        Sisa
+                      </TableHead>
                     </>
                   ) : null}
                 </TableRow>
@@ -394,65 +505,185 @@ export function OperationalReportPanel({
                 {filteredBookings.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={scope.canViewFinancialSummary ? 7 : 4}
-                      className="py-8 text-center text-sm text-slate-500"
+                      colSpan={scope.canViewFinancialSummary ? 8 : 4}
+                      className="py-10 text-center text-sm text-slate-500"
                     >
                       Belum ada data booking untuk kategori ini pada periode {report.period.label}.
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredBookings.map((b) => (
-                    <TableRow key={b.id}>
-                      <TableCell>
-                        {isOwner ? (
-                          <span className="font-mono font-bold text-slate-900">{b.code}</span>
-                        ) : (
-                          <Link
-                            href={`/admin/booking/${encodeURIComponent(b.code)}`}
-                            className="font-mono font-bold text-blue-600 hover:underline"
-                          >
-                            {b.code}
-                          </Link>
-                        )}
-                        <p className="text-xs text-slate-400">{getBookingSourceLabel(b.source)}</p>
-                      </TableCell>
-                      <TableCell className="text-xs text-slate-700">
-                        {formatJakartaSchedule(b.startAt, b.endAt)}
-                      </TableCell>
-                      <TableCell>
-                        <p className="font-medium text-slate-900">{b.customerName}</p>
-                        <p className="font-mono text-xs text-slate-500">{b.customerPhone}</p>
-                        {b.refereeName ? (
-                          <p
-                            className={`mt-0.5 text-[11px] font-semibold ${
-                              isNoRefereeValue(b.refereeName) ? 'text-slate-500' : 'text-blue-700'
-                            }`}
-                          >
-                            {formatRefereeDisplayLabel(b.refereeName)}
-                          </p>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1.5">
-                          <BookingStatusBadge status={b.status} />
-                          <PaymentStatusBadge status={b.paymentStatus} />
-                        </div>
-                      </TableCell>
-                      {scope.canViewFinancialSummary ? (
-                        <>
-                          <TableCell className="text-right font-medium">
-                            {formatIdr(b.totalAmount)}
+                  <>
+                    {filteredBookings.map((b) => {
+                      const settlement = resolveSettlementDisplay(b, payments);
+                      const rowAccent =
+                        b.paymentStatus === 'PAID'
+                          ? 'border-l-4 border-l-emerald-500 hover:bg-emerald-50/30'
+                          : b.paymentStatus === 'PARTIAL'
+                            ? 'border-l-4 border-l-sky-500 hover:bg-sky-50/35'
+                            : 'border-l-4 border-l-amber-400 hover:bg-amber-50/30';
+
+                      return (
+                        <TableRow key={b.id} className={cn('transition-colors', rowAccent)}>
+                          <TableCell className="py-3.5 align-top">
+                            <div className="flex flex-col items-start gap-1.5">
+                              {isOwner ? (
+                                <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-black tracking-wider text-slate-900">
+                                  {b.code}
+                                </span>
+                              ) : (
+                                <Link
+                                  href={`/admin/booking/${encodeURIComponent(b.code)}`}
+                                  className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/90 px-2.5 py-0.5 font-mono text-xs font-black tracking-wider text-blue-900 transition hover:bg-blue-100"
+                                >
+                                  {b.code}
+                                </Link>
+                              )}
+                              <span
+                                className={cn(
+                                  'inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                  b.source === 'offline'
+                                    ? 'bg-violet-100 text-violet-800'
+                                    : 'bg-slate-100 text-slate-600',
+                                )}
+                              >
+                                {getBookingSourceLabel(b.source)}
+                              </span>
+                            </div>
                           </TableCell>
-                          <TableCell className="text-right text-emerald-700">
-                            {formatIdr(b.paidAmount)}
+
+                          <TableCell className="py-3.5 align-top">
+                            {b.startAt && b.endAt ? (
+                              <div className="space-y-1">
+                                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                                  <CalendarDays className="size-3.5 shrink-0 text-blue-600" />
+                                  <span>{formatJakartaDate(b.startAt)}</span>
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+                                    <Clock className="size-3 text-slate-500" />
+                                    {formatJakartaTimeRange(b.startAt, b.endAt)}
+                                  </span>
+                                  <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                                    {b.hours} jam
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-500">
+                                {formatJakartaSchedule(b.startAt, b.endAt)}
+                              </span>
+                            )}
                           </TableCell>
-                          <TableCell className="text-right font-semibold text-amber-700">
-                            {formatIdr(b.remainingAmount)}
+
+                          <TableCell className="py-3.5 align-top">
+                            <p className="text-sm font-bold text-slate-900">{b.customerName}</p>
+                            <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-slate-600">
+                              <Phone className="size-3 text-slate-400" />
+                              <span>{b.customerPhone}</span>
+                            </p>
+                            {b.refereeName ? (
+                              <div className="mt-1.5">
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold',
+                                    isNoRefereeValue(b.refereeName)
+                                      ? 'border-slate-200 bg-slate-100 text-slate-600'
+                                      : 'border-blue-200 bg-blue-50 text-blue-800',
+                                  )}
+                                >
+                                  <Shield className="size-3" />
+                                  <span>{formatRefereeDisplayLabel(b.refereeName)}</span>
+                                </span>
+                              </div>
+                            ) : null}
                           </TableCell>
-                        </>
-                      ) : null}
-                    </TableRow>
-                  ))
+
+                          <TableCell className="py-3.5 align-top">
+                            <div className="flex flex-col items-start gap-1.5">
+                              <BookingStatusBadge status={b.status} />
+                              <PaymentStatusBadge status={b.paymentStatus} />
+                            </div>
+                          </TableCell>
+
+                          {scope.canViewFinancialSummary ? (
+                            <>
+                              <TableCell className="py-3.5 align-top">
+                                {settlement ? (
+                                  <span
+                                    data-testid={`settlement-method-${b.code}`}
+                                    className={cn(
+                                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold',
+                                      settlement.channel === 'cash'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                        : settlement.channel === 'qris'
+                                          ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                                          : 'border-blue-200 bg-blue-50 text-blue-800',
+                                    )}
+                                  >
+                                    {settlement.channel === 'cash' ? (
+                                      <Banknote className="size-3.5 shrink-0 text-emerald-600" />
+                                    ) : settlement.channel === 'qris' ? (
+                                      <QrCode className="size-3.5 shrink-0 text-indigo-600" />
+                                    ) : (
+                                      <Landmark className="size-3.5 shrink-0 text-blue-600" />
+                                    )}
+                                    <span>{settlement.label}</span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    data-testid={`settlement-method-${b.code}`}
+                                    className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                                  >
+                                    Belum Lunas
+                                  </span>
+                                )}
+                              </TableCell>
+
+                              <TableCell className="py-3.5 text-right align-top font-mono text-xs font-bold text-slate-900 sm:text-sm">
+                                {formatIdr(b.totalAmount)}
+                              </TableCell>
+                              <TableCell className="py-3.5 text-right align-top font-mono text-xs font-bold text-emerald-700 sm:text-sm">
+                                {formatIdr(b.paidAmount)}
+                              </TableCell>
+                              <TableCell className="py-3.5 text-right align-top">
+                                {b.remainingAmount > 0 ? (
+                                  <span className="inline-flex rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-extrabold text-amber-800">
+                                    {formatIdr(b.remainingAmount)}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700">
+                                    Rp 0
+                                  </span>
+                                )}
+                              </TableCell>
+                            </>
+                          ) : null}
+                        </TableRow>
+                      );
+                    })}
+                    {scope.canViewFinancialSummary ? (
+                      <TableRow className="bg-slate-50/90 font-extrabold text-slate-900">
+                        <TableCell colSpan={5} className="py-3 text-xs uppercase tracking-wider">
+                          Total ({filteredBookings.length} booking)
+                        </TableCell>
+                        <TableCell className="py-3 text-right font-mono text-xs sm:text-sm">
+                          {formatIdr(
+                            filteredBookings.reduce((sum, item) => sum + item.totalAmount, 0),
+                          )}
+                        </TableCell>
+                        <TableCell className="py-3 text-right font-mono text-xs text-emerald-700 sm:text-sm">
+                          {formatIdr(
+                            filteredBookings.reduce((sum, item) => sum + item.paidAmount, 0),
+                          )}
+                        </TableCell>
+                        <TableCell className="py-3 text-right font-mono text-xs text-amber-800 sm:text-sm">
+                          {formatIdr(
+                            filteredBookings.reduce((sum, item) => sum + item.remainingAmount, 0),
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </>
                 )}
               </TableBody>
             </Table>
