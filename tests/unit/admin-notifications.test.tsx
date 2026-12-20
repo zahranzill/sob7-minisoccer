@@ -1388,9 +1388,14 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     expect(screen.queryByText(/Fasilitas Gratis Termasuk:/i)).not.toBeInTheDocument();
     const headerActions = screen.getByTestId('eticket-header-actions');
     expect(ticketSection).toContainElement(headerActions);
-    expect(headerActions).toContainElement(
-      screen.getByRole('button', { name: /Unduh Gambar E-Ticket \(PNG\)/i }),
-    );
+    expect(document.getElementById('booking-receipt')).toHaveAttribute('data-compact', 'true');
+    const downloadEticketBtn = screen.getByRole('button', {
+      name: /Unduh Gambar E-Ticket \(PNG\)/i,
+    });
+    const waCustomerLink = screen.getByRole('link', { name: /WhatsApp Pelanggan/i });
+    expect(headerActions).toContainElement(downloadEticketBtn);
+    expect(headerActions).toContainElement(waCustomerLink);
+    expect(actionsSection).not.toContainElement(waCustomerLink);
 
     const zoomBtn = screen.getByRole('button', {
       name: /Perbesar bukti transfer struk-transfer\.jpg/i,

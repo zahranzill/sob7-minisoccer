@@ -422,47 +422,55 @@ export function AdminBookingDetailPanel({
         </section>
       ) : null}
 
-      {/* 2. Detail Tiket Pelanggan (Kode Booking, Waktu, Nama/No Telp, Status, Tombol Unduh E-Ticket & Catatan — Tanpa QR) */}
+      {/* 2. Detail Tiket Pelanggan (Ringkas — Tombol Unduh E-Ticket & WhatsApp Pelanggan berdampingan, Tanpa QR) */}
       <div data-testid="admin-booking-ticket-section">
         <BookingReceiptCard
           overview={overviewForReceipt}
           extraNotes={cashierNoteEntries}
           showImagePreview={false}
           showCustomerInfoBanners={false}
+          compact
+          extraHeaderActions={
+            <a
+              href={customerWaUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={cn(
+                buttonVariants({ size: 'sm' }),
+                'h-8 rounded-xl bg-emerald-500 px-3 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-600',
+              )}
+            >
+              <MessageCircle className="mr-1.5 size-3.5" />
+              WhatsApp Pelanggan
+            </a>
+          }
         />
       </div>
 
-      {/* 3. Inputan Nama Wasit (Di bawah Detail Tiket Pelanggan) */}
+      {/* 3. Inputan Nama Wasit Ringkas (Di bawah Detail Tiket Pelanggan) */}
       {booking.status === 'PENDING_PAYMENT' ||
       booking.status === 'CONFIRMED' ||
       booking.status === 'CHECKED_IN' ||
       booking.status === 'COMPLETED' ? (
         <section
           data-testid="admin-booking-referee-section"
-          className="overflow-hidden rounded-2xl border border-blue-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 print:hidden"
+          className="rounded-2xl border border-blue-200/90 bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-slate-900 print:hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 via-sky-50/60 to-white px-4 py-3.5 dark:border-slate-800 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900 sm:px-5">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
-                <Shield className="size-4" />
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                <Shield className="size-3.5" />
               </span>
               <div>
-                <h2 className="font-display text-sm font-extrabold text-slate-900 dark:text-slate-100 sm:text-base">
-                  Penugasan Wasit Pertandingan
+                <h2 className="font-display text-xs font-extrabold text-slate-900 dark:text-slate-100 sm:text-sm">
+                  Wasit Pertandingan
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Tetapkan wasit yang bertugas untuk booking{' '}
-                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                    {booking.code}
-                  </span>{' '}
-                  agar jam kerja &amp; upah wasit tercatat otomatis.
-                </p>
               </div>
             </div>
             {booking.refereeName ? (
               <span
                 className={cn(
-                  'inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold',
+                  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold',
                   isNoRefereeValue(booking.refereeName)
                     ? 'border-slate-300 bg-slate-100 text-slate-700'
                     : 'border-emerald-200 bg-emerald-50 text-emerald-800',
@@ -471,31 +479,28 @@ export function AdminBookingDetailPanel({
                 {formatRefereeDisplayLabel(booking.refereeName)}
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                 Belum Diisi Wasit
               </span>
             )}
           </div>
 
-          <form action={refereeAction} className="p-4 sm:p-5">
+          <form action={refereeAction}>
             <input type="hidden" name="bookingCode" value={booking.code} />
             <RefereeNameField
               id="bookingDetailReferee"
               value={refereeInput}
               savedValue={booking.refereeName ?? null}
-              showStatusBadge
+              compact
+              hideHeader
               onChange={setRefereeInput}
               suggestions={refereeSuggestions}
-              helperText={
-                canCheckIn
-                  ? 'Ketik nama wasit atau pilih dari daftar cepat lalu klik Simpan Wasit. Nama wasit juga ikut tersimpan otomatis saat Anda klik Check-in di bawah.'
-                  : 'Jam kerja dan upah wasit otomatis masuk ke rekap Jam Kerja Wasit sesuai durasi booking ini.'
-              }
+              helperText=""
               actionSlot={
                 <Button
                   type="submit"
                   disabled={isRefereePending}
-                  className="h-10 w-full rounded-xl bg-blue-600 px-5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 sm:w-auto"
+                  className="h-9 w-full rounded-lg bg-blue-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-blue-700 sm:w-auto"
                 >
                   {isRefereePending ? 'Menyimpan...' : 'Simpan Wasit'}
                 </Button>
@@ -609,19 +614,6 @@ export function AdminBookingDetailPanel({
                   </Button>
                 </form>
               ) : null}
-
-              <a
-                href={customerWaUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(
-                  buttonVariants({ variant: 'outline' }),
-                  'h-11 w-full rounded-xl border-2 border-emerald-300 bg-emerald-50 px-5 text-sm font-bold text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100 hover:text-emerald-900 sm:w-auto',
-                )}
-              >
-                <MessageCircle className="mr-2 size-4 text-emerald-600" />
-                WhatsApp Pelanggan
-              </a>
 
               {booking.paidAmount > 0 || booking.paymentStatus === 'PAID' ? (
                 <Button

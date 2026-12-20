@@ -13,6 +13,8 @@ export function RefereeNameField({
   value,
   savedValue,
   showStatusBadge = false,
+  compact = false,
+  hideHeader = false,
   onChange,
   suggestions = [],
   label = 'Nama Wasit yang Memimpin',
@@ -26,6 +28,8 @@ export function RefereeNameField({
   value: string;
   savedValue?: string | null;
   showStatusBadge?: boolean;
+  compact?: boolean;
+  hideHeader?: boolean;
   onChange: (next: string) => void;
   suggestions?: string[];
   label?: string;
@@ -54,41 +58,47 @@ export function RefereeNameField({
   const hasUnsavedChange = isNoReferee ? !isSavedNoReferee : trimmedValue !== trimmedSaved;
 
   return (
-    <div className={cn('space-y-2.5', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <FieldLabel
-          htmlFor={id}
-          className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100"
-        >
-          <span className="inline-flex size-5 items-center justify-center rounded-md bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-sky-300">
-            <Shield className="size-3.5" />
-          </span>
-          <span>{label}</span>
-        </FieldLabel>
+    <div className={cn(compact ? 'space-y-2' : 'space-y-2.5', className)}>
+      {hideHeader ? (
+        <label htmlFor={id} className="sr-only">
+          {label}
+        </label>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <FieldLabel
+            htmlFor={id}
+            className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100"
+          >
+            <span className="inline-flex size-5 items-center justify-center rounded-md bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-sky-300">
+              <Shield className="size-3.5" />
+            </span>
+            <span>{label}</span>
+          </FieldLabel>
 
-        {showStatusBadge ? (
-          isSyncedWithSaved && isSavedNoReferee ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
-              <Ban className="size-3" />
-              Tercatat: {NO_REFEREE_VALUE}
-            </span>
-          ) : isSyncedWithSaved ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <CheckCircle2 className="size-3" />
-              Tercatat: {trimmedSaved}
-            </span>
-          ) : hasUnsavedChange ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-              <Clock className="size-3" />
-              Belum disimpan
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
-              Belum ditetapkan
-            </span>
-          )
-        ) : null}
-      </div>
+          {showStatusBadge ? (
+            isSyncedWithSaved && isSavedNoReferee ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
+                <Ban className="size-3" />
+                Tercatat: {NO_REFEREE_VALUE}
+              </span>
+            ) : isSyncedWithSaved ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <CheckCircle2 className="size-3" />
+                Tercatat: {trimmedSaved}
+              </span>
+            ) : hasUnsavedChange ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                <Clock className="size-3" />
+                Belum disimpan
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+                Belum ditetapkan
+              </span>
+            )
+          ) : null}
+        </div>
+      )}
 
       <Field className="gap-0">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -103,14 +113,17 @@ export function RefereeNameField({
               placeholder={placeholder}
               value={value}
               onChange={(e) => onChange(e.target.value)}
-              className="h-10 rounded-xl border-slate-300 bg-white pr-9 text-sm font-medium text-slate-900 shadow-2xs focus-visible:border-blue-500 focus-visible:ring-blue-200 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className={cn(
+                'border-slate-300 bg-white pr-8 font-medium text-slate-900 shadow-2xs focus-visible:border-blue-500 focus-visible:ring-blue-200 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100',
+                compact ? 'h-9 rounded-lg text-xs sm:text-sm' : 'h-10 rounded-xl pr-9 text-sm',
+              )}
             />
             {value.length > 0 ? (
               <button
                 type="button"
                 aria-label="Kosongkan nama wasit"
                 onClick={() => onChange('')}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
                 <X className="size-3.5" />
               </button>
@@ -136,7 +149,8 @@ export function RefereeNameField({
           aria-pressed={isNoReferee}
           onClick={() => onChange(isNoReferee ? '' : NO_REFEREE_VALUE)}
           className={cn(
-            'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all',
+            'inline-flex items-center gap-1 rounded-lg border font-semibold transition-all',
+            compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-[11px]',
             isNoReferee
               ? 'border-slate-800 bg-slate-800 text-white shadow-2xs dark:border-slate-200 dark:bg-slate-200 dark:text-slate-900'
               : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',
@@ -153,7 +167,8 @@ export function RefereeNameField({
               type="button"
               onClick={() => onChange(refName)}
               className={cn(
-                'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all',
+                'inline-flex items-center gap-1 rounded-lg border font-semibold transition-all',
+                compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-[11px]',
                 active
                   ? 'border-blue-600 bg-blue-600 text-white shadow-2xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200',

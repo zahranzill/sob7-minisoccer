@@ -44,7 +44,7 @@ async function AdminBookingBaruContent({
       <AdminPageBanner
         eyebrow="Transaksi Langsung di Lokasi"
         title="Booking di Tempat (Kasir)"
-        description="Catat pemesanan pelanggan yang datang langsung ke kasir dengan pilihan pembayaran Tunai di Kasir atau Transfer Bank Manual."
+        description="Catat pemesanan pelanggan langsung di kasir lengkap dengan pencarian nomor HP, pilih slot per sesi waktu, serta pembayaran Tunai, Transfer Bank, atau QRIS otomatis."
         backHref="/admin/jadwal"
         backLabel="Kembali ke Kalender Jadwal"
       />

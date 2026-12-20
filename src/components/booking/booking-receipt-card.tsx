@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
 import {
@@ -22,6 +22,7 @@ import { exportEticketPng, renderEticketCanvas } from '@/lib/eticket-export';
 import { getBookingStatusMeta, getPaymentStatusMeta, getPaymentTypeLabel } from '@/lib/labels';
 import { resolveBookingProofState } from '@/lib/payment-proof-status';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   BookingStatusBadge,
@@ -74,12 +75,16 @@ export function BookingReceiptCard({
   payError,
   showImagePreview = true,
   showCustomerInfoBanners = true,
+  compact = false,
+  extraHeaderActions,
   extraNotes,
 }: {
   overview: BookingPaymentOverview;
   payError?: string | null;
   showImagePreview?: boolean;
   showCustomerInfoBanners?: boolean;
+  compact?: boolean;
+  extraHeaderActions?: ReactNode;
   extraNotes?: string[];
 }) {
   const [exporting, setExporting] = useState(false);
@@ -223,12 +228,30 @@ export function BookingReceiptCard({
 
       <div
         id="booking-receipt"
-        className="overflow-hidden rounded-3xl border border-blue-100 bg-white shadow-xl shadow-blue-950/5 print:rounded-xl print:border-slate-300 print:shadow-none"
+        data-compact={compact ? 'true' : 'false'}
+        className={cn(
+          'overflow-hidden border border-blue-100 bg-white print:rounded-xl print:border-slate-300 print:shadow-none',
+          compact
+            ? 'rounded-2xl shadow-sm'
+            : 'rounded-3xl shadow-xl shadow-blue-950/5',
+        )}
       >
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#020817] via-[#0a1d56] to-[#1d4ed8] px-6 py-6 text-white print:border-b print:border-slate-300 print:bg-white print:bg-none print:text-slate-900">
-          <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-start gap-3.5">
-              <div className="sob7-keep-light flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white p-1.5 shadow-lg sm:h-12 sm:w-12 print:border-slate-200 print:shadow-none">
+        <div
+          className={cn(
+            'relative overflow-hidden bg-gradient-to-br from-[#020817] via-[#0a1d56] to-[#1d4ed8] text-white print:border-b print:border-slate-300 print:bg-white print:bg-none print:text-slate-900',
+            compact ? 'px-4 py-3.5 sm:px-5' : 'px-6 py-6',
+          )}
+        >
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+            <div className={cn('flex items-center', compact ? 'gap-2.5' : 'items-start gap-3.5')}>
+              <div
+                className={cn(
+                  'sob7-keep-light flex shrink-0 items-center justify-center border border-white/20 bg-white shadow-lg print:border-slate-200 print:shadow-none',
+                  compact
+                    ? 'h-9 w-9 rounded-xl p-1'
+                    : 'h-11 w-11 rounded-2xl p-1.5 sm:h-12 sm:w-12',
+                )}
+              >
                 <Image
                   src="/images/sob7-brand-icon.png"
                   alt="SOB.7"
@@ -238,46 +261,56 @@ export function BookingReceiptCard({
                 />
               </div>
               <div>
-                <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-200 print:text-blue-700">
-                  <Ticket className="size-3.5" />
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200 print:text-blue-700">
+                  <Ticket className="size-3" />
                   SOB.7 Mini Soccer &middot; E-Ticket Resmi
                 </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                  <p className="font-mono text-3xl font-black tracking-wider sm:text-4xl">
+                <div className={cn('flex flex-wrap items-center gap-2', compact ? 'mt-0.5' : 'mt-2 gap-2.5')}>
+                  <p
+                    className={cn(
+                      'font-mono font-black tracking-wider',
+                      compact ? 'text-xl sm:text-2xl' : 'text-3xl sm:text-4xl',
+                    )}
+                  >
                     {booking.code}
                   </p>
                   <button
                     type="button"
                     onClick={handleCopyCode}
                     aria-label="Salin kode booking"
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-white/20 print:hidden"
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white transition hover:bg-white/20 print:hidden"
                   >
                     {copiedCode ? (
-                      <Check className="size-3.5 text-emerald-300" />
+                      <Check className="size-3 text-emerald-300" />
                     ) : (
-                      <Copy className="size-3.5" />
+                      <Copy className="size-3" />
                     )}
                     {copiedCode ? 'Tersalin' : 'Salin Kode'}
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-blue-100/90 print:text-slate-600">
-                  Sebutkan kode booking ini kepada petugas lapangan saat tiba di lokasi.
-                </p>
+                {!compact ? (
+                  <p className="mt-1 text-xs text-blue-100/90 print:text-slate-600">
+                    Sebutkan kode booking ini kepada petugas lapangan saat tiba di lokasi.
+                  </p>
+                ) : null}
               </div>
             </div>
-            <div className="flex flex-col items-start gap-2.5 sm:items-end print:text-slate-900">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className={cn('flex flex-col items-start sm:items-end print:text-slate-900', compact ? 'gap-1.5' : 'gap-2.5')}>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <BookingStatusBadge status={booking.status} />
                 <PaymentStatusBadge status={booking.paymentStatus} />
               </div>
               <div
                 data-testid="eticket-header-actions"
-                className="flex flex-wrap items-center gap-2 print:hidden"
+                className="flex flex-wrap items-center gap-1.5 print:hidden"
               >
                 <Button
                   type="button"
                   size="sm"
-                  className="h-9 rounded-xl bg-white px-3.5 text-xs font-extrabold text-blue-900 shadow-sm hover:bg-sky-50"
+                  className={cn(
+                    'rounded-xl bg-white text-xs font-extrabold text-blue-900 shadow-sm hover:bg-sky-50',
+                    compact ? 'h-8 px-3' : 'h-9 px-3.5',
+                  )}
                   onClick={() => {
                     void handleSaveImage();
                   }}
@@ -286,11 +319,15 @@ export function BookingReceiptCard({
                   <Download className="mr-1.5 size-3.5 text-blue-700" />
                   {exporting ? 'Menyiapkan E-Ticket...' : 'Unduh Gambar E-Ticket (PNG)'}
                 </Button>
+                {extraHeaderActions}
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-9 rounded-xl border-white/25 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
+                  className={cn(
+                    'rounded-xl border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white',
+                    compact ? 'h-8 px-2.5' : 'h-9 px-3',
+                  )}
                   onClick={handleSavePdf}
                 >
                   <Printer className="mr-1.5 size-3.5" />
@@ -300,7 +337,10 @@ export function BookingReceiptCard({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-9 rounded-xl border-white/25 bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
+                  className={cn(
+                    'rounded-xl border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white',
+                    compact ? 'h-8 px-2.5' : 'h-9 px-3',
+                  )}
                   onClick={handleShare}
                 >
                   <Share2 className="mr-1.5 size-3.5" />
@@ -311,7 +351,12 @@ export function BookingReceiptCard({
           </div>
         </div>
 
-        <div className="relative border-t border-dashed border-slate-200 px-6 py-6">
+        <div
+          className={cn(
+            'relative border-t border-dashed border-slate-200',
+            compact ? 'px-4 py-3.5 sm:px-5' : 'px-6 py-6',
+          )}
+        >
           <div
             aria-hidden="true"
             className="absolute -left-3 -top-3 h-6 w-6 rounded-full border border-blue-100 bg-slate-50 dark:border-slate-700 dark:bg-[#060d1c] print:hidden"
@@ -341,44 +386,103 @@ export function BookingReceiptCard({
             </div>
           ) : null}
 
-          <div className="space-y-6">
+          <div className={compact ? 'space-y-3.5' : 'space-y-6'}>
             <div>
-              <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
-                  <dt className="text-xs text-slate-500">Pemesan</dt>
-                  <dd className="mt-0.5 font-bold text-slate-900">{booking.customerName}</dd>
-                  <dd className="text-xs text-slate-600">{booking.customerPhone}</dd>
+              <dl
+                className={cn(
+                  'grid',
+                  compact
+                    ? 'grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6'
+                    : 'gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3',
+                )}
+              >
+                <div
+                  className={cn(
+                    'rounded-xl border border-slate-100 bg-slate-50/80',
+                    compact ? 'px-3 py-2' : 'p-3.5',
+                  )}
+                >
+                  <dt className="text-[11px] text-slate-500">Pemesan</dt>
+                  <dd className="mt-0.5 truncate font-bold text-slate-900">
+                    {booking.customerName}
+                  </dd>
+                  <dd className="truncate font-mono text-[11px] text-slate-600">
+                    {booking.customerPhone}
+                  </dd>
                 </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
-                  <dt className="text-xs text-slate-500">Jadwal Bermain</dt>
+                <div
+                  className={cn(
+                    'rounded-xl border border-slate-100 bg-slate-50/80',
+                    compact ? 'col-span-2 px-3 py-2 sm:col-span-2 lg:col-span-2' : 'p-3.5',
+                  )}
+                >
+                  <dt className="text-[11px] text-slate-500">Jadwal Bermain</dt>
                   <dd className="mt-0.5 font-bold text-slate-900">
                     {formatJakartaSchedule(booking.startAt, booking.endAt)}
                   </dd>
+                  {compact ? (
+                    <dd className="text-[11px] text-slate-500">
+                      Ketentuan: Versi {booking.policyVersion}
+                    </dd>
+                  ) : null}
                 </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
-                  <dt className="text-xs text-slate-500">Ketentuan yang Disetujui</dt>
-                  <dd className="mt-0.5 font-semibold text-slate-800">
-                    Versi {booking.policyVersion}
-                  </dd>
-                </div>
-                <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
-                  <dt className="text-xs text-slate-500">Total Tagihan</dt>
-                  <dd className="mt-0.5 text-base font-bold text-slate-900">
+                {!compact ? (
+                  <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3.5">
+                    <dt className="text-xs text-slate-500">Ketentuan yang Disetujui</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-800">
+                      Versi {booking.policyVersion}
+                    </dd>
+                  </div>
+                ) : null}
+                <div
+                  className={cn(
+                    'rounded-xl border border-slate-100 bg-slate-50/80',
+                    compact ? 'px-3 py-2' : 'p-3.5',
+                  )}
+                >
+                  <dt className="text-[11px] text-slate-500">Total Tagihan</dt>
+                  <dd
+                    className={cn(
+                      'mt-0.5 font-bold text-slate-900',
+                      compact ? 'text-sm' : 'text-base',
+                    )}
+                  >
                     {formatIdr(booking.totalAmount)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3.5">
-                  <dt className="text-xs text-emerald-700">DP / Sudah Dibayar</dt>
-                  <dd className="mt-0.5 text-base font-bold text-emerald-800">
+                <div
+                  className={cn(
+                    'rounded-xl border border-emerald-100 bg-emerald-50/70',
+                    compact ? 'px-3 py-2' : 'p-3.5',
+                  )}
+                >
+                  <dt className="text-[11px] text-emerald-700">DP / Sudah Dibayar</dt>
+                  <dd
+                    className={cn(
+                      'mt-0.5 font-bold text-emerald-800',
+                      compact ? 'text-sm' : 'text-base',
+                    )}
+                  >
                     {formatIdr(booking.paidAmount)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5">
-                  <dt className="text-xs font-medium text-blue-700">Sisa Tagihan</dt>
-                  <dd className="mt-0.5 text-lg font-black text-blue-950">
+                <div
+                  className={cn(
+                    'rounded-xl border border-blue-100 bg-blue-50/70',
+                    compact ? 'px-3 py-2' : 'p-3.5',
+                  )}
+                >
+                  <dt className="text-[11px] font-medium text-blue-700">Sisa Tagihan</dt>
+                  <dd
+                    className={cn(
+                      'mt-0.5 font-black text-blue-950',
+                      compact ? 'text-sm' : 'text-lg',
+                    )}
+                  >
                     {formatIdr(booking.remainingAmount)}
                   </dd>
-                  {booking.remainingAmount > 0 &&
+                  {!compact &&
+                  booking.remainingAmount > 0 &&
                   (booking.status === 'CONFIRMED' || booking.status === 'CHECKED_IN') ? (
                     <dd className="mt-1 text-[11px] font-medium text-blue-800">
                       Dilunasi langsung di tempat (meja kasir) saat tiba.
@@ -388,28 +492,50 @@ export function BookingReceiptCard({
                 {ticketNotes.length > 0 ? (
                   <div
                     data-testid="eticket-cashier-notes"
-                    className="rounded-xl border border-amber-200 bg-amber-50/75 p-3.5 sm:col-span-2 lg:col-span-3"
+                    className={cn(
+                      'rounded-xl border border-amber-200 bg-amber-50/75',
+                      compact
+                        ? 'col-span-full px-3 py-2'
+                        : 'p-3.5 sm:col-span-2 lg:col-span-3',
+                    )}
                   >
-                    <dt className="text-xs font-bold text-amber-900">Catatan Booking / Kasir</dt>
-                    <dd className="mt-0.5 text-sm font-medium text-amber-950">
+                    <dt className="text-[11px] font-bold text-amber-900">
+                      Catatan Booking / Kasir
+                    </dt>
+                    <dd
+                      className={cn(
+                        'mt-0.5 font-medium text-amber-950',
+                        compact ? 'text-xs' : 'text-sm',
+                      )}
+                    >
                       {ticketNotes.join(' · ')}
                     </dd>
                   </div>
                 ) : null}
               </dl>
 
-              <div className="mt-6 border-t border-slate-100 pt-5">
-                <h2 className="text-sm font-bold text-slate-900">Riwayat Transaksi Pembayaran</h2>
+              <div
+                className={cn(
+                  'border-t border-slate-100',
+                  compact ? 'mt-3.5 pt-3' : 'mt-6 pt-5',
+                )}
+              >
+                <h2 className={cn('font-bold text-slate-900', compact ? 'text-xs' : 'text-sm')}>
+                  Riwayat Transaksi Pembayaran
+                </h2>
                 {payments.length === 0 ? (
-                  <p className="mt-2 text-xs text-slate-500">
+                  <p className="mt-1.5 text-xs text-slate-500">
                     Belum ada transaksi pembayaran tercatat.
                   </p>
                 ) : (
-                  <div className="mt-3 space-y-2.5">
+                  <div className={cn(compact ? 'mt-2 space-y-1.5' : 'mt-3 space-y-2.5')}>
                     {payments.map((payment) => (
                       <div
                         key={payment.id}
-                        className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-3 text-xs dark:border-slate-800 dark:bg-slate-800/50 sm:px-4"
+                        className={cn(
+                          'rounded-xl border border-slate-100 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-800/50',
+                          compact ? 'space-y-1.5 px-3 py-2' : 'space-y-2 px-3.5 py-3 sm:px-4',
+                        )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>

@@ -14,11 +14,14 @@ import {
   Landmark,
   Lock,
   Moon,
+  Phone,
   QrCode,
   Receipt,
   RotateCcw,
   Search,
   Sparkles,
+  Sun,
+  Sunrise,
   User,
   UserCheck,
   UserPlus,
@@ -68,6 +71,7 @@ export function WalkinBookingForm({
 }) {
   const baseTodayDate = todayDate ?? initialDate;
   const tomorrowDate = useMemo(() => addIsoDays(baseTodayDate, 1), [baseTodayDate]);
+  const dayAfterTomorrowDate = useMemo(() => addIsoDays(baseTodayDate, 2), [baseTodayDate]);
   const resolvedBank = ownerBankAccount ?? {
     bankName: DEFAULT_OWNER_BANK_ACCOUNT.bankName,
     bankAccountNumber: DEFAULT_OWNER_BANK_ACCOUNT.accountNumber,
@@ -290,25 +294,29 @@ export function WalkinBookingForm({
       <input type="hidden" name="paymentMethod" value={paymentMethod} />
 
       {/* Progress Indikator 3 Langkah */}
-      <div className="grid gap-2.5 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         {[
           {
             step: 1,
-            title: 'Data Pelanggan',
+            title: '1. Data Pelanggan',
             subtitle: isCustomerStepReady ? customerName.trim() : 'Isi nomor HP & nama tim',
             ready: isCustomerStepReady,
+            icon: User,
+            accent: 'border-t-blue-600',
           },
           {
             step: 2,
-            title: 'Tanggal & Jam Main',
+            title: '2. Tanggal & Jam Main',
             subtitle: isScheduleStepReady
               ? `${formatClockRange(Number(startHour), hoursCount, '–')} (${hoursCount} jam)`
               : `Pilih slot ${readableDate}`,
             ready: isScheduleStepReady,
+            icon: CalendarDays,
+            accent: 'border-t-emerald-600',
           },
           {
             step: 3,
-            title: 'Metode & Pembayaran',
+            title: '3. Metode & Pembayaran',
             subtitle:
               paymentMethod === 'cash'
                 ? `Tunai · ${paymentChoice === 'FULL' ? 'Lunas' : 'DP'}`
@@ -318,31 +326,48 @@ export function WalkinBookingForm({
                     ? `QRIS · ${paymentChoice === 'FULL' ? 'Lunas' : 'DP'}`
                     : 'Pilih Tunai, Transfer, atau QRIS',
             ready: isPaymentStepReady,
+            icon: Wallet,
+            accent: 'border-t-indigo-600',
           },
-        ].map((item) => (
-          <div
-            key={item.step}
-            className={cn(
-              'flex items-center gap-3 rounded-2xl border px-4 py-3 transition-colors',
-              item.ready
-                ? 'border-emerald-200 bg-emerald-50/70'
-                : 'border-blue-100 bg-white shadow-xs',
-            )}
-          >
-            <span
+        ].map((item) => {
+          const StepIcon = item.icon;
+          return (
+            <div
+              key={item.step}
               className={cn(
-                'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold',
-                item.ready ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white',
+                'flex items-center justify-between gap-3 rounded-2xl border border-t-4 px-4 py-3 shadow-xs transition-all',
+                item.ready
+                  ? 'border-emerald-200 border-t-emerald-500 bg-gradient-to-r from-emerald-50/90 to-white'
+                  : cn('border-slate-200 bg-white', item.accent),
               )}
             >
-              {item.ready ? <Check className="size-4" /> : item.step}
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-slate-900">{item.title}</p>
-              <p className="truncate text-[11px] font-medium text-slate-500">{item.subtitle}</p>
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold shadow-2xs',
+                    item.ready ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white',
+                  )}
+                >
+                  {item.ready ? <Check className="size-4" /> : <StepIcon className="size-4" />}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900">{item.title}</p>
+                  <p className="truncate text-[11px] font-medium text-slate-600">{item.subtitle}</p>
+                </div>
+              </div>
+              <span
+                className={cn(
+                  'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                  item.ready
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-100 text-slate-500',
+                )}
+              >
+                {item.ready ? 'Siap' : 'Isi'}
+              </span>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -372,18 +397,18 @@ export function WalkinBookingForm({
           <motion.section
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm"
+            className="overflow-hidden rounded-2xl border border-blue-200/80 border-t-4 border-t-blue-600 bg-white shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50/80 via-sky-50/40 to-white px-5 py-3.5 sm:px-6">
               <div className="flex items-center gap-3">
                 <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-xs font-extrabold text-white shadow-xs">
                   1
                 </span>
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
+                  <h2 className="text-base font-extrabold text-slate-900">
                     Data Pelanggan
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Masukkan nomor HP dan klik Cari untuk cek akun terdaftar, atau isi langsung bagi
                     tamu baru.
                   </p>
@@ -394,44 +419,47 @@ export function WalkinBookingForm({
                 className={cn(
                   'rounded-full text-[11px] font-bold',
                   isCustomerStepReady
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 bg-white text-slate-500',
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                    : 'border-blue-200 bg-white text-blue-700',
                 )}
               >
                 {isCustomerStepReady ? 'Lengkap' : 'Wajib Diisi'}
               </Badge>
             </div>
 
-            <div className="space-y-4 p-6">
+            <div className="space-y-4 p-5 sm:p-6">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="walkinPhone">Nomor HP Pelanggan *</FieldLabel>
                   <div className="flex gap-2">
-                    <Input
-                      id="walkinPhone"
-                      name="customerPhone"
-                      required
-                      placeholder="0812... atau +62812..."
-                      value={customerPhone}
-                      onChange={(e) => {
-                        setCustomerPhone(e.target.value);
-                        if (lookupResult.searched) {
-                          setLookupResult({ searched: false, customer: null, error: null });
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void handleLookupPhone();
-                        }
-                      }}
-                    />
+                    <div className="relative flex-1">
+                      <Phone className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                      <Input
+                        id="walkinPhone"
+                        name="customerPhone"
+                        required
+                        placeholder="0812... atau +62812..."
+                        value={customerPhone}
+                        className="pl-9"
+                        onChange={(e) => {
+                          setCustomerPhone(e.target.value);
+                          if (lookupResult.searched) {
+                            setLookupResult({ searched: false, customer: null, error: null });
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleLookupPhone();
+                          }
+                        }}
+                      />
+                    </div>
                     <Button
                       type="button"
-                      variant="outline"
                       onClick={handleLookupPhone}
                       disabled={lookingUp || !customerPhone.trim()}
-                      className="shrink-0 rounded-lg border-blue-200 font-semibold text-blue-700 hover:bg-blue-50"
+                      className="shrink-0 rounded-lg bg-blue-600 font-bold text-white shadow-xs hover:bg-blue-700"
                     >
                       <Search className="mr-1.5 size-4" />
                       {lookingUp ? 'Mencari...' : 'Cari'}
@@ -447,15 +475,19 @@ export function WalkinBookingForm({
 
                 <Field>
                   <FieldLabel htmlFor="walkinName">Nama Pelanggan / Tim *</FieldLabel>
-                  <Input
-                    id="walkinName"
-                    name="customerName"
-                    required
-                    minLength={2}
-                    placeholder="Contoh: Garuda FC atau Budi Santoso"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                  />
+                  <div className="relative">
+                    <User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                    <Input
+                      id="walkinName"
+                      name="customerName"
+                      required
+                      minLength={2}
+                      placeholder="Contoh: Garuda FC atau Budi Santoso"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="pl-9"
+                    />
+                  </div>
                   <p className="text-[11px] text-slate-500">
                     Nama akan tercetak di kode booking dan daftar check-in lapangan.
                   </p>
@@ -498,33 +530,33 @@ export function WalkinBookingForm({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.05 }}
-            className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm"
+            className="overflow-hidden rounded-2xl border border-emerald-200/80 border-t-4 border-t-emerald-600 bg-white shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 bg-gradient-to-r from-emerald-50/75 via-teal-50/35 to-white px-5 py-3.5 sm:px-6">
               <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-xs font-extrabold text-white shadow-xs">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-600 text-xs font-extrabold text-white shadow-xs">
                   2
                 </span>
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
+                  <h2 className="text-base font-extrabold text-slate-900">
                     Pilih Tanggal &amp; Jam Bermain
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Pilih minimal 1 jam hingga {maxBookingHours} jam bersebelahan per transaksi.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                <div className="inline-flex rounded-xl border border-emerald-200 bg-white p-1 shadow-2xs">
                   <button
                     type="button"
                     onClick={() => handleDateChange(baseTodayDate)}
                     className={cn(
                       'rounded-lg px-2.5 py-1 text-xs font-bold transition-colors',
                       date === baseTodayDate
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 hover:bg-slate-100',
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:bg-emerald-50',
                     )}
                   >
                     Hari Ini
@@ -535,11 +567,23 @@ export function WalkinBookingForm({
                     className={cn(
                       'rounded-lg px-2.5 py-1 text-xs font-bold transition-colors',
                       date === tomorrowDate
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 hover:bg-slate-100',
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:bg-emerald-50',
                     )}
                   >
                     Besok
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDateChange(dayAfterTomorrowDate)}
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 text-xs font-bold transition-colors',
+                      date === dayAfterTomorrowDate
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:bg-emerald-50',
+                    )}
+                  >
+                    Lusa
                   </button>
                 </div>
                 <Input
@@ -547,39 +591,40 @@ export function WalkinBookingForm({
                   aria-label="Tanggal bermain"
                   value={date}
                   onChange={(e) => handleDateChange(e.target.value)}
-                  className="w-auto rounded-xl bg-white font-mono text-xs"
+                  className="w-auto rounded-xl border-emerald-200 bg-white font-mono text-xs font-bold"
                 />
               </div>
             </div>
 
-            <div className="space-y-4 p-6">
+            <div className="space-y-4 p-5 sm:p-6">
               {/* Bar Status Ketersediaan & Legenda */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/90 px-4 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-slate-800">{readableDate}</span>
+                  <CalendarDays className="size-4 text-emerald-600" />
+                  <span className="font-extrabold text-slate-900">{readableDate}</span>
                   {schedule?.isOpen ? (
                     <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
                       {slotStats.available} Slot Kosong
                     </Badge>
                   ) : null}
                   {schedule?.isOpen && slotStats.unavailable > 0 ? (
-                    <Badge variant="outline" className="border-slate-300 text-slate-500">
+                    <Badge variant="outline" className="border-slate-300 bg-white text-slate-600">
                       {slotStats.unavailable} Terisi / Tutup
                     </Badge>
                   ) : null}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm border border-emerald-500 bg-emerald-50" />
+                    <span className="h-3 w-3 rounded-sm border border-emerald-400 border-l-4 border-l-emerald-500 bg-white" />
                     Tersedia
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-blue-600" />
+                    <span className="h-3 w-3 rounded-sm bg-blue-600" />
                     Dipilih
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-slate-200" />
+                    <span className="h-3 w-3 rounded-sm bg-slate-200" />
                     Terisi / Lewat
                   </span>
                 </div>
@@ -610,80 +655,139 @@ export function WalkinBookingForm({
                   <strong className="text-slate-700">{readableDate}</strong>.
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-                  {schedule.slots.map((slot) => {
-                    const isSelected = selectedHours.includes(slot.hour);
-                    const isAvailable = slot.status === 'AVAILABLE';
-                    const isEveningSlot = slot.hour >= 18;
-                    return (
-                      <button
-                        key={slot.hour}
-                        type="button"
-                        disabled={!isAvailable}
-                        onClick={() => handleToggleHour(slot.hour)}
-                        className={cn(
-                          'group relative flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all',
-                          isSelected
-                            ? 'border-blue-600 bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-md shadow-blue-600/20 ring-2 ring-blue-300/60'
-                            : isAvailable
-                              ? 'border-emerald-200 bg-white text-slate-900 hover:border-blue-400 hover:bg-blue-50/70 hover:shadow-xs'
-                              : 'cursor-not-allowed border-slate-200/70 bg-slate-100/80 text-slate-400',
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={cn(
-                              'font-mono text-xs font-extrabold sm:text-[13px]',
-                              isSelected
-                                ? 'text-white'
-                                : isAvailable
-                                  ? 'text-slate-900'
-                                  : 'text-slate-400',
-                            )}
-                          >
-                            {slot.label}
-                          </span>
+                (() => {
+                  const sessions = [
+                    {
+                      id: 'pagi',
+                      title: 'Sesi Pagi (06:00 – 11:00)',
+                      icon: Sunrise,
+                      iconClass: 'bg-amber-50 text-amber-600',
+                      slots: schedule.slots.filter((s) => s.hour < 12),
+                    },
+                    {
+                      id: 'siang',
+                      title: 'Sesi Siang & Sore (12:00 – 17:00)',
+                      icon: Sun,
+                      iconClass: 'bg-sky-50 text-sky-600',
+                      slots: schedule.slots.filter((s) => s.hour >= 12 && s.hour < 18),
+                    },
+                    {
+                      id: 'malam',
+                      title: 'Sesi Malam / Lampu (18:00 – 24:00)',
+                      icon: Moon,
+                      iconClass: 'bg-indigo-50 text-indigo-700',
+                      slots: schedule.slots.filter((s) => s.hour >= 18),
+                    },
+                  ].filter((g) => g.slots.length > 0);
 
-                          {isSelected ? (
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/20 text-white">
-                              <Check className="size-3" />
-                            </span>
-                          ) : isAvailable ? (
-                            <span
-                              className={cn(
-                                'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
-                                isEveningSlot
-                                  ? 'bg-indigo-100 text-indigo-700'
-                                  : 'bg-emerald-100 text-emerald-700',
-                              )}
-                            >
-                              {isEveningSlot ? 'Malam' : 'Siang'}
-                            </span>
-                          ) : (
-                            <Lock className="size-3.5 text-slate-400" />
-                          )}
-                        </div>
+                  return (
+                    <div className="space-y-4">
+                      {sessions.map((session) => {
+                        const SessionIcon = session.icon;
+                        const availInSession = session.slots.filter(
+                          (s) => s.status === 'AVAILABLE',
+                        ).length;
+                        return (
+                          <div key={session.id} className="space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={cn(
+                                    'flex size-6 items-center justify-center rounded-lg',
+                                    session.iconClass,
+                                  )}
+                                >
+                                  <SessionIcon className="size-3.5" />
+                                </span>
+                                <h3 className="text-xs font-extrabold text-slate-800">
+                                  {session.title}
+                                </h3>
+                              </div>
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                {availInSession}/{session.slots.length} kosong
+                              </span>
+                            </div>
 
-                        <p
-                          className={cn(
-                            'mt-2 text-xs font-bold',
-                            isSelected
-                              ? 'text-blue-50'
-                              : isAvailable
-                                ? 'text-blue-700'
-                                : 'font-medium text-slate-400',
-                          )}
-                        >
-                          {isAvailable
-                            ? slot.pricePerHour
-                              ? formatIdr(slot.pricePerHour)
-                              : 'Tersedia'
-                            : (slot.reason ?? 'Tidak tersedia')}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
+                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                              {session.slots.map((slot) => {
+                                const isSelected = selectedHours.includes(slot.hour);
+                                const isAvailable = slot.status === 'AVAILABLE';
+                                const isEveningSlot = slot.hour >= 18;
+                                return (
+                                  <button
+                                    key={slot.hour}
+                                    type="button"
+                                    disabled={!isAvailable}
+                                    onClick={() => handleToggleHour(slot.hour)}
+                                    className={cn(
+                                      'group relative flex flex-col justify-between rounded-xl border border-l-4 p-3 text-left transition-all',
+                                      isSelected
+                                        ? 'border-blue-600 border-l-blue-900 bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-md shadow-blue-600/25 ring-2 ring-blue-300/60'
+                                        : isAvailable
+                                          ? 'border-emerald-200 border-l-emerald-500 bg-white text-slate-900 shadow-2xs hover:border-blue-400 hover:border-l-blue-600 hover:bg-blue-50/60 hover:shadow-xs'
+                                          : 'cursor-not-allowed border-slate-200/80 border-l-slate-300 bg-slate-100/85 text-slate-400',
+                                    )}
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span
+                                        className={cn(
+                                          'font-mono text-xs font-extrabold sm:text-[13px]',
+                                          isSelected
+                                            ? 'text-white'
+                                            : isAvailable
+                                              ? 'text-slate-900'
+                                              : 'text-slate-400',
+                                        )}
+                                      >
+                                        {slot.label}
+                                      </span>
+
+                                      {isSelected ? (
+                                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/25 text-white">
+                                          <Check className="size-3" />
+                                        </span>
+                                      ) : isAvailable ? (
+                                        <span
+                                          className={cn(
+                                            'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+                                            isEveningSlot
+                                              ? 'bg-indigo-100 text-indigo-700'
+                                              : 'bg-emerald-100 text-emerald-700',
+                                          )}
+                                        >
+                                          {isEveningSlot ? 'Malam' : 'Siang'}
+                                        </span>
+                                      ) : (
+                                        <Lock className="size-3.5 text-slate-400" />
+                                      )}
+                                    </div>
+
+                                    <p
+                                      className={cn(
+                                        'mt-2 text-xs font-extrabold',
+                                        isSelected
+                                          ? 'text-blue-50'
+                                          : isAvailable
+                                            ? 'text-emerald-800 group-hover:text-blue-700'
+                                            : 'font-medium text-slate-400',
+                                      )}
+                                    >
+                                      {isAvailable
+                                        ? slot.pricePerHour
+                                          ? formatIdr(slot.pricePerHour)
+                                          : 'Tersedia'
+                                        : (slot.reason ?? 'Tidak tersedia')}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
               )}
 
               {/* Banner Jadwal Terpilih */}
@@ -798,20 +902,20 @@ export function WalkinBookingForm({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm"
+            className="overflow-hidden rounded-2xl border border-indigo-200/80 border-t-4 border-t-indigo-600 bg-white shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50/75 via-blue-50/40 to-white px-5 py-3.5 sm:px-6">
               <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-xs font-extrabold text-white shadow-xs">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-xs font-extrabold text-white shadow-xs">
                   3
                 </span>
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">
+                  <h2 className="text-base font-extrabold text-slate-900">
                     Metode &amp; Skema Pembayaran
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Pilih cara bayar yang diterima kasir (Tunai atau Transfer ke Rekening Owner) dan
-                    status Lunas atau DP.
+                  <p className="text-xs text-slate-600">
+                    Pilih cara bayar yang diterima kasir (Tunai, Transfer Rekening Owner, atau QRIS)
+                    serta skema Lunas atau DP.
                   </p>
                 </div>
               </div>
@@ -820,15 +924,17 @@ export function WalkinBookingForm({
                 className={cn(
                   'rounded-full text-[11px] font-bold',
                   paymentMethod !== ''
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-amber-200 bg-amber-50 text-amber-700',
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                    : 'border-amber-300 bg-amber-50 text-amber-800',
                 )}
               >
                 {paymentMethod === 'cash'
                   ? 'Tunai Dipilih'
                   : paymentMethod === 'transfer'
                     ? 'Transfer Dipilih'
-                    : 'Pilih Metode'}
+                    : paymentMethod === 'qris'
+                      ? 'QRIS Dipilih'
+                      : 'Pilih Metode'}
               </Badge>
             </div>
 
