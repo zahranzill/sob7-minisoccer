@@ -4,7 +4,9 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  ArrowRight,
   Ban,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clock,
@@ -13,6 +15,7 @@ import {
   FileText,
   Flag,
   Landmark,
+  Lock,
   MessageCircle,
   Printer,
   Shield,
@@ -24,7 +27,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { formatIdr, formatJakartaDateTime } from '@/lib/format';
+import {
+  addIsoDays,
+  formatClockRange,
+  formatIdr,
+  formatJakartaDate,
+  formatJakartaDateTime,
+  formatJakartaSchedule,
+} from '@/lib/format';
 import {
   formatRefereeDisplayLabel,
   getBookingStatusMeta,
@@ -41,10 +51,13 @@ import {
   markNoShowAction,
   recordCashPaymentAction,
   rejectManualTransferAction,
+  rescheduleBookingAction,
   updateBookingRefereeAction,
   type AdminActionState,
 } from '@/modules/admin/actions';
 import type { AdminBookingDetail, AdminBookingItem } from '@/modules/admin/booking-service';
+import { getJakartaParts } from '@/modules/booking/pricing';
+import type { DayScheduleResponse } from '@/modules/booking/schedule';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
 import { DEFAULT_OWNER_BANK_ACCOUNT } from '@/modules/venue/types';
 import { ThermalReceiptDialog } from '@/components/admin/thermal-receipt-dialog';
@@ -109,6 +122,41 @@ export function AdminBookingDetailPanel({
     isImage: boolean;
   } | null>(null);
 
+  // State modal Pindah Jam / Jadwal (khusus Admin)
+  const todayJakarta = getJakartaParts(new Date()).localDate;
+  const tomorrowJakarta = addIsoDays(todayJakarta, 1);
+  const dayAfterTomorrowJakarta = addIsoDays(todayJakarta, 2);
+  const currentStartParts = booking.startAt ? getJakartaParts(new Date(booking.startAt)) : null;
+  const currentBookingDate = currentStartParts?.localDate ?? todayJakarta;
+  const currentBookingStartHour = currentStartParts?.hour ?? 0;
+  const currentBookingHours =
+    booking.startAt && booking.endAt
+      ? Math.max(
+          1,
+          Math.round(
+            (new Date(booking.endAt).getTime() - new Date(booking.startAt).getTime()) / 3_600_000,
+          ),
+        )
+      : 1;
+
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState(
+    currentBookingDate >= todayJakarta ? currentBookingDate : todayJakarta,
+  );
+  const [rescheduleHours, setRescheduleHours] = useState<number>(currentBookingHours);
+  const [rescheduleStartHour, setRescheduleStartHour] = useState<number | null>(null);
+  const [rescheduleReason, setRescheduleReason] = useState('');
+  const [rescheduleFetchState, setRescheduleFetchState] = useState<{
+    date: string;
+    data: DayScheduleResponse | null;
+    error: string | null;
+  } | null>(null);
+  const rescheduleSchedule =
+    rescheduleFetchState?.date === rescheduleDate ? rescheduleFetchState.data : null;
+  const rescheduleFetchError =
+    rescheduleFetchState?.date === rescheduleDate ? rescheduleFetchState.error : null;
+  const rescheduleLoading = rescheduleOpen && rescheduleFetchState?.date !== rescheduleDate;
+
   const [cashState, cashAction, isCashPending] = useActionState<
     AdminActionState | undefined,
     FormData
@@ -141,6 +189,43 @@ export function AdminBookingDetailPanel({
     AdminActionState | undefined,
     FormData
   >(updateBookingRefereeAction, undefined);
+  const [rescheduleState, rescheduleAction, isReschedulePending] = useActionState<
+    AdminActionState | undefined,
+    FormData
+  >(rescheduleBookingAction, undefined);
+
+  useEffect(() => {
+    if (!rescheduleOpen) return;
+    let cancelled = false;
+    fetch(
+      `/api/admin/bookings/${encodeURIComponent(booking.code)}/reschedule-slots?date=${encodeURIComponent(rescheduleDate)}`,
+      { cache: 'no-store' },
+    )
+      .then(async (res) => {
+        const json = (await res.json().catch(() => null)) as
+          | (DayScheduleResponse & { error?: string })
+          | null;
+        if (!res.ok || !json || !Array.isArray(json.slots)) {
+          throw new Error(json?.error ?? 'Gagal memuat daftar slot kosong.');
+        }
+        if (!cancelled) {
+          setRescheduleFetchState({ date: rescheduleDate, data: json, error: null });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setRescheduleFetchState({
+            date: rescheduleDate,
+            data: null,
+            error: err instanceof Error ? err.message : 'Gagal memuat daftar slot kosong.',
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [rescheduleOpen, rescheduleDate, booking.code]);
 
   useEffect(() => {
     latestBookingRef.current = booking;
@@ -156,6 +241,7 @@ export function AdminBookingDetailPanel({
       noShowState,
       cancelState,
       refereeState,
+      rescheduleState,
     ];
     const unhandled = states.filter((s): s is AdminActionState =>
       Boolean(s && !handledStatesRef.current.has(s)),
@@ -181,6 +267,9 @@ export function AdminBookingDetailPanel({
         setCashOpen(false);
         setCancelOpen(false);
         setNoShowOpen(false);
+        setRescheduleOpen(false);
+        setRescheduleStartHour(null);
+        setRescheduleReason('');
         setRejectTargetPaymentId(null);
         setRejectReason('');
         if (shouldOpenReceipt) {
@@ -203,6 +292,7 @@ export function AdminBookingDetailPanel({
     noShowState,
     cancelState,
     refereeState,
+    rescheduleState,
     router,
   ]);
 
@@ -213,8 +303,63 @@ export function AdminBookingDetailPanel({
       booking.status === 'CHECKED_IN');
   const canCheckIn = booking.status === 'CONFIRMED';
   const canComplete = booking.status === 'CONFIRMED' || booking.status === 'CHECKED_IN';
+  const canReschedule = booking.status === 'PENDING_PAYMENT' || booking.status === 'CONFIRMED';
   const canNoShow = booking.status === 'CONFIRMED';
   const canCancel = booking.status === 'PENDING_PAYMENT' || booking.status === 'CONFIRMED';
+
+  const rescheduleMaxHours = rescheduleSchedule?.maxBookingHours ?? 3;
+
+  function canSelectRescheduleBlock(startHour: number, hours: number): boolean {
+    if (!rescheduleSchedule || !rescheduleSchedule.isOpen) return false;
+    if (startHour === 22 && hours >= 2) {
+      const slot22 = rescheduleSchedule.slots.find((s) => s.hour === 22);
+      if (!slot22 || slot22.status !== 'AVAILABLE') return false;
+      if (hours === 2) return Boolean(rescheduleSchedule.lateNightExtension?.available);
+      if (hours === 3) {
+        return Boolean(
+          rescheduleSchedule.lateNightExtension?.available &&
+            rescheduleSchedule.lateNightExtension?.thirdHourAvailable,
+        );
+      }
+      return false;
+    }
+    for (let offset = 0; offset < hours; offset += 1) {
+      const targetSlot = rescheduleSchedule.slots.find((s) => s.hour === startHour + offset);
+      if (!targetSlot || targetSlot.status !== 'AVAILABLE') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function computeRescheduleQuote(startHour: number | null, hours: number): number | null {
+    if (startHour === null || !rescheduleSchedule) return null;
+    if (!canSelectRescheduleBlock(startHour, hours)) return null;
+    if (startHour === 22 && hours >= 2) {
+      const slot22 = rescheduleSchedule.slots.find((s) => s.hour === 22);
+      const ext = rescheduleSchedule.lateNightExtension;
+      if (!slot22?.pricePerHour || !ext?.pricePerHour) return null;
+      if (hours === 2) return slot22.pricePerHour + ext.pricePerHour;
+      if (hours === 3 && ext.thirdHourPricePerHour != null) {
+        return slot22.pricePerHour + ext.pricePerHour + ext.thirdHourPricePerHour;
+      }
+      return null;
+    }
+    let total = 0;
+    for (let offset = 0; offset < hours; offset += 1) {
+      const s = rescheduleSchedule.slots.find((item) => item.hour === startHour + offset);
+      if (!s || s.pricePerHour === null) return null;
+      total += s.pricePerHour;
+    }
+    return total;
+  }
+
+  const rescheduleQuotedAmount = computeRescheduleQuote(rescheduleStartHour, rescheduleHours);
+  const isRescheduleSameAsCurrent =
+    rescheduleStartHour !== null &&
+    rescheduleDate === currentBookingDate &&
+    rescheduleStartHour === currentBookingStartHour &&
+    rescheduleHours === currentBookingHours;
 
   const customerWaUrl = buildWhatsAppUrl(
     booking.customerPhone || whatsappNumber,
@@ -614,6 +759,27 @@ export function AdminBookingDetailPanel({
                     {isCompletePending ? 'Menyimpan...' : 'Tandai Selesai'}
                   </Button>
                 </form>
+              ) : null}
+
+              {canReschedule ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setRescheduleDate(
+                      currentBookingDate >= todayJakarta ? currentBookingDate : todayJakarta,
+                    );
+                    setRescheduleHours(currentBookingHours);
+                    setRescheduleStartHour(null);
+                    setRescheduleReason('');
+                    setRescheduleFetchState(null);
+                    setRescheduleOpen(true);
+                  }}
+                  className="h-11 rounded-xl border-2 border-sky-300 bg-sky-50 px-5 text-sm font-bold text-sky-900 hover:border-sky-400 hover:bg-sky-100"
+                >
+                  <CalendarClock className="mr-2 size-4 text-sky-700" />
+                  Pindah Jam / Jadwal
+                </Button>
               ) : null}
 
               {booking.paidAmount > 0 || booking.paymentStatus === 'PAID' ? (
@@ -1149,6 +1315,310 @@ export function AdminBookingDetailPanel({
               </Button>
               <Button type="submit" variant="destructive" disabled={isRejectPending}>
                 {isRejectPending ? 'Menolak...' : 'Tolak Bukti Transfer'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Pindah Jam / Jadwal Booking (Khusus Admin) */}
+      <Dialog open={rescheduleOpen} onOpenChange={setRescheduleOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarClock className="size-5 text-sky-600" />
+              <span>Pindah Jam Booking ({booking.code})</span>
+            </DialogTitle>
+            <DialogDescription>
+              Pindahkan jadwal booking ke jam kosong lain di hari yang sama, hari besok, atau hari
+              ke depannya.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form action={rescheduleAction} className="space-y-4">
+            <input type="hidden" name="bookingCode" value={booking.code} />
+            <input type="hidden" name="date" value={rescheduleDate} />
+            <input type="hidden" name="startHour" value={rescheduleStartHour ?? ''} />
+            <input type="hidden" name="hours" value={rescheduleHours} />
+
+            {/* Jadwal Saat Ini */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <div>
+                <p className="font-semibold text-slate-500">Jadwal Saat Ini</p>
+                <p className="font-bold text-slate-900">
+                  {formatJakartaSchedule(booking.startAt, booking.endAt)} ({currentBookingHours}{' '}
+                  jam)
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="font-semibold text-slate-500">Harga Saat Ini</p>
+                <p className="font-mono font-extrabold text-slate-900">
+                  {formatIdr(booking.totalAmount)}
+                </p>
+              </div>
+            </div>
+
+            {/* Pilih Tanggal Tujuan + Durasi */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <FieldLabel htmlFor="rescheduleTargetDate">Tanggal Tujuan *</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Hari Ini', value: todayJakarta },
+                    { label: 'Besok', value: tomorrowJakarta },
+                    { label: 'Lusa', value: dayAfterTomorrowJakarta },
+                  ].map((quick) => (
+                    <button
+                      key={quick.value}
+                      type="button"
+                      onClick={() => {
+                        setRescheduleDate(quick.value);
+                        setRescheduleStartHour(null);
+                      }}
+                      className={cn(
+                        'rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors',
+                        rescheduleDate === quick.value
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50',
+                      )}
+                    >
+                      {quick.label}
+                    </button>
+                  ))}
+                </div>
+                <Input
+                  id="rescheduleTargetDate"
+                  type="date"
+                  min={todayJakarta}
+                  value={rescheduleDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setRescheduleDate(e.target.value);
+                      setRescheduleStartHour(null);
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <FieldLabel>Durasi Bermain</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {Array.from({ length: Math.max(1, Math.min(3, rescheduleMaxHours)) }, (_, i) => i + 1).map(
+                    (dur) => (
+                      <button
+                        key={dur}
+                        type="button"
+                        onClick={() => {
+                          setRescheduleHours(dur);
+                          setRescheduleStartHour(null);
+                        }}
+                        className={cn(
+                          'rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors',
+                          rescheduleHours === dur
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50',
+                        )}
+                      >
+                        {dur} Jam
+                      </button>
+                    ),
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Klik jam mulai yang kosong di bawah; sistem otomatis memilih blok{' '}
+                  <strong>{rescheduleHours} jam</strong> berurutan.
+                </p>
+              </div>
+            </div>
+
+            {/* Daftar Jam Kosong */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-700">
+                  Pilih Jam Kosong · {formatJakartaDate(`${rescheduleDate}T12:00:00+07:00`)}
+                </span>
+                {rescheduleSchedule?.isOpen ? (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+                    {rescheduleSchedule.slots.filter((s) => s.status === 'AVAILABLE').length} slot
+                    kosong
+                  </span>
+                ) : null}
+              </div>
+
+              {rescheduleLoading ? (
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="h-14 animate-pulse rounded-xl border border-slate-200 bg-slate-100"
+                    />
+                  ))}
+                </div>
+              ) : rescheduleFetchError ? (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                  {rescheduleFetchError}
+                </div>
+              ) : !rescheduleSchedule?.isOpen ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                  Lapangan tutup pada tanggal yang dipilih.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                  {rescheduleSchedule.slots.map((slot) => {
+                    const isStartSelectable = canSelectRescheduleBlock(slot.hour, rescheduleHours);
+                    const isPartOfSelected =
+                      rescheduleStartHour !== null &&
+                      slot.hour >= rescheduleStartHour &&
+                      slot.hour < rescheduleStartHour + rescheduleHours;
+                    const isCurrentHour =
+                      rescheduleDate === currentBookingDate &&
+                      slot.hour >= currentBookingStartHour &&
+                      slot.hour < currentBookingStartHour + currentBookingHours;
+
+                    return (
+                      <button
+                        key={slot.hour}
+                        type="button"
+                        disabled={!isStartSelectable}
+                        onClick={() => setRescheduleStartHour(slot.hour)}
+                        className={cn(
+                          'flex flex-col justify-between rounded-xl border border-l-4 p-2.5 text-left transition-all',
+                          isPartOfSelected
+                            ? 'border-blue-600 border-l-blue-900 bg-blue-600 text-white shadow-sm'
+                            : isStartSelectable
+                              ? 'border-emerald-200 border-l-emerald-500 bg-white text-slate-900 hover:border-blue-400 hover:bg-blue-50/60'
+                              : 'cursor-not-allowed border-slate-200 border-l-slate-300 bg-slate-100/80 text-slate-400',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-xs font-extrabold">{slot.label}</span>
+                          {isPartOfSelected ? (
+                            <Check className="size-3.5 text-white" />
+                          ) : !isStartSelectable ? (
+                            <Lock className="size-3 text-slate-400" />
+                          ) : null}
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-1 text-[10px]">
+                          <span
+                            className={cn(
+                              'font-bold',
+                              isPartOfSelected
+                                ? 'text-blue-100'
+                                : isStartSelectable
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-400',
+                            )}
+                          >
+                            {slot.status === 'AVAILABLE'
+                              ? slot.pricePerHour
+                                ? formatIdr(slot.pricePerHour)
+                                : 'Kosong'
+                              : (slot.reason ?? 'Terisi')}
+                          </span>
+                          {isCurrentHour ? (
+                            <span
+                              className={cn(
+                                'rounded px-1 py-0.5 text-[9px] font-bold',
+                                isPartOfSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-sky-100 text-sky-800',
+                              )}
+                            >
+                              Lama
+                            </span>
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Ringkasan Jadwal Baru & Perbandingan Harga */}
+            {rescheduleStartHour !== null ? (
+              <div
+                data-testid="reschedule-preview-box"
+                className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/75 p-3.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-blue-950">
+                  <span>Jadwal Baru:</span>
+                  <span>{formatJakartaDate(`${rescheduleDate}T12:00:00+07:00`)}</span>
+                  <ArrowRight className="size-3.5 text-blue-600" />
+                  <span className="font-mono">
+                    {formatClockRange(rescheduleStartHour, rescheduleHours, '–')} WIB (
+                    {rescheduleHours} jam)
+                  </span>
+                </div>
+                {rescheduleQuotedAmount !== null ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
+                    <span>
+                      Tarif Baru:{' '}
+                      <strong className="font-mono text-slate-900">
+                        {formatIdr(rescheduleQuotedAmount)}
+                      </strong>
+                      {rescheduleQuotedAmount !== booking.totalAmount ? (
+                        <span
+                          className={cn(
+                            'ml-1.5 font-bold',
+                            rescheduleQuotedAmount > booking.totalAmount
+                              ? 'text-amber-700'
+                              : 'text-emerald-700',
+                          )}
+                        >
+                          (
+                          {rescheduleQuotedAmount > booking.totalAmount ? '+' : '-'}
+                          {formatIdr(Math.abs(rescheduleQuotedAmount - booking.totalAmount))} dari
+                          tarif lama)
+                        </span>
+                      ) : (
+                        <span className="ml-1.5 text-emerald-700">(Tarif sama)</span>
+                      )}
+                    </span>
+                    <span className="font-semibold">
+                      Sudah dibayar: {formatIdr(booking.paidAmount)} · Sisa baru:{' '}
+                      <strong>
+                        {formatIdr(Math.max(0, rescheduleQuotedAmount - booking.paidAmount))}
+                      </strong>
+                    </span>
+                  </div>
+                ) : null}
+                {isRescheduleSameAsCurrent ? (
+                  <p className="font-bold text-amber-800">
+                    Jadwal yang dipilih sama persis dengan jadwal saat ini. Pilih jam atau tanggal
+                    lain.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <Field>
+              <FieldLabel htmlFor="rescheduleReason">Alasan Pindah Jam (opsional)</FieldLabel>
+              <Input
+                id="rescheduleReason"
+                name="reason"
+                maxLength={240}
+                placeholder="Contoh: Permintaan pelanggan ganti ke jam malam / hujan deras"
+                value={rescheduleReason}
+                onChange={(e) => setRescheduleReason(e.target.value)}
+              />
+            </Field>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setRescheduleOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  isReschedulePending ||
+                  rescheduleStartHour === null ||
+                  isRescheduleSameAsCurrent ||
+                  rescheduleQuotedAmount === null
+                }
+                className="bg-blue-600 font-bold text-white hover:bg-blue-700"
+              >
+                {isReschedulePending ? 'Memindahkan...' : 'Simpan Pindah Jam'}
               </Button>
             </div>
           </form>

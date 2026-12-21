@@ -62,7 +62,6 @@ export function buildReportPdf(
   const doc = new PdfDocCanvas(report.period.label, reportTitle);
   const { period, scope, metrics, dailySeries, payments, canteen } = report;
   const filteredBookings = filterReportBookings(report.bookings, bookingFilter);
-  const dpSame = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
   const dpOther = metrics.dpOtherPeriodReceived ?? 0;
   const canteenRevenue = canteen?.summary.totalRevenue ?? 0;
   const combinedRevenue = metrics.totalRevenue + canteenRevenue;
@@ -78,10 +77,26 @@ export function buildReportPdf(
   // --- Bagian 1: Ringkasan Indikator Utama ---
   doc.drawSectionTitle('Ringkasan Indikator Utama', `Periode ${period.label}`);
 
+  const scheduledDp =
+    metrics.scheduledDpTotal ??
+    report.bookings.reduce(
+      (s, b) => s + (b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0)),
+      0,
+    );
+  const scheduledSettlement =
+    metrics.scheduledSettlementTotal ??
+    report.bookings.reduce((s, b) => {
+      const d = b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0);
+      return (
+        s +
+        (b.settlementAmount ?? (b.paymentStatus === 'PAID' ? Math.max(0, b.paidAmount - d) : 0))
+      );
+    }, 0);
+
   const kpiCards: KpiCardSpec[] = [
     {
-      title: 'JUMLAH BOOKING',
-      value: `${metrics.totalBookings} Pesanan`,
+      title: 'BOOKING & TOTAL JAM MAIN',
+      value: `${metrics.bookedHours} Jam (${metrics.totalBookings} Booking)`,
       detail: `Check-in: ${metrics.checkedInBookings} | Selesai: ${metrics.completedBookings} | Konfirmasi: ${metrics.confirmedBookings}`,
       accent: '#2563eb',
     },
@@ -96,15 +111,15 @@ export function buildReportPdf(
         accent: '#059669',
       },
       {
-        title: 'DP, PELUNASAN & SISA PERIODE INI',
-        value: formatPdfIdr(metrics.remainingReceivable),
-        detail: `DP Hari Ini: ${formatPdfIdr(dpSame)}${dpOther > 0 ? ` | DP Hari Lain: ${formatPdfIdr(dpOther)}` : ''} | Lunas: ${formatPdfIdr(metrics.settlementReceived)}`,
+        title: 'DP & PELUNASAN MAIN PERIODE INI',
+        value: formatPdfIdr(scheduledDp + scheduledSettlement),
+        detail: `DP Main: ${formatPdfIdr(scheduledDp)} | Pelunasan Main: ${formatPdfIdr(scheduledSettlement)} | Sisa: ${formatPdfIdr(metrics.remainingReceivable)}`,
         accent: '#d97706',
       },
       {
         title: 'TOTAL GABUNGAN (BOOKING + KANTIN)',
         value: formatPdfIdr(combinedRevenue),
-        detail: `Booking: ${formatPdfIdr(metrics.totalRevenue)} | Kantin: ${formatPdfIdr(canteenRevenue)}`,
+        detail: `Booking: ${formatPdfIdr(metrics.totalRevenue)} | Kantin: ${formatPdfIdr(canteenRevenue)}${dpOther > 0 ? ` | DP Hari Lain (Dipisah): ${formatPdfIdr(dpOther)}` : ''}`,
         accent: '#0284c7',
       },
     );
@@ -152,7 +167,7 @@ export function buildReportPdf(
       mixCols,
       [
         'Proporsi DP & Pelunasan',
-        `DP Periode Ini: ${formatPdfIdr(dpSame)}  |  DP Jadwal Lain: ${formatPdfIdr(dpOther)}  |  Pelunasan: ${formatPdfIdr(metrics.settlementReceived)}`,
+        `DP Main Periode Ini: ${formatPdfIdr(scheduledDp)}  |  Pelunasan Main: ${formatPdfIdr(scheduledSettlement)}  |  DP Jadwal Lain (Dipisah): ${formatPdfIdr(dpOther)}`,
         `Sisa: ${formatPdfIdr(metrics.remainingReceivable)}`,
       ],
       2,
@@ -209,14 +224,15 @@ export function buildReportPdf(
 
   const bookingCols: TableColumn[] = scope.canViewFinancialSummary
     ? [
-        { label: 'Kode', width: 54 },
-        { label: 'Jadwal Main (WIB)', width: 132 },
-        { label: 'Pelanggan', width: 132 },
-        { label: 'Status', width: 112 },
-        { label: 'Pelunasan', width: 82 },
-        { label: 'Total', width: 86, align: 'right' },
-        { label: 'Dibayar', width: 86, align: 'right' },
-        { label: 'Sisa', width: 86, align: 'right' },
+        { label: 'Kode', width: 52 },
+        { label: 'Jadwal Main (WIB)', width: 122 },
+        { label: 'Pelanggan', width: 112 },
+        { label: 'Status', width: 96 },
+        { label: 'Pelunasan', width: 68 },
+        { label: 'DP Masuk', width: 80, align: 'right' },
+        { label: 'Pelunasan', width: 80, align: 'right' },
+        { label: 'Total Masuk', width: 82, align: 'right' },
+        { label: 'Sisa', width: 78, align: 'right' },
       ]
     : [
         { label: 'Kode', width: 90 },
@@ -243,6 +259,9 @@ export function buildReportPdf(
       const sourceLabel = getBookingSourceLabel(b.source);
       const statusCombined = `${bookingLabel} | ${payLabel}`;
       const settlementLabel = b.settlementPaymentLabel ?? 'Belum Lunas';
+      const rowDp = b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0);
+      const rowSettlement =
+        b.settlementAmount ?? (b.paymentStatus === 'PAID' ? Math.max(0, b.paidAmount - rowDp) : 0);
 
       const vals = scope.canViewFinancialSummary
         ? [
@@ -251,7 +270,8 @@ export function buildReportPdf(
             customerLabel,
             statusCombined,
             settlementLabel,
-            formatPdfIdr(b.totalAmount),
+            formatPdfIdr(rowDp),
+            formatPdfIdr(rowSettlement),
             formatPdfIdr(b.paidAmount),
             formatPdfIdr(b.remainingAmount),
           ]
@@ -259,13 +279,21 @@ export function buildReportPdf(
 
       drawTableRow(doc, bookingCols, vals, idx, {
         colFonts: scope.canViewFinancialSummary
-          ? ['F3', 'F1', 'F1', 'F1', 'F2', 'F1', 'F2', 'F2']
+          ? ['F3', 'F1', 'F1', 'F1', 'F2', 'F1', 'F1', 'F2', 'F2']
           : ['F3', 'F1', 'F1', 'F1', 'F1'],
       });
     });
 
     if (scope.canViewFinancialSummary) {
-      const sumTotal = filteredBookings.reduce((s, b) => s + b.totalAmount, 0);
+      const sumHours = Number(filteredBookings.reduce((s, b) => s + b.hours, 0).toFixed(1));
+      const sumDp = filteredBookings.reduce(
+        (s, b) => s + (b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0)),
+        0,
+      );
+      const sumSettlement = filteredBookings.reduce((s, b) => {
+        const d = b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0);
+        return s + (b.settlementAmount ?? (b.paymentStatus === 'PAID' ? Math.max(0, b.paidAmount - d) : 0));
+      }, 0);
       const sumPaid = filteredBookings.reduce((s, b) => s + b.paidAmount, 0);
       const sumRemaining = filteredBookings.reduce((s, b) => s + b.remainingAmount, 0);
       drawTableRow(
@@ -273,11 +301,12 @@ export function buildReportPdf(
         bookingCols,
         [
           'TOTAL',
-          `${filteredBookings.length} booking`,
+          `${filteredBookings.length} booking (${sumHours} jam)`,
           '',
           '',
           '',
-          formatPdfIdr(sumTotal),
+          formatPdfIdr(sumDp),
+          formatPdfIdr(sumSettlement),
           formatPdfIdr(sumPaid),
           formatPdfIdr(sumRemaining),
         ],

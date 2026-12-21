@@ -32,10 +32,12 @@ export function OwnerBusinessDashboard({
 }) {
   const m = monthlyReport.metrics;
   const t = todayReport.metrics;
-  const mDpSame = m.dpSamePeriodReceived ?? m.dpReceived;
+  const mDpSame = m.scheduledDpTotal ?? m.dpSamePeriodReceived ?? m.dpReceived;
   const mDpOther = m.dpOtherPeriodReceived ?? 0;
-  const tDpSame = t.dpSamePeriodReceived ?? t.dpReceived;
+  const tDpSame = t.scheduledDpTotal ?? t.dpSamePeriodReceived ?? t.dpReceived;
   const tDpOther = t.dpOtherPeriodReceived ?? 0;
+  const mSettlementMain = m.scheduledSettlementTotal ?? m.settlementReceived;
+  const tSettlementMain = t.scheduledSettlementTotal ?? t.settlementReceived;
   const mCanteenRev = monthlyReport.canteen?.summary.totalRevenue ?? 0;
   const tCanteenRev = todayReport.canteen?.summary.totalRevenue ?? 0;
   const mCombinedRev = m.totalRevenue + mCanteenRev;
@@ -141,14 +143,16 @@ export function OwnerBusinessDashboard({
               <TrendingUp className="size-4" />
             </span>
           </div>
-          <p className="mt-2.5 text-3xl font-black text-slate-900">{m.totalBookings}</p>
+          <p className="mt-2.5 text-3xl font-black text-slate-900">
+            {m.totalBookings}{' '}
+            <span className="text-base font-bold text-indigo-700">({m.bookedHours} jam)</span>
+          </p>
           <p className="mt-1.5 text-xs font-semibold text-slate-600">
             Check-in: {m.checkedInBookings} · Selesai: {m.completedBookings} · Konfirmasi:{' '}
             {m.confirmedBookings} · Pending: {m.pendingPaymentBookings}
           </p>
           <p className="mt-2 inline-flex rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-800">
-            Hari ini: {t.totalBookings} booking (Check-in: {t.checkedInBookings} · Siap:{' '}
-            {t.confirmedBookings})
+            Hari ini: {t.totalBookings} booking ({t.bookedHours} jam main)
           </p>
         </motion.div>
 
@@ -166,23 +170,18 @@ export function OwnerBusinessDashboard({
           </div>
           <div className="mt-2.5 space-y-1 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-600">DP Aktif (Jadwal Periode Ini):</span>
+              <span className="text-slate-600">Total DP Main:</span>
               <span className="font-bold text-blue-700">
-                {formatIdr(mDpSame)} <span className="font-normal text-slate-500">(Hari ini: {formatIdr(tDpSame)})</span>
+                {formatIdr(mDpSame)}{' '}
+                <span className="font-normal text-slate-500">(Hari ini: {formatIdr(tDpSame)})</span>
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-600">DP Jadwal Hari Lain:</span>
-              <span className="font-bold text-sky-700">
-                {formatIdr(mDpOther)} <span className="font-normal text-slate-500">(Hari ini: {formatIdr(tDpOther)})</span>
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-600">Pelunasan Masuk:</span>
+              <span className="text-slate-600">Total Pelunasan Main:</span>
               <span className="font-bold text-emerald-700">
-                {formatIdr(m.settlementReceived)}{' '}
+                {formatIdr(mSettlementMain)}{' '}
                 <span className="font-normal text-slate-500">
-                  (Hari ini: {formatIdr(t.settlementReceived)})
+                  (Hari ini: {formatIdr(tSettlementMain)})
                 </span>
               </span>
             </div>
@@ -192,6 +191,15 @@ export function OwnerBusinessDashboard({
                 {formatIdr(m.remainingReceivable)}{' '}
                 <span className="font-semibold text-amber-600">
                   (Hari ini: {formatIdr(t.remainingReceivable)})
+                </span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-dashed border-sky-200 pt-1 text-[11px]">
+              <span className="font-semibold text-sky-800">DP Hari Lain (Dipisah):</span>
+              <span className="font-bold text-sky-700">
+                {formatIdr(mDpOther)}{' '}
+                <span className="font-normal text-slate-500">
+                  (Hari ini: {formatIdr(tDpOther)})
                 </span>
               </span>
             </div>

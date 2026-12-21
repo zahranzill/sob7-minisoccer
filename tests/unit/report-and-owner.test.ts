@@ -770,22 +770,39 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
     const m = dailyRes.data.metrics;
     // EXP888 (PENDING_PAYMENT yang expires_at sudah lewat) otomatis dikeluarkan
     expect(m.totalBookings).toBe(2);
+    expect(m.bookedHours).toBe(3);
     expect(dailyRes.data.bookings.map((b) => b.code)).toEqual(['TDY111', 'TDY222']);
-    // Pendapatan diterima hari ini tetap memasukkan DP hari lain (200k + 400k + 100k + 150k = 850k)
-    expect(m.totalRevenue).toBe(850_000);
-    expect(m.onlineReceived).toBe(350_000); // 200k + 150k
+    // DP hari lain (FUT999 = 150k) dipisahkan dan TIDAK dijumlahkan ke pendapatan / DP hari ini!
+    expect(m.totalRevenue).toBe(700_000); // 200k + 400k + 100k (tanpa 150k FUT999)
+    expect(m.onlineReceived).toBe(200_000); // 200k (tanpa 150k FUT999)
     expect(m.cashReceived).toBe(500_000); // 400k + 100k
-    // DP aktif jadwal hari ini hanya 100k (TDY111 berkurang saat melunasi!)
+    // Total DP & Pelunasan untuk booking yang main hari ini (TDY111: DP 200k + Lunas 400k, TDY222: DP 100k)
+    expect(m.scheduledDpTotal).toBe(300_000);
+    expect(m.scheduledSettlementTotal).toBe(400_000);
+    expect(m.scheduledPaidTotal).toBe(700_000);
+    expect(dailyRes.data.bookings[0]).toMatchObject({
+      code: 'TDY111',
+      dpAmount: 200_000,
+      settlementAmount: 400_000,
+      paidAmount: 600_000,
+    });
+    expect(dailyRes.data.bookings[1]).toMatchObject({
+      code: 'TDY222',
+      dpAmount: 100_000,
+      settlementAmount: 0,
+      paidAmount: 100_000,
+    });
+    // DP aktif jadwal hari ini hanya 100k (TDY111 berkurang saat melunasi)
     expect(m.dpSamePeriodReceived).toBe(100_000);
-    // DP jadwal hari lain (FUT999) dipisahkan tampilannya
+    // DP jadwal hari lain (FUT999) dipisahkan dan tidak dijumlahkan ke dpReceived
     expect(m.dpOtherPeriodReceived).toBe(150_000);
-    expect(m.dpReceived).toBe(250_000);
+    expect(m.dpReceived).toBe(100_000);
     expect(m.settlementReceived).toBe(400_000);
     // Sisa tagihan hanya hari itu saja (TDY222 = 300k), tidak termasuk FUT999 (350k)
     expect(m.remainingReceivable).toBe(300_000);
-    // Kantin hari ini = 50k -> total gabungan = 900k
+    // Kantin hari ini = 50k -> total gabungan = 750k (tanpa 150k DP hari lain)
     expect(dailyRes.data.canteen?.summary.totalRevenue).toBe(50_000);
-    expect(m.totalRevenue + (dailyRes.data.canteen?.summary.totalRevenue ?? 0)).toBe(900_000);
+    expect(m.totalRevenue + (dailyRes.data.canteen?.summary.totalRevenue ?? 0)).toBe(750_000);
 
     // Uji mode bulanan 1 bulan penuh (Desember: 2026-12-01 s/d 2026-12-31)
     const monthlyRes = await getOperationalReport(

@@ -59,6 +59,8 @@ export interface ReportBookingRow {
   paymentStatus: PaymentStatus;
   totalAmount: number;
   paidAmount: number;
+  dpAmount?: number;
+  settlementAmount?: number;
   remainingAmount: number;
   refereeName?: string | null;
   settlementPaymentChannel?: ReportSettlementChannel | null;
@@ -105,6 +107,12 @@ export interface ReportSummaryMetrics {
   dpReceived: number;
   dpSamePeriodReceived?: number;
   dpOtherPeriodReceived?: number;
+  dpOtherPeriodCash?: number;
+  dpOtherPeriodTransfer?: number;
+  dpOtherPeriodQris?: number;
+  scheduledDpTotal?: number;
+  scheduledSettlementTotal?: number;
+  scheduledPaidTotal?: number;
   settlementReceived: number;
   onlineReceived: number;
   transferReceived?: number;
@@ -340,6 +348,8 @@ export async function getOperationalReport(
           paid_amount: number;
           expires_at?: Date | null;
           referee_name?: string | null;
+          booking_dp_paid?: number | null;
+          booking_settlement_paid?: number | null;
           settlement_payment_method?: PaymentMethod | null;
           settlement_payment_provider?: string | null;
         }>(
@@ -347,6 +357,20 @@ export async function getOperationalReport(
              b.id, b.code, b.status, b.payment_status, b.source,
              b.customer_name, b.customer_phone, b.time_range::text,
              b.total_amount, b.paid_amount, b.expires_at, b.referee_name,
+             (
+               SELECT COALESCE(SUM(p.amount), 0)::int
+               FROM payments p
+               WHERE p.booking_id = b.id
+                 AND p.status = 'PAID'
+                 AND p.type = 'DP'
+             ) AS booking_dp_paid,
+             (
+               SELECT COALESCE(SUM(p.amount), 0)::int
+               FROM payments p
+               WHERE p.booking_id = b.id
+                 AND p.status = 'PAID'
+                 AND p.type = 'PELUNASAN'
+             ) AS booking_settlement_paid,
              (
                SELECT p.method
                FROM payments p
@@ -595,10 +619,14 @@ export async function getOperationalReport(
     return { channel: 'transfer', label: 'Transfer Bank' };
   };
 
-  // Fallback map dari raw.payments untuk pelunasan (mendukung booking lunas pada periode ini maupun mock uji)
+  // Fallback map dari raw.payments untuk pelunasan & rincian DP/Pelunasan per booking
   const fallbackSettlementByCode = new Map<
     string,
     { method: PaymentMethod; provider: string | null; isExplicitSettlement: boolean }
+  >();
+  const fallbackPaidBreakdownByCode = new Map<
+    string,
+    { dpPaid: number; settlementPaid: number }
   >();
   for (const p of raw.payments) {
     if (p.status !== 'PAID') continue;
@@ -611,6 +639,16 @@ export async function getOperationalReport(
         isExplicitSettlement: isExplicit,
       });
     }
+    const breakdown = fallbackPaidBreakdownByCode.get(p.booking_code) ?? {
+      dpPaid: 0,
+      settlementPaid: 0,
+    };
+    if (isExplicit) {
+      breakdown.settlementPaid += Number(p.amount);
+    } else {
+      breakdown.dpPaid += Number(p.amount);
+    }
+    fallbackPaidBreakdownByCode.set(p.booking_code, breakdown);
   }
 
   for (const row of raw.bookings) {
@@ -698,6 +736,7 @@ export async function getOperationalReport(
     const remaining = Math.max(0, row.total_amount - row.paid_amount);
     const isSettledBooking = row.payment_status === 'PAID' || remaining === 0;
     const fallbackPay = fallbackSettlementByCode.get(row.code);
+    const fallbackBreakdown = fallbackPaidBreakdownByCode.get(row.code);
     const settlementSource = row.settlement_payment_method
       ? { method: row.settlement_payment_method, provider: row.settlement_payment_provider }
       : isSettledBooking && fallbackPay
@@ -709,6 +748,36 @@ export async function getOperationalReport(
       scope.canViewFinancialSummary && settlementSource
         ? resolveSettlementChannel(settlementSource.method, settlementSource.provider)
         : null;
+
+    let dpAmount = 0;
+    let settlementAmount = 0;
+    if (scope.canViewFinancialSummary) {
+      const hasDbBreakdown =
+        row.booking_dp_paid !== undefined &&
+        row.booking_dp_paid !== null &&
+        row.booking_settlement_paid !== undefined &&
+        row.booking_settlement_paid !== null;
+
+      if (hasDbBreakdown) {
+        dpAmount = Math.max(0, Number(row.booking_dp_paid));
+        settlementAmount = Math.max(0, Number(row.booking_settlement_paid));
+      } else if (fallbackBreakdown && (fallbackBreakdown.dpPaid > 0 || fallbackBreakdown.settlementPaid > 0)) {
+        dpAmount = fallbackBreakdown.dpPaid;
+        settlementAmount = fallbackBreakdown.settlementPaid;
+        // Jika paid_amount > jumlah pembayaran pada jendela periode (misal DP dibayar kemarin),
+        // selisihnya merupakan DP yang dibayar di hari sebelumnya.
+        const diff = Math.max(0, row.paid_amount - (dpAmount + settlementAmount));
+        if (diff > 0) {
+          dpAmount += diff;
+        }
+      } else if (row.paid_amount > 0) {
+        if (isSettledBooking) {
+          settlementAmount = row.paid_amount;
+        } else {
+          dpAmount = row.paid_amount;
+        }
+      }
+    }
 
     bookingRows.push({
       id: row.id,
@@ -725,6 +794,8 @@ export async function getOperationalReport(
       paymentStatus: row.payment_status,
       totalAmount: scope.canViewFinancialSummary ? row.total_amount : 0,
       paidAmount: scope.canViewFinancialSummary ? row.paid_amount : 0,
+      dpAmount,
+      settlementAmount,
       remainingAmount: scope.canViewFinancialSummary ? remaining : 0,
       refereeName: row.referee_name?.trim() ? row.referee_name.trim().replace(/\s+/g, ' ') : null,
       settlementPaymentChannel: settlementInfo?.channel ?? null,
@@ -755,6 +826,9 @@ export async function getOperationalReport(
   let dpReceived = 0;
   let dpSamePeriodReceived = 0;
   let dpOtherPeriodReceived = 0;
+  let dpOtherPeriodCash = 0;
+  let dpOtherPeriodTransfer = 0;
+  let dpOtherPeriodQris = 0;
   let settlementReceived = 0;
   let onlineReceived = 0;
   let transferReceived = 0;
@@ -814,6 +888,31 @@ export async function getOperationalReport(
     }
 
     const isQrisPayment = p.provider === 'manual_qris' || p.provider === 'qris_kasir';
+    const isFullOrSettlement =
+      p.type === 'PELUNASAN' || (bookingTotal > 0 && p.amount >= bookingTotal);
+
+    // DP yang masuk di periode ini untuk jadwal hari berbeda dipisahkan dan TIDAK dijumlahkan
+    // ke total pendapatan maupun total DP main hari/periode ini.
+    if (!isBookingInPeriod && !isFullOrSettlement) {
+      if (!isSettledByPeriodEnd) {
+        dpOtherPeriodReceived += p.amount;
+        if (p.method === 'cash') {
+          dpOtherPeriodCash += p.amount;
+        } else if (isQrisPayment) {
+          dpOtherPeriodQris += p.amount;
+        } else {
+          dpOtherPeriodTransfer += p.amount;
+        }
+        if (p.paid_at) {
+          const localDate = getJakartaParts(p.paid_at).localDate;
+          const point = dailyMap.get(localDate);
+          if (point) {
+            point.dpOtherPeriodAmount = (point.dpOtherPeriodAmount ?? 0) + p.amount;
+          }
+        }
+      }
+      continue;
+    }
 
     totalRevenue += p.amount;
     if (p.method === 'online') {
@@ -827,18 +926,11 @@ export async function getOperationalReport(
       cashReceived += p.amount;
     }
 
-    const isFullOrSettlement =
-      p.type === 'PELUNASAN' || (bookingTotal > 0 && p.amount >= bookingTotal);
-
     if (isFullOrSettlement) {
       settlementReceived += p.amount;
     } else if (!isSettledByPeriodEnd) {
       dpReceived += p.amount;
-      if (isBookingInPeriod) {
-        dpSamePeriodReceived += p.amount;
-      } else {
-        dpOtherPeriodReceived += p.amount;
-      }
+      dpSamePeriodReceived += p.amount;
     }
 
     if (p.paid_at) {
@@ -861,15 +953,21 @@ export async function getOperationalReport(
           point.settlementAmount += p.amount;
         } else if (!isSettledByPeriodEnd) {
           point.dpAmount += p.amount;
-          if (isBookingInPeriod) {
-            point.dpSamePeriodAmount = (point.dpSamePeriodAmount ?? 0) + p.amount;
-          } else {
-            point.dpOtherPeriodAmount = (point.dpOtherPeriodAmount ?? 0) + p.amount;
-          }
+          point.dpSamePeriodAmount = (point.dpSamePeriodAmount ?? 0) + p.amount;
         }
       }
     }
   }
+
+  const scheduledDpTotal = scope.canViewFinancialSummary
+    ? bookingRows.reduce((sum, b) => sum + (b.dpAmount ?? 0), 0)
+    : 0;
+  const scheduledSettlementTotal = scope.canViewFinancialSummary
+    ? bookingRows.reduce((sum, b) => sum + (b.settlementAmount ?? 0), 0)
+    : 0;
+  const scheduledPaidTotal = scope.canViewFinancialSummary
+    ? bookingRows.reduce((sum, b) => sum + b.paidAmount, 0)
+    : 0;
 
   let totalAvailableOperatingHours = 0;
   const dailySeries: ReportDailyPoint[] = [];
@@ -1098,6 +1196,12 @@ export async function getOperationalReport(
         dpReceived,
         dpSamePeriodReceived,
         dpOtherPeriodReceived,
+        dpOtherPeriodCash,
+        dpOtherPeriodTransfer,
+        dpOtherPeriodQris,
+        scheduledDpTotal,
+        scheduledSettlementTotal,
+        scheduledPaidTotal,
         settlementReceived,
         onlineReceived,
         transferReceived,

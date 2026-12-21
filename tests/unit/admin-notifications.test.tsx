@@ -587,10 +587,11 @@ describe('OwnerBusinessDashboard UI', () => {
     expect(screen.getByText('Omzet Masuk (2026-11)')).toBeInTheDocument();
     expect(screen.getByText('Gabungan Booking & Kantin')).toBeInTheDocument();
     expect(screen.getByText('Jumlah Booking (2026-11)')).toBeInTheDocument();
+    expect(screen.getByText('(6 jam)')).toBeInTheDocument();
     expect(screen.getByText('DP, Pelunasan & Sisa Tagihan')).toBeInTheDocument();
-    expect(screen.getByText('DP Aktif (Jadwal Periode Ini):')).toBeInTheDocument();
-    expect(screen.getByText('DP Jadwal Hari Lain:')).toBeInTheDocument();
-    expect(screen.getByText('Pelunasan Masuk:')).toBeInTheDocument();
+    expect(screen.getByText('Total DP Main:')).toBeInTheDocument();
+    expect(screen.getByText('Total Pelunasan Main:')).toBeInTheDocument();
+    expect(screen.getByText('DP Hari Lain (Dipisah):')).toBeInTheDocument();
     expect(screen.getByText('Sisa Tagihan Belum Lunas:')).toBeInTheDocument();
     expect(screen.getByText('Grafik Perkembangan Pendapatan')).toBeInTheDocument();
     expect(screen.getByText('Sumber Pemesanan Pelanggan')).toBeInTheDocument();
@@ -600,7 +601,6 @@ describe('OwnerBusinessDashboard UI', () => {
     expect(screen.queryByText('Tingkat Okupansi Lapangan')).not.toBeInTheDocument();
     expect(screen.queryByText('Grafik Okupansi Lapangan')).not.toBeInTheDocument();
     expect(screen.queryByText('Komposisi Kanal Pembayaran')).not.toBeInTheDocument();
-    expect(screen.queryByText(/jam\)/i)).not.toBeInTheDocument();
 
     // Uji toggle interaktif grafik pendapatan
     fireEvent.click(screen.getByRole('button', { name: 'DP Aktif vs Pelunasan' }));
@@ -897,6 +897,20 @@ describe('Admin UI Modern Dashboard, Detail Aksi & Diagram Lingkaran Laporan', (
       'href',
       expect.stringContaining('bookingFilter=unpaid'),
     );
+
+    // Cek kartu Total Jam Main, DP & Pelunasan Main, kartu terpisah DP Hari Lain, & baris TOTAL rincian booking
+    expect(screen.getByTestId('report-kpi-hours')).toHaveTextContent(/3\s*Jam/i);
+    expect(screen.getByTestId('report-kpi-dp-settlement')).toHaveTextContent('Total DP Main:');
+    expect(screen.getByTestId('report-kpi-dp-settlement')).toHaveTextContent(
+      'Total Pelunasan Main:',
+    );
+    expect(screen.getByTestId('report-other-day-dp-card')).toHaveTextContent(
+      /Tidak Dijumlahkan/i,
+    );
+    const totalRow = screen.getByTestId('report-bookings-total-row');
+    expect(totalRow).toHaveTextContent(/Total DP/i);
+    expect(totalRow).toHaveTextContent(/Total Pelunasan/i);
+    expect(totalRow).toHaveTextContent(/Total Keseluruhan/i);
   });
 
   it('memastikan AdminPageBanner dan card gelap admin memakai background solid-gradien bersih tanpa garis miring', () => {
@@ -1544,6 +1558,148 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     expect(bankBox).toHaveTextContent('1320099887766');
     expect(bankBox).toHaveTextContent('OWNER SOB 7 GARUT');
     expect(screen.getByRole('button', { name: /Salin No\. Rek/i })).toBeInTheDocument();
+  });
+
+  it('membuka modal Pindah Jam Booking khusus Admin untuk memilih slot kosong di hari yang sama atau besok', async () => {
+    const moveBooking: AdminBookingItem = {
+      id: 'b-resched-1',
+      code: 'RSD101',
+      status: 'CONFIRMED',
+      paymentStatus: 'PARTIAL',
+      source: 'online',
+      userId: 'cust-1',
+      customerName: 'Tim Reschedule',
+      customerPhone: '+6281234567890',
+      startAt: '2026-12-21T03:00:00.000Z', // 10:00 WIB
+      endAt: '2026-12-21T04:00:00.000Z', // 11:00 WIB
+      totalAmount: 300_000,
+      paidAmount: 150_000,
+      plannedPayAmount: 150_000,
+      remainingAmount: 150_000,
+      expiresAt: null,
+      needsAdminReview: false,
+      reviewNote: null,
+      policyVersion: 'v1',
+      createdAt: '2026-12-21T01:00:00.000Z',
+    };
+
+    const mockFetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const dateMatch = /date=(\d{4}-\d{2}-\d{2})/.exec(url);
+      const targetDate = dateMatch?.[1] ?? '2026-12-22';
+      return {
+        ok: true,
+        json: async () => ({
+          date: targetDate,
+          isOpen: true,
+          isHoliday: false,
+          holidayName: null,
+          openHour: 7,
+          closeHour: 24,
+          minDurationHours: 1,
+          maxDurationHours: 3,
+          maxAdvanceDays: 30,
+          slots: [
+            {
+              hour: 10,
+              label: '10:00–11:00',
+              startAt: `${targetDate}T03:00:00.000Z`,
+              endAt: `${targetDate}T04:00:00.000Z`,
+              status: 'AVAILABLE',
+              pricePerHour: 300_000,
+              tier: 'REGULER',
+              reason: null,
+            },
+            {
+              hour: 14,
+              label: '14:00–15:00',
+              startAt: `${targetDate}T07:00:00.000Z`,
+              endAt: `${targetDate}T08:00:00.000Z`,
+              status: 'BOOKED',
+              pricePerHour: 300_000,
+              tier: 'REGULER',
+              reason: 'Terisi',
+            },
+            {
+              hour: 19,
+              label: '19:00–20:00',
+              startAt: `${targetDate}T12:00:00.000Z`,
+              endAt: `${targetDate}T13:00:00.000Z`,
+              status: 'AVAILABLE',
+              pricePerHour: 450_000,
+              tier: 'PRIME',
+              reason: null,
+            },
+          ],
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const overviewForReceipt: BookingPaymentOverview = {
+      whatsappNumber: '6285284661686',
+      booking: {
+        id: moveBooking.id,
+        code: moveBooking.code,
+        status: moveBooking.status,
+        paymentStatus: moveBooking.paymentStatus,
+        startAt: moveBooking.startAt,
+        endAt: moveBooking.endAt,
+        totalAmount: moveBooking.totalAmount,
+        paidAmount: moveBooking.paidAmount,
+        plannedPayAmount: moveBooking.plannedPayAmount,
+        minDpAmount: 150_000,
+        remainingAmount: moveBooking.remainingAmount,
+        expiresAt: moveBooking.expiresAt,
+        needsAdminReview: moveBooking.needsAdminReview,
+        reviewNote: moveBooking.reviewNote,
+        policyVersion: moveBooking.policyVersion,
+        customerName: moveBooking.customerName,
+        customerPhone: moveBooking.customerPhone,
+      },
+      activePendingPayment: null,
+      payments: [],
+    };
+
+    const detail: AdminBookingDetail = {
+      booking: moveBooking,
+      payments: [],
+      statusHistory: [],
+      auditLogs: [],
+      whatsappNumber: '6285284661686',
+    };
+
+    render(
+      <AdminBookingDetailPanel detail={detail} overviewForReceipt={overviewForReceipt} />,
+    );
+
+    const openBtn = screen.getByRole('button', { name: /Pindah Jam \/ Jadwal/i });
+    await act(async () => {
+      fireEvent.click(openBtn);
+    });
+
+    expect(screen.getByText(/Pindah Jam Booking \(RSD101\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hari Ini' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Besok' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Besok' }));
+    });
+
+    // Slot 14:00 terisi (disabled), slot 19:00 kosong dan bisa dipilih
+    const bookedSlotBtn = await screen.findByRole('button', { name: /14:00/i });
+    expect(bookedSlotBtn).toBeDisabled();
+
+    const emptySlotBtn = screen.getByRole('button', { name: /19:00/i });
+    expect(emptySlotBtn).not.toBeDisabled();
+    await act(async () => {
+      fireEvent.click(emptySlotBtn);
+    });
+
+    const previewBox = screen.getByTestId('reschedule-preview-box');
+    expect(previewBox).toHaveTextContent(/19[.:]00/i);
+    expect(previewBox).toHaveTextContent(/450\.000/);
+    expect(screen.getByRole('button', { name: /Simpan Pindah Jam/i })).not.toBeDisabled();
   });
 });
 

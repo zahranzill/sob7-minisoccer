@@ -14,6 +14,7 @@ import {
   listAdminCustomers,
   recordCashPayment,
   rejectManualTransferProof,
+  rescheduleBookingByAdmin,
   settleCashAndCheckIn,
 } from '@/modules/admin/booking-service';
 import {
@@ -214,7 +215,10 @@ function createInMemoryAdminPool(
       return { rows: [row] as unknown as T[], rowCount: 1 } as QueryResult<T>;
     }
 
-    if (norm.includes('FROM bookings WHERE upper(code) = upper($1) FOR UPDATE')) {
+    if (
+      norm.includes('FROM bookings WHERE upper(code) = upper($1) FOR UPDATE') ||
+      norm.includes('FROM bookings WHERE code = $1 FOR UPDATE')
+    ) {
       const [code] = params as [string];
       const found = Array.from(bookings.values()).find(
         (b) => b.code.toUpperCase() === code.toUpperCase(),
@@ -223,6 +227,44 @@ function createInMemoryAdminPool(
         rows: (found ? [{ ...found }] : []) as unknown as T[],
         rowCount: found ? 1 : 0,
       } as QueryResult<T>;
+    }
+
+    if (norm.includes('SELECT code FROM bookings WHERE field_id = 1 AND id <> $1')) {
+      const [excludeId, targetRange] = params as [string, string];
+      const match = /^\[([^,]+),\s*([^)]+)\)$/.exec(targetRange);
+      const tStart = match ? new Date(match[1]!).getTime() : 0;
+      const tEnd = match ? new Date(match[2]!).getTime() : 0;
+      const conflict = Array.from(bookings.values()).find((b) => {
+        if (b.id === excludeId) return false;
+        if (!['PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(b.status)) {
+          return false;
+        }
+        const bMatch = /^\[([^,]+),\s*([^)]+)\)$/.exec(b.time_range);
+        if (!bMatch) return false;
+        const bStart = new Date(bMatch[1]!).getTime();
+        const bEnd = new Date(bMatch[2]!).getTime();
+        return bStart < tEnd && bEnd > tStart;
+      });
+      return {
+        rows: (conflict ? [{ code: conflict.code }] : []) as unknown as T[],
+        rowCount: conflict ? 1 : 0,
+      } as QueryResult<T>;
+    }
+
+    if (norm.startsWith('UPDATE bookings SET time_range = $1::tstzrange')) {
+      const [timeRange, totalAmount, paymentStatus, bookingId] = params as [
+        string,
+        number,
+        PaymentStatus,
+        string,
+      ];
+      const b = bookings.get(bookingId);
+      if (!b) return { rows: [] as unknown as T[], rowCount: 0 } as QueryResult<T>;
+      b.time_range = timeRange;
+      b.total_amount = totalAmount;
+      b.payment_status = paymentStatus;
+      b.version += 1;
+      return { rows: [{ ...b }] as unknown as T[], rowCount: 1 } as QueryResult<T>;
     }
 
     if (norm.includes('FROM payments WHERE id = $1 AND booking_id = $2 FOR UPDATE')) {
@@ -1298,5 +1340,117 @@ describe('Phase 7 Admin walk-in, cash payment, blackout, check-in & cancel', () 
     expect(todayBookingsSql).toContain("status NOT IN ('CANCELLED', 'EXPIRED')");
     expect(unpaidSql).toContain('time_range && $1::tstzrange');
     expect(revenueSql).toContain("b.status NOT IN ('CANCELLED', 'EXPIRED')");
+  });
+
+  it('memungkinkan hanya Admin memindahkan jam booking di hari yang sama maupun ke hari besok pada slot kosong', async () => {
+    const now = new Date('2026-12-21T02:00:00Z'); // 09:00 WIB
+    const state = createInMemoryAdminPool([
+      {
+        id: 'b-move-1',
+        code: 'MOV111',
+        status: 'CONFIRMED',
+        payment_status: 'PARTIAL',
+        source: 'online',
+        user_id: 'cust-1',
+        customer_name: 'Tim Pindah Jam',
+        customer_phone: '+6281200001111',
+        // 2026-12-21 10:00-11:00 WIB (1 jam)
+        time_range: '[2026-12-21T03:00:00.000Z, 2026-12-21T04:00:00.000Z)',
+        total_amount: 300_000,
+        paid_amount: 150_000,
+        planned_pay_amount: 150_000,
+        expires_at: null,
+        needs_admin_review: false,
+        review_note: null,
+        policy_version: 'v1',
+        created_at: now,
+        version: 1,
+      },
+      {
+        id: 'b-occ-1',
+        code: 'OCC222',
+        status: 'CONFIRMED',
+        payment_status: 'PAID',
+        source: 'offline',
+        user_id: null,
+        customer_name: 'Tim Terisi',
+        customer_phone: '+6281200002222',
+        // 2026-12-21 14:00-15:00 WIB (terisi!)
+        time_range: '[2026-12-21T07:00:00.000Z, 2026-12-21T08:00:00.000Z)',
+        total_amount: 300_000,
+        paid_amount: 300_000,
+        planned_pay_amount: 300_000,
+        expires_at: null,
+        needs_admin_review: false,
+        review_note: null,
+        policy_version: 'v1',
+        created_at: now,
+        version: 1,
+      },
+    ]);
+
+    // Owner dan Customer ditolak (fitur hanya untuk Admin)
+    const denyOwner = await rescheduleBookingByAdmin(
+      ownerUser,
+      { bookingCode: 'MOV111', date: '2026-12-21', startHour: 15, hours: 1 },
+      {},
+      { pool: state.pool, now },
+    );
+    expect(denyOwner).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    const denyCustomer = await rescheduleBookingByAdmin(
+      customerUser,
+      { bookingCode: 'MOV111', date: '2026-12-21', startHour: 15, hours: 1 },
+      {},
+      { pool: state.pool, now },
+    );
+    expect(denyCustomer).toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    // Bentrok dengan booking lain (14:00 WIB) ditolak 409
+    const conflict = await rescheduleBookingByAdmin(
+      adminUser,
+      { bookingCode: 'MOV111', date: '2026-12-21', startHour: 14, hours: 1 },
+      {},
+      { pool: state.pool, now },
+    );
+    expect(conflict).toMatchObject({ ok: false, status: 409, code: 'SLOT_CONFLICT' });
+
+    // Pindah jam di hari yang sama (15:00 WIB kosong) -> berhasil!
+    const sameDayRes = await rescheduleBookingByAdmin(
+      adminUser,
+      {
+        bookingCode: 'MOV111',
+        date: '2026-12-21',
+        startHour: 15,
+        hours: 1,
+        reason: 'Geser ke sore',
+      },
+      {},
+      { pool: state.pool, now },
+    );
+    expect(sameDayRes.ok).toBe(true);
+    if (!sameDayRes.ok) return;
+    expect(sameDayRes.data.startAt).toBe('2026-12-21T08:00:00.000Z');
+    expect(sameDayRes.data.endAt).toBe('2026-12-21T09:00:00.000Z');
+    expect(state.auditLogs.some((l) => l.action === 'BOOKING_RESCHEDULED')).toBe(true);
+    expect(state.statusHistory.some((h) => h.reason?.includes('Geser ke sore'))).toBe(true);
+
+    // Pindah ke hari besok (2026-12-22 19:00 WIB kosong) -> berhasil!
+    const nextDayRes = await rescheduleBookingByAdmin(
+      adminUser,
+      {
+        bookingCode: 'MOV111',
+        date: '2026-12-22',
+        startHour: 19,
+        hours: 1,
+        reason: 'Pindah ke besok malam',
+      },
+      {},
+      { pool: state.pool, now },
+    );
+    expect(nextDayRes.ok).toBe(true);
+    if (!nextDayRes.ok) return;
+    expect(nextDayRes.data.startAt).toBe('2026-12-22T12:00:00.000Z');
+    expect(nextDayRes.data.endAt).toBe('2026-12-22T13:00:00.000Z');
   });
 });

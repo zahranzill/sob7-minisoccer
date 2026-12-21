@@ -20,8 +20,14 @@ function toCsvLines(rows: Array<Array<string | number | null | undefined>>): str
 
 export function buildReportCsv(report: OperationalReportData): string {
   const { period, metrics, bookings, payments, canteen } = report;
-  const dpSame = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
   const dpOther = metrics.dpOtherPeriodReceived ?? 0;
+  const scheduledDp =
+    metrics.scheduledDpTotal ?? bookings.reduce((s, b) => s + (b.dpAmount ?? 0), 0);
+  const scheduledSettlement =
+    metrics.scheduledSettlementTotal ??
+    bookings.reduce((s, b) => s + (b.settlementAmount ?? 0), 0);
+  const scheduledPaid =
+    metrics.scheduledPaidTotal ?? bookings.reduce((s, b) => s + b.paidAmount, 0);
   const canteenRev = canteen?.summary.totalRevenue ?? 0;
   const combinedRev = metrics.totalRevenue + canteenRev;
 
@@ -33,19 +39,21 @@ export function buildReportCsv(report: OperationalReportData): string {
     [],
     ['RINGKASAN BOOKING & KEUANGAN'],
     ['Total Booking', metrics.totalBookings],
+    ['Total Jam Main (Jam)', metrics.bookedHours],
     ['Booking Terkonfirmasi', metrics.confirmedBookings],
     ['Booking Sudah Check-in', metrics.checkedInBookings],
     ['Booking Selesai', metrics.completedBookings],
     ['Booking Menunggu Bayar', metrics.pendingPaymentBookings],
+    ['Total DP Main Periode Ini (Rp)', scheduledDp],
+    ['Total Pelunasan Main Periode Ini (Rp)', scheduledSettlement],
+    ['Total Masuk Main Periode Ini (Rp)', scheduledPaid],
     ['Total Pendapatan Booking Diterima (Rp)', metrics.totalRevenue],
     ['Pendapatan Transfer Manual (Rp)', metrics.transferReceived ?? metrics.onlineReceived],
     ['Pendapatan QRIS Booking (Rp)', metrics.qrisReceived ?? 0],
     ['Pendapatan Transfer / Online Total (Rp)', metrics.onlineReceived],
     ['Pendapatan Cash / Tunai (Rp)', metrics.cashReceived],
-    ['DP Masuk Belum Lunas - Jadwal Periode Ini (Rp)', dpSame],
-    ['DP Masuk Belum Lunas - Jadwal Hari Lain (Rp)', dpOther],
-    ['Pelunasan Masuk Periode Ini (Rp)', metrics.settlementReceived],
     ['Sisa Tagihan Belum Lunas Periode Ini (Rp)', metrics.remainingReceivable],
+    ['DP Masuk untuk Jadwal Hari Lain — Dipisah & Tidak Dijumlahkan (Rp)', dpOther],
     [],
     ['RINGKASAN KANTIN & GABUNGAN'],
     ['Total Pendapatan Kantin (Rp)', canteenRev],
@@ -67,13 +75,18 @@ export function buildReportCsv(report: OperationalReportData): string {
       'Status Bayar',
       'Metode Pelunasan',
       'Durasi (Jam)',
-      'Total (Rp)',
-      'Dibayar (Rp)',
+      'DP Masuk (Rp)',
+      'Pelunasan (Rp)',
+      'Total Masuk (Rp)',
+      'Harga Booking (Rp)',
       'Sisa Tagihan (Rp)',
     ],
   ];
 
   for (const b of bookings) {
+    const rowDp = b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0);
+    const rowSettlement =
+      b.settlementAmount ?? (b.paymentStatus === 'PAID' ? Math.max(0, b.paidAmount - rowDp) : 0);
     summaryRows.push([
       b.code,
       formatJakartaSchedule(b.startAt, b.endAt),
@@ -85,11 +98,30 @@ export function buildReportCsv(report: OperationalReportData): string {
       b.paymentStatus,
       b.settlementPaymentLabel ?? 'Belum Lunas',
       b.hours,
-      b.totalAmount,
+      rowDp,
+      rowSettlement,
       b.paidAmount,
+      b.totalAmount,
       b.remainingAmount,
     ]);
   }
+  summaryRows.push([
+    'TOTAL',
+    `${bookings.length} booking`,
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    Number(bookings.reduce((s, b) => s + b.hours, 0).toFixed(1)),
+    scheduledDp,
+    scheduledSettlement,
+    scheduledPaid,
+    bookings.reduce((s, b) => s + b.totalAmount, 0),
+    bookings.reduce((s, b) => s + b.remainingAmount, 0),
+  ]);
 
   if (report.referees && report.referees.length > 0) {
     summaryRows.push([]);
@@ -311,8 +343,14 @@ function buildWorksheetXml(rows: CellValue[][]): string {
 
 export function buildReportXlsx(report: OperationalReportData): Buffer {
   const { period, metrics, bookings, payments, canteen } = report;
-  const dpSame = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
   const dpOther = metrics.dpOtherPeriodReceived ?? 0;
+  const scheduledDp =
+    metrics.scheduledDpTotal ?? bookings.reduce((s, b) => s + (b.dpAmount ?? 0), 0);
+  const scheduledSettlement =
+    metrics.scheduledSettlementTotal ??
+    bookings.reduce((s, b) => s + (b.settlementAmount ?? 0), 0);
+  const scheduledPaid =
+    metrics.scheduledPaidTotal ?? bookings.reduce((s, b) => s + b.paidAmount, 0);
   const canteenRev = canteen?.summary.totalRevenue ?? 0;
   const combinedRev = metrics.totalRevenue + canteenRev;
 
@@ -324,21 +362,23 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
     [],
     ['Indikator', 'Nilai'],
     ['Total Booking', metrics.totalBookings],
+    ['Total Jam Main (Jam)', metrics.bookedHours],
     ['Booking Terkonfirmasi (CONFIRMED)', metrics.confirmedBookings],
     ['Booking Sudah Check-in (CHECKED_IN)', metrics.checkedInBookings],
     ['Booking Selesai (COMPLETED)', metrics.completedBookings],
     ['Booking Menunggu Bayar (PENDING_PAYMENT)', metrics.pendingPaymentBookings],
     ['Booking Tidak Hadir (NO_SHOW)', metrics.noShowBookings],
     ['Total Nilai Booking Periode Ini (Rp)', metrics.totalBookingValue],
+    ['Total DP Main Periode Ini (Rp)', scheduledDp],
+    ['Total Pelunasan Main Periode Ini (Rp)', scheduledSettlement],
+    ['Total Masuk Main Periode Ini (Rp)', scheduledPaid],
     ['Total Pendapatan Booking Diterima (Rp)', metrics.totalRevenue],
     ['Pendapatan Transfer Manual (Rp)', metrics.transferReceived ?? metrics.onlineReceived],
     ['Pendapatan QRIS Booking (Rp)', metrics.qrisReceived ?? 0],
     ['Pendapatan Transfer / Online Total (Rp)', metrics.onlineReceived],
     ['Pendapatan Cash / Tunai (Rp)', metrics.cashReceived],
-    ['DP Belum Lunas - Jadwal Periode Ini (Rp)', dpSame],
-    ['DP Belum Lunas - Jadwal Hari Lain (Rp)', dpOther],
-    ['Pelunasan Masuk Periode Ini (Rp)', metrics.settlementReceived],
     ['Sisa Tagihan Belum Lunas Periode Ini (Rp)', metrics.remainingReceivable],
+    ['DP Masuk untuk Jadwal Hari Lain — Dipisah & Tidak Dijumlahkan (Rp)', dpOther],
     ['Total Pendapatan Kantin (Rp)', canteenRev],
     ['Kantin Tunai (Rp)', canteen?.summary.cashRevenue ?? 0],
     ['Kantin Transfer (Rp)', canteen?.summary.transferRevenue ?? 0],
@@ -366,25 +406,51 @@ export function buildReportXlsx(report: OperationalReportData): Buffer {
       'Status Bayar',
       'Metode Pelunasan',
       'Durasi (Jam)',
-      'Total (Rp)',
-      'Dibayar (Rp)',
+      'DP Masuk (Rp)',
+      'Pelunasan (Rp)',
+      'Total Masuk (Rp)',
+      'Harga Booking (Rp)',
       'Sisa Tagihan (Rp)',
     ],
-    ...bookings.map((b) => [
-      b.code,
-      formatJakartaSchedule(b.startAt, b.endAt),
-      b.customerName,
-      b.customerPhone,
-      b.refereeName ?? '-',
-      b.source,
-      b.status,
-      b.paymentStatus,
-      b.settlementPaymentLabel ?? 'Belum Lunas',
-      b.hours,
-      b.totalAmount,
-      b.paidAmount,
-      b.remainingAmount,
-    ]),
+    ...bookings.map((b) => {
+      const rowDp = b.dpAmount ?? (b.paymentStatus === 'PARTIAL' ? b.paidAmount : 0);
+      const rowSettlement =
+        b.settlementAmount ?? (b.paymentStatus === 'PAID' ? Math.max(0, b.paidAmount - rowDp) : 0);
+      return [
+        b.code,
+        formatJakartaSchedule(b.startAt, b.endAt),
+        b.customerName,
+        b.customerPhone,
+        b.refereeName ?? '-',
+        b.source,
+        b.status,
+        b.paymentStatus,
+        b.settlementPaymentLabel ?? 'Belum Lunas',
+        b.hours,
+        rowDp,
+        rowSettlement,
+        b.paidAmount,
+        b.totalAmount,
+        b.remainingAmount,
+      ];
+    }),
+    [
+      'TOTAL',
+      `${bookings.length} booking`,
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      Number(bookings.reduce((s, b) => s + b.hours, 0).toFixed(1)),
+      scheduledDp,
+      scheduledSettlement,
+      scheduledPaid,
+      bookings.reduce((s, b) => s + b.totalAmount, 0),
+      bookings.reduce((s, b) => s + b.remainingAmount, 0),
+    ],
   ];
 
   const paymentSheetRows: CellValue[][] = [

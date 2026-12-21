@@ -13,6 +13,7 @@ import type {
 } from '@/db/types';
 import { writeAuditLog } from '@/lib/audit';
 import { generateBookingCode } from '@/lib/booking-code';
+import { formatJakartaSchedule } from '@/lib/format';
 import { tryNormalizeIndonesianPhone } from '@/lib/phone';
 import type { CustomerSummary } from '@/modules/auth/service';
 import type { AuthUser } from '@/modules/auth/session';
@@ -29,7 +30,9 @@ import {
   findNearestAvailableSlots,
   jakartaDateHourToDate,
   parseTstzrangeBounds,
+  type DayScheduleResponse,
   type LateNightExtensionInfo,
+  type PublicOccupancy,
   type SlotDisplayStatus,
   type SuggestedSlot,
 } from '@/modules/booking/schedule';
@@ -280,6 +283,26 @@ function assertAdminOrOwner(actor: AuthUser): AdminServiceFailure | null {
   }
   return null;
 }
+
+function assertAdminOnly(actor: AuthUser): AdminServiceFailure | null {
+  if (actor.role !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      error: 'Fitur pindah jam booking hanya dapat dilakukan oleh Admin.',
+    };
+  }
+  return null;
+}
+
+const rescheduleBookingSchema = z.object({
+  bookingCode: z.string().trim().min(4).max(16),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal tujuan harus berformat YYYY-MM-DD'),
+  startHour: z.coerce.number().int().min(0).max(23),
+  hours: z.coerce.number().int().min(1).max(24),
+  reason: z.string().trim().max(240).optional(),
+});
 
 const blackoutSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus berformat YYYY-MM-DD'),
@@ -2690,4 +2713,322 @@ export async function getAdminCheckinNotifications(
   );
 
   return { ok: true, data };
+}
+
+export async function getRescheduleSlotsForAdmin(
+  actor: AuthUser,
+  bookingCode: string,
+  dateIso: string,
+  options: { pool?: Pool; now?: Date } = {},
+): Promise<AdminServiceResult<DayScheduleResponse>> {
+  const denied = assertAdminOnly(actor);
+  if (denied) return denied;
+
+  const code = bookingCode.trim().toUpperCase();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_DATE',
+      error: 'Format tanggal harus YYYY-MM-DD.',
+    };
+  }
+
+  const now = options.now ?? new Date();
+  const dbPool = options.pool ?? getAppPool();
+  const currentHourFloor = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
+  const dayStart = jakartaDateHourToDate(dateIso, 0);
+  const dayEnd = jakartaDateHourToDate(addIsoDays(dateIso, 1), 1);
+
+  const data = await withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      await client.query('SELECT expire_stale_booking_holds(1::smallint, NULL)');
+
+      const [{ settings, operatingHours, pricingRules, holidays, blackouts }, activeBookingsRes] =
+        await Promise.all([
+          getBookingQuoteInputs(client),
+          client.query<{ time_range: string; status: BookingStatus }>(
+            `SELECT time_range::text, status
+             FROM bookings
+             WHERE field_id = 1
+               AND code <> $1
+               AND status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED')
+               AND NOT (status = 'PENDING_PAYMENT' AND expires_at IS NOT NULL AND expires_at <= $4::timestamptz)
+               AND time_range && tstzrange($2::timestamptz, $3::timestamptz, '[)')`,
+            [code, dayStart.toISOString(), dayEnd.toISOString(), now.toISOString()],
+          ),
+        ]);
+
+      const occupancies: PublicOccupancy[] = [];
+      for (const row of activeBookingsRes.rows) {
+        const bounds = parseTstzrangeBounds(row.time_range);
+        if (bounds) {
+          occupancies.push({
+            startAt: bounds.startAt,
+            endAt: bounds.endAt,
+            status: row.status === 'PENDING_PAYMENT' ? 'HOLD' : 'BOOKED',
+          });
+        }
+      }
+
+      const { isOpen, slots, lateNightExtension } = buildDayScheduleSlots({
+        date: dateIso,
+        now: currentHourFloor,
+        settings,
+        operatingHours,
+        pricingRules,
+        holidays,
+        blackouts: blackouts.map((b) => ({
+          id: b.id,
+          startAt: new Date(b.startAt),
+          endAt: new Date(b.endAt),
+          reason: b.reason,
+        })),
+        occupancies,
+      });
+
+      return {
+        date: dateIso,
+        isOpen,
+        minBookingHours: settings.minBookingHours,
+        maxBookingHours: settings.maxBookingHours,
+        maxAdvanceDays: settings.maxAdvanceDays,
+        dpMode: settings.dpMode,
+        dpMinPercent: settings.dpMinPercent,
+        dpMinAmount: settings.dpMinAmount,
+        dpNightMinAmount: settings.dpNightMinAmount ?? settings.dpMinAmount,
+        holdMinutes: settings.holdMinutes,
+        slots,
+        lateNightExtension,
+      };
+    },
+    dbPool,
+  );
+
+  return { ok: true, data };
+}
+
+export async function rescheduleBookingByAdmin(
+  actor: AuthUser,
+  input: unknown,
+  meta: RequestMeta = {},
+  options: { pool?: Pool; now?: Date } = {},
+): Promise<AdminServiceResult<AdminBookingItem>> {
+  const denied = assertAdminOnly(actor);
+  if (denied) return denied;
+
+  const parsed = rescheduleBookingSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: parsed.error.issues[0]?.message ?? 'Periksa kembali data pindah jam booking.',
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  const code = parsed.data.bookingCode.trim().toUpperCase();
+  const { date, startHour, hours, reason } = parsed.data;
+  const newStartAt = jakartaDateHourToDate(date, startHour);
+  const newEndAt = new Date(newStartAt.getTime() + hours * 3_600_000);
+  const targetRange = `[${newStartAt.toISOString()}, ${newEndAt.toISOString()})`;
+  const now = options.now ?? new Date();
+  const todayDate = getJakartaParts(now).localDate;
+  const dbPool = options.pool ?? getAppPool();
+
+  if (date < todayDate) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'PAST_DATE',
+      error: 'Pindah jam hanya bisa dilakukan ke hari yang sama, hari besok, atau hari ke depannya.',
+    };
+  }
+
+  try {
+    const result = await withDbContext(
+      { userId: actor.id, role: actor.role },
+      async (client) => {
+        await client.query('SELECT expire_stale_booking_holds(1::smallint, $1::tstzrange)', [
+          targetRange,
+        ]);
+
+        const currentRes = await client.query<BookingRowRaw>(
+          `SELECT ${BOOKING_SELECT_COLUMNS}
+           FROM bookings
+           WHERE code = $1
+           FOR UPDATE`,
+          [code],
+        );
+        const current = currentRes.rows[0];
+        if (!current) {
+          return {
+            ok: false as const,
+            status: 404,
+            code: 'NOT_FOUND',
+            error: `Booking ${code} tidak ditemukan.`,
+          };
+        }
+
+        if (current.status !== 'CONFIRMED' && current.status !== 'PENDING_PAYMENT') {
+          return {
+            ok: false as const,
+            status: 400,
+            code: 'INVALID_BOOKING_STATUS',
+            error:
+              'Hanya booking berstatus Menunggu Pembayaran atau Terkonfirmasi yang dapat dipindah jam.',
+          };
+        }
+
+        const oldBounds = parseTstzrangeBounds(current.time_range);
+        if (
+          oldBounds &&
+          oldBounds.startAt.getTime() === newStartAt.getTime() &&
+          oldBounds.endAt.getTime() === newEndAt.getTime()
+        ) {
+          return {
+            ok: false as const,
+            status: 400,
+            code: 'SAME_SCHEDULE',
+            error: 'Jadwal tujuan sama persis dengan jadwal booking saat ini.',
+          };
+        }
+
+        const { settings, operatingHours, pricingRules, holidays, blackouts } =
+          await getBookingQuoteInputs(client);
+
+        const currentHourFloor = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
+        const ruleCheck = validateBookingRules({
+          startAt: newStartAt,
+          endAt: newEndAt,
+          now: currentHourFloor,
+          settings: {
+            minBookingHours: settings.minBookingHours,
+            maxBookingHours: settings.maxBookingHours,
+            maxAdvanceDays: settings.maxAdvanceDays,
+          },
+          operatingHours,
+          blackouts: blackouts.map((b) => ({
+            id: b.id,
+            startAt: new Date(b.startAt),
+            endAt: new Date(b.endAt),
+            reason: b.reason,
+          })),
+        });
+
+        if (!ruleCheck.valid) {
+          return {
+            ok: false as const,
+            status: 400,
+            code: ruleCheck.code,
+            error: ruleCheck.message,
+          };
+        }
+
+        const conflictRes = await client.query<{ code: string }>(
+          `SELECT code
+           FROM bookings
+           WHERE field_id = 1
+             AND id <> $1
+             AND status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED')
+             AND NOT (status = 'PENDING_PAYMENT' AND expires_at IS NOT NULL AND expires_at <= $3::timestamptz)
+             AND time_range && $2::tstzrange
+           LIMIT 1`,
+          [current.id, targetRange, now.toISOString()],
+        );
+        if (conflictRes.rows[0]) {
+          return {
+            ok: false as const,
+            status: 409,
+            code: 'SLOT_CONFLICT',
+            error: `Jam tujuan sudah terisi oleh booking ${conflictRes.rows[0].code}. Pilih jam yang masih kosong.`,
+          };
+        }
+
+        const priceQuote = calculateBookingPrice({
+          startAt: newStartAt,
+          endAt: newEndAt,
+          rules: pricingRules,
+          holidays,
+        });
+        const nextTotalAmount = priceQuote.totalAmount;
+        const nextPaymentStatus = derivePaymentStatus(nextTotalAmount, current.paid_amount);
+
+        const updatedRes = await client.query<BookingRowRaw>(
+          `UPDATE bookings
+           SET time_range = $1::tstzrange,
+               total_amount = $2,
+               payment_status = $3,
+               version = version + 1
+           WHERE id = $4
+           RETURNING ${BOOKING_SELECT_COLUMNS}`,
+          [targetRange, nextTotalAmount, nextPaymentStatus, current.id],
+        );
+        const updated = updatedRes.rows[0]!;
+
+        const oldScheduleText = oldBounds
+          ? formatJakartaSchedule(oldBounds.startAt.toISOString(), oldBounds.endAt.toISOString())
+          : current.time_range;
+        const newScheduleText = formatJakartaSchedule(
+          newStartAt.toISOString(),
+          newEndAt.toISOString(),
+        );
+        const historyReason = reason
+          ? `Pindah jam: ${oldScheduleText} -> ${newScheduleText} (${reason})`
+          : `Pindah jam: ${oldScheduleText} -> ${newScheduleText}`;
+
+        await client.query(
+          `INSERT INTO booking_status_history (booking_id, from_status, to_status, reason, changed_by)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [current.id, current.status, current.status, historyReason, actor.id],
+        );
+
+        await writeAuditLog(
+          {
+            actorId: actor.id,
+            actorRole: actor.role,
+            action: 'BOOKING_RESCHEDULED',
+            entity: 'bookings',
+            entityId: current.id,
+            beforeData: {
+              code: current.code,
+              startAt: oldBounds?.startAt.toISOString() ?? null,
+              endAt: oldBounds?.endAt.toISOString() ?? null,
+              totalAmount: current.total_amount,
+              paymentStatus: current.payment_status,
+            },
+            afterData: {
+              code: updated.code,
+              startAt: newStartAt.toISOString(),
+              endAt: newEndAt.toISOString(),
+              totalAmount: updated.total_amount,
+              paymentStatus: updated.payment_status,
+              reason: reason ?? null,
+            },
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+          },
+          client,
+        );
+
+        return { ok: true as const, data: mapAdminBookingRow(updated) };
+      },
+      dbPool,
+    );
+
+    return result;
+  } catch (error) {
+    const pgErr = error as { code?: string };
+    if (pgErr?.code === '23P01') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'SLOT_CONFLICT',
+        error: 'Slot jam tujuan baru saja terisi oleh booking lain. Silakan pilih jam kosong lainnya.',
+      };
+    }
+    throw error;
+  }
 }

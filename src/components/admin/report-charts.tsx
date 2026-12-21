@@ -403,7 +403,7 @@ export function ReportCharts({
             Transfer Manual:{' '}
             {formatIdr(
               activePoint.transferAmount ??
-                Math.max(0, activePoint.onlineAmount - (activePoint.qrisAmount ?? 0)),
+              Math.max(0, activePoint.onlineAmount - (activePoint.qrisAmount ?? 0)),
             )}
           </span>
           <span>QRIS: {formatIdr(activePoint.qrisAmount ?? 0)}</span>
@@ -618,9 +618,13 @@ export function BusinessMixDiagrams({
     .filter((p) => p.type === 'PELUNASAN')
     .reduce((sum, p) => sum + p.amount, 0);
 
-  const dpSameSum = metrics ? (metrics.dpSamePeriodReceived ?? metrics.dpReceived) : fallbackDpSame;
+  const dpSameSum = metrics
+    ? (metrics.scheduledDpTotal ?? metrics.dpSamePeriodReceived ?? metrics.dpReceived)
+    : fallbackDpSame;
   const dpOtherSum = metrics ? (metrics.dpOtherPeriodReceived ?? 0) : fallbackDpOther;
-  const settlementSum = metrics ? metrics.settlementReceived : fallbackSettlement;
+  const settlementSum = metrics
+    ? (metrics.scheduledSettlementTotal ?? metrics.settlementReceived)
+    : fallbackSettlement;
   const unpaidBookings = effectiveBookings.filter(
     (b) =>
       b.remainingAmount > 0 &&
@@ -629,7 +633,8 @@ export function BusinessMixDiagrams({
   const unpaidRemainingSum = metrics
     ? metrics.remainingReceivable
     : unpaidBookings.reduce((sum, b) => sum + b.remainingAmount, 0);
-  const totalBillingMix = dpSameSum + dpOtherSum + settlementSum + unpaidRemainingSum;
+  // DP jadwal hari lain TIDAK dijumlahkan ke proporsi main periode ini
+  const totalBillingMix = dpSameSum + settlementSum + unpaidRemainingSum;
 
   const peakDay =
     dailySeries.length > 0
@@ -688,8 +693,8 @@ export function BusinessMixDiagrams({
             label: 'Pertandingan Selesai',
             value: completedBookings.length,
             amount: completedBookings.reduce((sum, b) => sum + b.paidAmount, 0),
-            color: '#64748b',
-            dotClass: 'bg-slate-500',
+            color: '#0f172a',
+            dotClass: 'bg-slate-900',
           },
           {
             id: 'checked_in',
@@ -721,31 +726,23 @@ export function BusinessMixDiagrams({
 
       <InteractiveDonutCard
         title="Proporsi DP, Pelunasan & Sisa Tagihan"
-        subtitle="DP aktif (berkurang saat lunas), DP jadwal hari lain, pelunasan & sisa periode ini"
+        subtitle="Khusus jadwal main periode ini (DP hari lain dipisahkan dan tidak dijumlahkan)"
         icon={<Wallet className="size-4 text-amber-600" />}
         centerValue={formatCompactIdr(totalBillingMix)}
-        centerLabel="Proporsi Periode"
+        centerLabel="Total Main Periode"
         valueUnit="rupiah"
         segments={[
           {
             id: 'dp_same',
-            label: 'DP Aktif (Jadwal Periode Ini)',
+            label: 'Total DP (Main Periode Ini)',
             value: dpSameSum,
             amount: dpSameSum,
             color: '#2563eb',
             dotClass: 'bg-blue-600',
           },
           {
-            id: 'dp_other',
-            label: 'DP Masuk (Untuk Jadwal Hari Lain)',
-            value: dpOtherSum,
-            amount: dpOtherSum,
-            color: '#0ea5e9',
-            dotClass: 'bg-sky-500',
-          },
-          {
             id: 'settlement',
-            label: 'Pelunasan Masuk (Periode Ini)',
+            label: 'Total Pelunasan (Main Periode Ini)',
             value: settlementSum,
             amount: settlementSum,
             color: '#10b981',
@@ -761,9 +758,11 @@ export function BusinessMixDiagrams({
           },
         ]}
         footerNote={
-          unpaidBookings.length > 0
-            ? `${unpaidBookings.length} booking pada periode ini masih memiliki sisa tagihan senilai ${formatIdr(unpaidRemainingSum)}.`
-            : `Seluruh booking pada periode ${periodLabel} sudah lunas tanpa sisa tagihan.`
+          `${
+            unpaidBookings.length > 0
+              ? `${unpaidBookings.length} booking masih memiliki sisa tagihan ${formatIdr(unpaidRemainingSum)}.`
+              : `Seluruh booking pada periode ${periodLabel} sudah lunas tanpa sisa tagihan.`
+          }${dpOtherSum > 0 ? ` · Catatan terpisah (tidak dijumlahkan): DP jadwal hari lain ${formatIdr(dpOtherSum)}.` : ''}`
         }
       />
     </div>

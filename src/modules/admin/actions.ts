@@ -17,6 +17,7 @@ import {
   markNoShowBooking,
   recordCashPayment,
   rejectManualTransferProof,
+  rescheduleBookingByAdmin,
   settleCashAndCheckIn,
   updateBookingReferee,
   type AdminBookingItem,
@@ -496,6 +497,49 @@ export async function rejectManualTransferAction(
       bookingCode: result.data.booking.code,
       updatedBooking: result.data.booking,
       message: `Bukti transfer untuk ${result.data.booking.code} ditolak dan pelanggan diminta mengunggah ulang.`,
+    };
+  } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}
+
+export async function rescheduleBookingAction(
+  _prevState: AdminActionState | undefined,
+  formData: FormData,
+): Promise<AdminActionState> {
+  try {
+    const actor = await requireRole(['admin']);
+    const meta = await getRequestMetadata();
+
+    const result = await rescheduleBookingByAdmin(
+      actor,
+      {
+        bookingCode: String(formData.get('bookingCode') ?? '').trim(),
+        date: String(formData.get('date') ?? '').trim(),
+        startHour: formData.get('startHour'),
+        hours: formData.get('hours'),
+        reason: String(formData.get('reason') ?? '').trim() || undefined,
+      },
+      meta,
+    );
+
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error,
+        fieldErrors: result.fieldErrors,
+      };
+    }
+
+    revalidateAdminPaths(result.data.code);
+    return {
+      ok: true,
+      bookingCode: result.data.code,
+      updatedBooking: result.data,
+      message: `Jadwal booking ${result.data.code} berhasil dipindahkan.`,
     };
   } catch (error) {
     if (isAuthError(error)) {

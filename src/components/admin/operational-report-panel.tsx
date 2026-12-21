@@ -84,6 +84,43 @@ function resolveSettlementDisplay(
   return { channel: 'transfer', label: 'Transfer Bank' };
 }
 
+function resolveBookingDpAndSettlement(
+  booking: ReportBookingRow,
+  payments: ReportPaymentRow[],
+): { dpAmount: number; settlementAmount: number; totalPaid: number } {
+  if (booking.dpAmount !== undefined || booking.settlementAmount !== undefined) {
+    const dpAmount = booking.dpAmount ?? 0;
+    const settlementAmount = booking.settlementAmount ?? 0;
+    return {
+      dpAmount,
+      settlementAmount,
+      totalPaid: booking.paidAmount,
+    };
+  }
+  const paidForBooking = payments.filter(
+    (p) => p.bookingCode === booking.code && p.status === 'PAID',
+  );
+  if (paidForBooking.length > 0) {
+    let dp = 0;
+    let settlement = 0;
+    for (const p of paidForBooking) {
+      if (p.type === 'PELUNASAN') settlement += p.amount;
+      else dp += p.amount;
+    }
+    const diff = Math.max(0, booking.paidAmount - (dp + settlement));
+    if (diff > 0) dp += diff;
+    return { dpAmount: dp, settlementAmount: settlement, totalPaid: booking.paidAmount };
+  }
+  if (booking.paymentStatus === 'PAID' || booking.remainingAmount === 0) {
+    return { dpAmount: 0, settlementAmount: booking.paidAmount, totalPaid: booking.paidAmount };
+  }
+  return { dpAmount: booking.paidAmount, settlementAmount: 0, totalPaid: booking.paidAmount };
+}
+
+function formatReportHours(hours: number): string {
+  return Number.isInteger(hours) ? String(hours) : hours.toFixed(1).replace(/\.0$/, '');
+}
+
 export function OperationalReportPanel({
   report,
   selectedDate,
@@ -120,14 +157,44 @@ export function OperationalReportPanel({
   const { metrics, scope, bookings, payments, canteen } = report;
 
   const filteredBookings = filterReportBookings(bookings, bookingFilter);
-  const dpSamePeriod = metrics.dpSamePeriodReceived ?? metrics.dpReceived;
   const dpOtherPeriod = metrics.dpOtherPeriodReceived ?? 0;
+  const scheduledDpTotal =
+    metrics.scheduledDpTotal ??
+    bookings.reduce(
+      (sum, b) => sum + resolveBookingDpAndSettlement(b, payments).dpAmount,
+      0,
+    );
+  const scheduledSettlementTotal =
+    metrics.scheduledSettlementTotal ??
+    bookings.reduce(
+      (sum, b) => sum + resolveBookingDpAndSettlement(b, payments).settlementAmount,
+      0,
+    );
+  const scheduledPaidTotal =
+    metrics.scheduledPaidTotal ?? bookings.reduce((sum, b) => sum + b.paidAmount, 0);
+  const otherPeriodDpPayments = payments.filter(
+    (p) => p.status === 'PAID' && p.type === 'DP' && p.isOtherPeriodBooking && !p.isBookingSettled,
+  );
   const canteenRevenue = canteen?.summary.totalRevenue ?? 0;
   const combinedRevenue = metrics.totalRevenue + canteenRevenue;
   const canteenPdfHref =
     report.period.fromDate === report.period.toDate
       ? `/api/admin/canteen/export?date=${encodeURIComponent(report.period.fromDate)}`
       : `/api/admin/canteen/export?mode=range&from=${encodeURIComponent(report.period.fromDate)}&to=${encodeURIComponent(report.period.toDate)}`;
+
+  const filteredBookingTotals = filteredBookings.reduce(
+    (acc, b) => {
+      const split = resolveBookingDpAndSettlement(b, payments);
+      acc.hours += b.hours;
+      acc.dp += split.dpAmount;
+      acc.settlement += split.settlementAmount;
+      acc.paid += split.totalPaid;
+      acc.bookingValue += b.totalAmount;
+      acc.remaining += b.remainingAmount;
+      return acc;
+    },
+    { hours: 0, dp: 0, settlement: 0, paid: 0, bookingValue: 0, remaining: 0 },
+  );
 
   return (
     <div className="space-y-6">
@@ -227,11 +294,14 @@ export function OperationalReportPanel({
       <div
         className={
           scope.canViewFinancialSummary
-            ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3'
-            : 'grid gap-4 sm:grid-cols-1'
+            ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-4'
+            : 'grid gap-4 sm:grid-cols-2'
         }
       >
-        <div className="rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white p-5 shadow-sm">
+        <div
+          data-testid="report-kpi-bookings"
+          className="rounded-2xl border border-blue-100 border-t-4 border-t-blue-600 bg-white p-5 shadow-sm"
+        >
           <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
             <span>Jumlah Booking ({report.period.label})</span>
             <Calendar className="size-4 text-blue-600" />
@@ -245,9 +315,65 @@ export function OperationalReportPanel({
           </p>
         </div>
 
+        <div
+          data-testid="report-kpi-hours"
+          className="rounded-2xl border border-indigo-200 border-t-4 border-t-indigo-600 bg-white p-5 shadow-sm"
+        >
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+            <span>Total Jam Main ({report.period.label})</span>
+            <Clock className="size-4 text-indigo-600" />
+          </div>
+          <p className="mt-2 font-display text-3xl font-black text-indigo-900">
+            {formatReportHours(metrics.bookedHours)}{' '}
+            <span className="text-base font-bold text-indigo-600">Jam</span>
+          </p>
+          <p className="mt-1.5 text-xs text-slate-600">
+            Akumulasi durasi bermain aktif pada jadwal {report.period.label.toLowerCase()}.
+          </p>
+        </div>
+
         {scope.canViewFinancialSummary ? (
           <>
-            <div className="rounded-2xl border border-emerald-200 border-t-4 border-t-emerald-500 bg-white p-5 shadow-sm">
+            <div
+              data-testid="report-kpi-dp-settlement"
+              className="rounded-2xl border border-amber-200 border-t-4 border-t-amber-500 bg-white p-5 shadow-sm"
+            >
+              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
+                <span>DP &amp; Pelunasan Main ({report.period.label})</span>
+                <TrendingUp className="size-4 text-amber-600" />
+              </div>
+              <div className="mt-2.5 space-y-1.5 text-xs sm:text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Total DP Main:</span>
+                  <span className="font-extrabold text-blue-700">
+                    {formatIdr(scheduledDpTotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Total Pelunasan Main:</span>
+                  <span className="font-extrabold text-emerald-700">
+                    {formatIdr(scheduledSettlementTotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5">
+                  <span className="font-bold text-slate-800">Total Masuk Main:</span>
+                  <span className="font-black text-slate-900">
+                    {formatIdr(scheduledPaidTotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-amber-800">Sisa Belum Lunas:</span>
+                  <span className="font-extrabold text-amber-700">
+                    {formatIdr(metrics.remainingReceivable)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              data-testid="report-kpi-revenue"
+              className="rounded-2xl border border-emerald-200 border-t-4 border-t-emerald-500 bg-white p-5 shadow-sm"
+            >
               <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
                 <span>Pendapatan Diterima ({report.period.label})</span>
                 <Wallet className="size-4 text-emerald-600" />
@@ -255,57 +381,91 @@ export function OperationalReportPanel({
               <p className="mt-2 font-display text-2xl font-black text-emerald-700">
                 {formatIdr(metrics.totalRevenue)}
               </p>
-              <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
-                <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-2.5 py-1.5">
-                  <p className="text-[11px] font-semibold text-blue-700">Transfer Manual</p>
+              <div className="mt-2.5 grid grid-cols-1 gap-1.5 text-xs sm:grid-cols-3">
+                <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-2 py-1">
+                  <p className="text-[10px] font-semibold text-blue-700">Transfer Manual</p>
                   <p className="font-bold text-slate-900">
                     {formatIdr(metrics.transferReceived ?? metrics.onlineReceived)}
                   </p>
                 </div>
-                <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 px-2.5 py-1.5">
-                  <p className="text-[11px] font-semibold text-indigo-700">QRIS</p>
+                <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 px-2 py-1">
+                  <p className="text-[10px] font-semibold text-indigo-700">QRIS</p>
                   <p className="font-bold text-slate-900">
                     {formatIdr(metrics.qrisReceived ?? 0)}
                   </p>
                 </div>
-                <div className="rounded-lg border border-emerald-100 bg-emerald-50/70 px-2.5 py-1.5">
-                  <p className="text-[11px] font-semibold text-emerald-700">Cash / Tunai</p>
+                <div className="rounded-lg border border-emerald-100 bg-emerald-50/70 px-2 py-1">
+                  <p className="text-[10px] font-semibold text-emerald-700">Cash / Tunai</p>
                   <p className="font-bold text-slate-900">{formatIdr(metrics.cashReceived)}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-amber-200 border-t-4 border-t-amber-500 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-                <span>DP, Pelunasan &amp; Sisa ({report.period.label})</span>
-                <TrendingUp className="size-4 text-amber-600" />
-              </div>
-              <div className="mt-2 space-y-1 text-xs sm:text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">DP Aktif (Jadwal Periode Ini):</span>
-                  <span className="font-bold text-blue-700">{formatIdr(dpSamePeriod)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">DP Jadwal Hari Lain:</span>
-                  <span className="font-bold text-sky-700">{formatIdr(dpOtherPeriod)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">Pelunasan Masuk:</span>
-                  <span className="font-bold text-emerald-700">
-                    {formatIdr(metrics.settlementReceived)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t border-amber-100 pt-1">
-                  <span className="font-semibold text-amber-800">Sisa Tagihan Belum Lunas:</span>
-                  <span className="font-extrabold text-amber-700">
-                    {formatIdr(metrics.remainingReceivable)}
-                  </span>
                 </div>
               </div>
             </div>
           </>
         ) : null}
       </div>
+
+      {/* Kartu Terpisah: DP Masuk di Periode Ini untuk Jadwal Hari Berbeda (TIDAK Dijumlahkan) */}
+      {scope.canViewFinancialSummary ? (
+        <div
+          data-testid="report-other-day-dp-card"
+          className="rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/70 p-4 shadow-xs sm:px-5"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-extrabold text-sky-950">
+                  DP Masuk untuk Jadwal Hari Berbeda (Dipisah)
+                </h2>
+                <span className="rounded-full border border-sky-300 bg-white px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-sky-800">
+                  Tidak Dijumlahkan ke Total Main
+                </span>
+              </div>
+              <p className="text-xs text-sky-900/85">
+                DP yang dibayarkan pada periode {report.period.label} untuk jadwal bermain di hari
+                lain dicatat terpisah agar tidak tercampur dengan total DP &amp; pendapatan main
+                periode ini.
+              </p>
+            </div>
+            <div className="shrink-0 rounded-xl border border-sky-200 bg-white px-4 py-2.5 text-left sm:text-right">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-700">
+                Nominal DP Hari Lain
+              </p>
+              <p className="font-display text-xl font-black text-sky-900">
+                {formatIdr(dpOtherPeriod)}
+              </p>
+              {dpOtherPeriod > 0 ? (
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Transfer {formatIdr(metrics.dpOtherPeriodTransfer ?? 0)} · QRIS{' '}
+                  {formatIdr(metrics.dpOtherPeriodQris ?? 0)} · Tunai{' '}
+                  {formatIdr(metrics.dpOtherPeriodCash ?? 0)}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {otherPeriodDpPayments.length > 0 ? (
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-sky-200/80 pt-3">
+              {otherPeriodDpPayments.map((p) => (
+                <div
+                  key={p.id}
+                  className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-2xs"
+                >
+                  <span className="font-mono font-extrabold text-blue-800">{p.bookingCode}</span>
+                  <span className="font-semibold text-slate-900">{p.customerName}</span>
+                  {p.bookingStartAt ? (
+                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-bold text-sky-800">
+                      Main: {formatJakartaDate(p.bookingStartAt)}
+                    </span>
+                  ) : null}
+                  <span className="font-mono font-extrabold text-sky-900">
+                    {formatIdr(p.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {scope.canViewFinancialSummary ? (
         <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-slate-900 via-[#0a1d56] to-[#12337d] p-5 text-white shadow-sm">
@@ -454,15 +614,17 @@ export function OperationalReportPanel({
               </div>
               {scope.canViewFinancialSummary && filteredBookings.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
-                    Dibayar:{' '}
-                    {formatIdr(filteredBookings.reduce((sum, item) => sum + item.paidAmount, 0))}
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-800">
+                    Jam Main: {formatReportHours(Number(filteredBookingTotals.hours.toFixed(1)))} jam
                   </span>
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 font-bold text-amber-800">
-                    Sisa:{' '}
-                    {formatIdr(
-                      filteredBookings.reduce((sum, item) => sum + item.remainingAmount, 0),
-                    )}
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-bold text-blue-800">
+                    Total DP: {formatIdr(filteredBookingTotals.dp)}
+                  </span>
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800">
+                    Pelunasan: {formatIdr(filteredBookingTotals.settlement)}
+                  </span>
+                  <span className="rounded-full border border-slate-300 bg-white px-2.5 py-1 font-extrabold text-slate-900">
+                    Total: {formatIdr(filteredBookingTotals.paid)}
                   </span>
                 </div>
               ) : null}
@@ -489,13 +651,13 @@ export function OperationalReportPanel({
                         Metode Pelunasan
                       </TableHead>
                       <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        DP Masuk
+                      </TableHead>
+                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                        Pelunasan
+                      </TableHead>
+                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
                         Total
-                      </TableHead>
-                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                        Dibayar
-                      </TableHead>
-                      <TableHead className="py-3 text-right text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                        Sisa
                       </TableHead>
                     </>
                   ) : null}
@@ -515,6 +677,7 @@ export function OperationalReportPanel({
                   <>
                     {filteredBookings.map((b) => {
                       const settlement = resolveSettlementDisplay(b, payments);
+                      const split = resolveBookingDpAndSettlement(b, payments);
                       const rowAccent =
                         b.paymentStatus === 'PAID'
                           ? 'border-l-4 border-l-emerald-500 hover:bg-emerald-50/30'
@@ -639,21 +802,24 @@ export function OperationalReportPanel({
                                 )}
                               </TableCell>
 
-                              <TableCell className="py-3.5 text-right align-top font-mono text-xs font-bold text-slate-900 sm:text-sm">
-                                {formatIdr(b.totalAmount)}
+                              <TableCell className="py-3.5 text-right align-top font-mono text-xs font-bold text-blue-700 sm:text-sm">
+                                {formatIdr(split.dpAmount)}
                               </TableCell>
                               <TableCell className="py-3.5 text-right align-top font-mono text-xs font-bold text-emerald-700 sm:text-sm">
-                                {formatIdr(b.paidAmount)}
+                                {formatIdr(split.settlementAmount)}
                               </TableCell>
                               <TableCell className="py-3.5 text-right align-top">
+                                <p className="font-mono text-xs font-black text-slate-900 sm:text-sm">
+                                  {formatIdr(split.totalPaid)}
+                                </p>
                                 {b.remainingAmount > 0 ? (
-                                  <span className="inline-flex rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-xs font-extrabold text-amber-800">
-                                    {formatIdr(b.remainingAmount)}
-                                  </span>
+                                  <p className="mt-0.5 text-[11px] font-bold text-amber-700">
+                                    Sisa {formatIdr(b.remainingAmount)}
+                                  </p>
                                 ) : (
-                                  <span className="inline-flex rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700">
-                                    Rp 0
-                                  </span>
+                                  <p className="mt-0.5 text-[10px] font-semibold text-emerald-700">
+                                    Lunas ({formatIdr(b.totalAmount)})
+                                  </p>
                                 )}
                               </TableCell>
                             </>
@@ -662,24 +828,36 @@ export function OperationalReportPanel({
                       );
                     })}
                     {scope.canViewFinancialSummary ? (
-                      <TableRow className="bg-slate-50/90 font-extrabold text-slate-900">
-                        <TableCell colSpan={5} className="py-3 text-xs uppercase tracking-wider">
-                          Total ({filteredBookings.length} booking)
+                      <TableRow
+                        data-testid="report-bookings-total-row"
+                        className="border-t-2 border-slate-200 bg-slate-100/90 font-extrabold text-slate-900"
+                      >
+                        <TableCell colSpan={5} className="py-3.5 text-xs uppercase tracking-wider">
+                          Total ({filteredBookings.length} booking ·{' '}
+                          {formatReportHours(Number(filteredBookingTotals.hours.toFixed(1)))} jam)
                         </TableCell>
-                        <TableCell className="py-3 text-right font-mono text-xs sm:text-sm">
-                          {formatIdr(
-                            filteredBookings.reduce((sum, item) => sum + item.totalAmount, 0),
-                          )}
+                        <TableCell className="py-3.5 text-right font-mono text-xs text-blue-800 sm:text-sm">
+                          <span className="block text-[10px] font-semibold uppercase text-slate-500">
+                            Total DP
+                          </span>
+                          {formatIdr(filteredBookingTotals.dp)}
                         </TableCell>
-                        <TableCell className="py-3 text-right font-mono text-xs text-emerald-700 sm:text-sm">
-                          {formatIdr(
-                            filteredBookings.reduce((sum, item) => sum + item.paidAmount, 0),
-                          )}
+                        <TableCell className="py-3.5 text-right font-mono text-xs text-emerald-700 sm:text-sm">
+                          <span className="block text-[10px] font-semibold uppercase text-slate-500">
+                            Total Pelunasan
+                          </span>
+                          {formatIdr(filteredBookingTotals.settlement)}
                         </TableCell>
-                        <TableCell className="py-3 text-right font-mono text-xs text-amber-800 sm:text-sm">
-                          {formatIdr(
-                            filteredBookings.reduce((sum, item) => sum + item.remainingAmount, 0),
-                          )}
+                        <TableCell className="py-3.5 text-right font-mono text-xs text-slate-900 sm:text-sm">
+                          <span className="block text-[10px] font-semibold uppercase text-slate-500">
+                            Total Keseluruhan
+                          </span>
+                          {formatIdr(filteredBookingTotals.paid)}
+                          {filteredBookingTotals.remaining > 0 ? (
+                            <span className="mt-0.5 block text-[10px] font-bold text-amber-700">
+                              Sisa: {formatIdr(filteredBookingTotals.remaining)}
+                            </span>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     ) : null}
