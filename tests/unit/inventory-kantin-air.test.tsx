@@ -1172,26 +1172,17 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     expect(screen.getByText(/Kasir Penjualan & Pembayaran Kantin/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Pilih Produk & Keranjang Belanja' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Data Pelanggan & Pembayaran' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Daftar Barang & Kelola Stok' })).toBeInTheDocument();
+    expect(screen.queryByTestId('canteen-stock-table-section')).not.toBeInTheDocument();
     expect(screen.getByText(/Total Tagihan Kantin/i)).toBeInTheDocument();
-    expect(screen.getAllByText('Teh Pucuk Harum').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Teh Pucuk Harum').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Rp\s*6\.000/).length).toBeGreaterThanOrEqual(1);
 
-    // Pastikan urutan tata letak: 1. Card Produk -> 2. Data Pelanggan & Pembayaran -> 3. Tabel Kelola Stok
+    // Pastikan urutan tata letak di tab Penjualan Barang: 1. Card Produk -> 2. Data Pelanggan & Pembayaran
     const cardGrid = screen.getByTestId('canteen-product-card-grid');
     const paymentSection = screen.getByTestId('canteen-payment-section');
-    const stockTableSection = screen.getByTestId('canteen-stock-table-section');
     expect(
       Boolean(cardGrid.compareDocumentPosition(paymentSection) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
-    expect(
-      Boolean(
-        paymentSection.compareDocumentPosition(stockTableSection) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
-
-    // Pastikan tombol Jual/Keranjang hanya di card produk, TIDAK ada di tabel Kelola Stok
-    expect(stockTableSection.querySelector('button[aria-label^="Jual "]')).toBeNull();
     expect(cardGrid.querySelector('button[aria-label="Jual Teh Pucuk Harum"]')).not.toBeNull();
 
     // Tambah 2 Teh Pucuk (Rp12.000) + 1 Pocari Sweat (Rp9.000) dari card produk => otomatis total Rp 21.000
@@ -1232,8 +1223,12 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       expect(screen.getByRole('button', { name: /Cetak Struk \(Printer Desktop\)/i })).toBeInTheDocument();
     });
 
-    // Tutup dialog struk lalu pastikan tombol manual Keluar bekerja tanpa opsi "Terjual di Kantin"
+    // Tutup dialog struk, buka tab Daftar Barang & Stok, pastikan tombol Jual tidak ada di tabel Kelola Stok, lalu uji Keluar manual
     fireEvent.click(screen.getByRole('button', { name: /Close/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Daftar Barang & Stok/i }));
+    const stockTableSection = screen.getByTestId('canteen-stock-table-section');
+    expect(screen.getByRole('heading', { name: 'Daftar Barang & Kelola Stok' })).toBeInTheDocument();
+    expect(stockTableSection.querySelector('button[aria-label^="Jual "]')).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Keluar' })[0]!);
     expect(screen.queryByRole('option', { name: 'Terjual di Kantin' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Rusak / Kedaluwarsa' })).toBeInTheDocument();
@@ -1498,6 +1493,7 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
 
     const { unmount } = render(<CanteenInventoryPanel overview={canteenOverview} />);
 
+    fireEvent.click(screen.getByRole('tab', { name: /Daftar Barang & Stok/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset stok Mizone Lychee ke 0' }));
     expect(screen.getByText('Reset Stok Barang ke 0?')).toBeInTheDocument();
     expect(resetItemSpy).not.toHaveBeenCalled();
@@ -1728,12 +1724,14 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
 
     render(<CanteenInventoryPanel overview={canteenOverview} />);
 
-    expect(screen.getByAltText('Foto Teh Pucuk Harum')).toHaveAttribute(
+    // Foto produk tampil pada card produk persegi di etalase penjualan
+    expect(screen.getByAltText('Produk Teh Pucuk Harum')).toHaveAttribute(
       'src',
       `/api/admin/canteen/${existingItemId}/photo?v=1`,
     );
-    // Foto produk juga tampil pada card produk persegi di etalase penjualan
-    expect(screen.getByAltText('Produk Teh Pucuk Harum')).toHaveAttribute(
+
+    fireEvent.click(screen.getByRole('tab', { name: /Daftar Barang & Stok/i }));
+    expect(screen.getByAltText('Foto Teh Pucuk Harum')).toHaveAttribute(
       'src',
       `/api/admin/canteen/${existingItemId}/photo?v=1`,
     );
@@ -2130,7 +2128,7 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
     expect(overSale).toMatchObject({ ok: false, status: 409, code: 'INSUFFICIENT_STOCK' });
   });
 
-  it('memisahkan halaman pengelolaan kantin menjadi 4 tab (Penjualan & Barang, Riwayat Transaksi, Rekap Stok, Riwayat Mutasi)', () => {
+  it('memisahkan halaman pengelolaan kantin menjadi 5 tab (Penjualan Barang, Daftar Barang & Stok, Riwayat Transaksi, Rekap Stok, Riwayat Mutasi)', () => {
     render(
       <CanteenInventoryPanel
         overview={{
@@ -2226,24 +2224,30 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       />,
     );
 
-    // Tab 1 aktif secara default: menampilkan card produk, form pelanggan & pembayaran, serta tabel kelola stok
+    // Tab 1 aktif secara default: menampilkan card produk & form pelanggan/pembayaran tanpa tabel kelola stok
     expect(screen.getByTestId('canteen-product-card-grid')).toBeInTheDocument();
     expect(screen.getByTestId('canteen-payment-section')).toBeInTheDocument();
-    expect(screen.getByTestId('canteen-stock-table-section')).toBeInTheDocument();
+    expect(screen.queryByTestId('canteen-stock-table-section')).not.toBeInTheDocument();
 
-    // Pindah ke Tab 2: Riwayat Transaksi & Struk
+    // Pindah ke Tab 2: Daftar Barang & Stok
+    fireEvent.click(screen.getByRole('tab', { name: /Daftar Barang & Stok \(1\)/i }));
+    expect(screen.getByTestId('canteen-stock-table-section')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Daftar Barang & Kelola Stok' })).toBeInTheDocument();
+    expect(screen.queryByTestId('canteen-product-card-grid')).not.toBeInTheDocument();
+
+    // Pindah ke Tab 3: Riwayat Transaksi & Struk
     fireEvent.click(screen.getByRole('tab', { name: /Riwayat Transaksi & Struk \(1\)/i }));
     expect(screen.getByText('KNT-TAB01')).toBeInTheDocument();
     expect(screen.getByText('Tim Bintang')).toBeInTheDocument();
 
-    // Pindah ke Tab 3: Rekap Stok
+    // Pindah ke Tab 4: Rekap Stok
     fireEvent.click(screen.getByRole('tab', { name: /Rekap Stok \(1\)/i }));
     expect(
       screen.getByText(/Rekap Stok & Penjualan Kantin Per Hari \(7 Hari Terakhir\)/i),
     ).toBeInTheDocument();
     expect(screen.getByText('21 unit')).toBeInTheDocument();
 
-    // Pindah ke Tab 4: Riwayat Mutasi
+    // Pindah ke Tab 5: Riwayat Mutasi
     fireEvent.click(screen.getByRole('tab', { name: /Riwayat Mutasi \(1\)/i }));
     expect(screen.getByText('Penjualan Kasir (KNT-TAB01)')).toBeInTheDocument();
     expect(screen.getByText('-3 botol')).toBeInTheDocument();

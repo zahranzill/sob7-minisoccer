@@ -1050,7 +1050,7 @@ export function CanteenInventoryPanel({
         })}
       </div>
 
-      {/* Navigasi 4 Tab Pengelolaan Kantin */}
+      {/* Navigasi 5 Tab Pengelolaan Kantin */}
       <Tabs defaultValue="pos" className="space-y-5">
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100/90 p-1.5 sm:flex sm:flex-wrap">
           <TabsTrigger
@@ -1058,7 +1058,14 @@ export function CanteenInventoryPanel({
             className="min-h-10 rounded-xl px-3 py-2 text-xs font-bold sm:flex-1 sm:text-sm"
           >
             <ShoppingCart className="h-4 w-4 text-blue-600" />
-            <span>Penjualan &amp; Barang</span>
+            <span>Penjualan Barang</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="items"
+            className="min-h-10 rounded-xl px-3 py-2 text-xs font-bold sm:flex-1 sm:text-sm"
+          >
+            <Package className="h-4 w-4 text-slate-700" />
+            <span>Daftar Barang &amp; Stok ({computedSummary.activeItems})</span>
           </TabsTrigger>
           <TabsTrigger
             value="transactions"
@@ -1076,14 +1083,14 @@ export function CanteenInventoryPanel({
           </TabsTrigger>
           <TabsTrigger
             value="movements"
-            className="min-h-10 rounded-xl px-3 py-2 text-xs font-bold sm:flex-1 sm:text-sm"
+            className="col-span-2 min-h-10 rounded-xl px-3 py-2 text-xs font-bold sm:col-span-1 sm:flex-1 sm:text-sm"
           >
             <History className="h-4 w-4 text-amber-600" />
             <span>Riwayat Mutasi ({overview.movements.length})</span>
           </TabsTrigger>
         </TabsList>
 
-        {/* TAB 1: Penjualan Barang (Card Keranjang), Data Pelanggan & Pembayaran, dan Tabel Barang */}
+        {/* TAB 1: Penjualan Barang (Card Keranjang & Data Pelanggan & Pembayaran) */}
         <TabsContent value="pos" className="space-y-6">
           {/* Bagian 1 & 2: Kasir Penjualan (Card Persegi Produk -> Data Pelanggan & Pembayaran) */}
           <div
@@ -1601,27 +1608,30 @@ export function CanteenInventoryPanel({
               </div>
             </form>
           </div>
+        </TabsContent>
 
-          {/* Urutan 3: Tabel Daftar Barang & Kelola Stok (Terpisah dari Fitur Jual/Keranjang) */}
+        {/* TAB 2: Daftar Barang & Kelola Stok */}
+        <TabsContent value="items">
           <div
             data-testid="canteen-stock-table-section"
             className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800 text-xs font-black text-white">
-                  3
-                </span>
+              <div className="flex items-center gap-2.5">
+                <Package className="h-5 w-5 text-slate-700" />
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">
+                  <h2 className="text-base font-extrabold text-slate-900">
                     Daftar Barang &amp; Kelola Stok
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-500">
                     Khusus pengelolaan stok (Masuk, Keluar, Edit, Reset 0, dan Hapus) terpisah dari
                     kasir penjualan agar tidak salah klik.
                   </p>
                 </div>
               </div>
+              <Badge variant="outline" className="border-slate-200 bg-slate-50 text-slate-700">
+                {computedSummary.activeItems} aktif &middot; {items.length} total
+              </Badge>
             </div>
 
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -1849,7 +1859,7 @@ export function CanteenInventoryPanel({
           </div>
         </TabsContent>
 
-        {/* TAB 2: Riwayat Transaksi & Struk Kantin */}
+        {/* TAB 3: Riwayat Transaksi & Struk Kantin */}
         <TabsContent value="transactions">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1975,7 +1985,7 @@ export function CanteenInventoryPanel({
           </div>
         </TabsContent>
 
-        {/* TAB 3: Rekap Stok & Penjualan 7 Hari Terakhir */}
+        {/* TAB 4: Rekap Stok & Penjualan 7 Hari Terakhir */}
         <TabsContent value="recap">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -2067,7 +2077,7 @@ export function CanteenInventoryPanel({
           </div>
         </TabsContent>
 
-        {/* TAB 4: Riwayat Mutasi Stok */}
+        {/* TAB 5: Riwayat Mutasi Stok */}
         <TabsContent value="movements">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
