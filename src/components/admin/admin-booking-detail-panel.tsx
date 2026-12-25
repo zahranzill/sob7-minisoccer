@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   ArrowRight,
   Ban,
   CalendarClock,
@@ -53,9 +54,15 @@ import {
   rejectManualTransferAction,
   rescheduleBookingAction,
   updateBookingRefereeAction,
+  updatePaymentMethodAction,
   type AdminActionState,
 } from '@/modules/admin/actions';
-import type { AdminBookingDetail, AdminBookingItem } from '@/modules/admin/booking-service';
+import type {
+  AdminBookingDetail,
+  AdminBookingItem,
+  AdminBookingPaymentRecord,
+  CashierPaymentChannel,
+} from '@/modules/admin/booking-service';
 import { getJakartaParts } from '@/modules/booking/pricing';
 import type { DayScheduleResponse } from '@/modules/booking/schedule';
 import type { BookingPaymentOverview } from '@/modules/payment/service';
@@ -79,6 +86,20 @@ import {
   PaymentRecordStatusBadge,
   PaymentStatusBadge,
 } from '@/components/ui/status-badge';
+
+function resolvePaymentChannel(
+  p: Pick<AdminBookingPaymentRecord, 'method' | 'provider'>,
+): CashierPaymentChannel {
+  if (p.method === 'cash') return 'cash';
+  if (p.provider === 'manual_qris' || p.provider === 'qris_kasir') return 'qris';
+  return 'transfer';
+}
+
+function getChannelDisplayLabel(channel: CashierPaymentChannel): string {
+  if (channel === 'qris') return 'QRIS';
+  if (channel === 'transfer') return 'Transfer Bank';
+  return 'Tunai Kasir';
+}
 
 export function AdminBookingDetailPanel({
   detail,
@@ -115,6 +136,9 @@ export function AdminBookingDetailPanel({
   const [noShowOpen, setNoShowOpen] = useState(false);
   const [rejectTargetPaymentId, setRejectTargetPaymentId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [editMethodTarget, setEditMethodTarget] = useState<AdminBookingPaymentRecord | null>(null);
+  const [editMethodChannel, setEditMethodChannel] = useState<CashierPaymentChannel>('cash');
+  const [editMethodReason, setEditMethodReason] = useState('');
   const [zoomProof, setZoomProof] = useState<{
     url: string;
     title: string;
@@ -193,6 +217,10 @@ export function AdminBookingDetailPanel({
     AdminActionState | undefined,
     FormData
   >(rescheduleBookingAction, undefined);
+  const [editMethodState, editMethodAction, isEditMethodPending] = useActionState<
+    AdminActionState | undefined,
+    FormData
+  >(updatePaymentMethodAction, undefined);
 
   useEffect(() => {
     if (!rescheduleOpen) return;
@@ -242,6 +270,7 @@ export function AdminBookingDetailPanel({
       cancelState,
       refereeState,
       rescheduleState,
+      editMethodState,
     ];
     const unhandled = states.filter((s): s is AdminActionState =>
       Boolean(s && !handledStatesRef.current.has(s)),
@@ -272,6 +301,8 @@ export function AdminBookingDetailPanel({
         setRescheduleReason('');
         setRejectTargetPaymentId(null);
         setRejectReason('');
+        setEditMethodTarget(null);
+        setEditMethodReason('');
         if (shouldOpenReceipt) {
           setReceiptTarget({
             booking: receiptBooking,
@@ -293,6 +324,7 @@ export function AdminBookingDetailPanel({
     cancelState,
     refereeState,
     rescheduleState,
+    editMethodState,
     router,
   ]);
 
@@ -478,9 +510,11 @@ export function AdminBookingDetailPanel({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-sky-400">
                             {getPaymentTypeLabel(p.type)} ·{' '}
-                            {p.provider === 'manual_qris'
-                              ? 'QRIS (Nominal Otomatis)'
-                              : 'Transfer Bank Manual'}
+                            {p.method === 'cash'
+                              ? 'Tunai di Kasir'
+                              : p.provider === 'manual_qris' || p.provider === 'qris_kasir'
+                                ? 'QRIS (Nominal Otomatis)'
+                                : 'Transfer Bank Manual'}
                           </span>
                           <PaymentRecordStatusBadge status={p.status} />
                         </div>
@@ -937,6 +971,28 @@ export function AdminBookingDetailPanel({
                       <p className="mt-0.5 text-slate-700">
                         Catatan kasir: <strong>{p.cashierNotes}</strong>
                       </p>
+                    ) : null}
+                    {(p.status === 'PAID' || p.status === 'PENDING') &&
+                    booking.status !== 'CANCELLED' &&
+                    booking.status !== 'EXPIRED' ? (
+                      <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          aria-label={`Ubah metode pembayaran ${getPaymentTypeLabel(p.type)} ${formatIdr(p.amount)}`}
+                          onClick={() => {
+                            const currentChannel = resolvePaymentChannel(p);
+                            setEditMethodTarget(p);
+                            setEditMethodChannel(currentChannel);
+                            setEditMethodReason('');
+                          }}
+                          className="h-7 rounded-lg border-blue-200 bg-blue-50/70 px-2.5 text-[11px] font-bold text-blue-700 hover:border-blue-300 hover:bg-blue-100"
+                        >
+                          <ArrowLeftRight className="mr-1 size-3" />
+                          Ubah Metode
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                 ))}
@@ -1622,6 +1678,188 @@ export function AdminBookingDetailPanel({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Ubah Metode Pembayaran */}
+      <Dialog
+        open={editMethodTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditMethodTarget(null);
+            setEditMethodReason('');
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ubah Metode Pembayaran ({booking.code})</DialogTitle>
+            <DialogDescription>
+              Pindahkan metode pembayaran jika pelanggan beralih antara Tunai, Transfer Bank, atau
+              QRIS. Nominal dan status lunas tetap sama.
+            </DialogDescription>
+          </DialogHeader>
+          {editMethodTarget ? (
+            <form action={editMethodAction} className="space-y-4">
+              <input type="hidden" name="bookingCode" value={booking.code} />
+              <input type="hidden" name="paymentId" value={editMethodTarget.id} />
+              <input type="hidden" name="paymentMethod" value={editMethodChannel} />
+
+              <div
+                data-testid="edit-payment-method-summary"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-700">
+                    {getPaymentTypeLabel(editMethodTarget.type)}
+                  </span>
+                  <span className="font-mono text-sm font-black text-slate-900">
+                    {formatIdr(editMethodTarget.amount)}
+                  </span>
+                </div>
+                <p className="mt-1 text-slate-600">
+                  Metode saat ini:{' '}
+                  <strong className="text-slate-900">
+                    {getChannelDisplayLabel(resolvePaymentChannel(editMethodTarget))}
+                  </strong>
+                </p>
+              </div>
+
+              <Field>
+                <FieldLabel>Pilih Metode Pembayaran Baru</FieldLabel>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                  {(['cash', 'transfer', 'qris'] as const).map((channel) => {
+                    const isCurrent = resolvePaymentChannel(editMethodTarget) === channel;
+                    const isSelected = editMethodChannel === channel;
+                    return (
+                      <Button
+                        key={channel}
+                        type="button"
+                        variant={isSelected ? 'default' : 'ghost'}
+                        size="sm"
+                        onClick={() => setEditMethodChannel(channel)}
+                        className="h-auto min-h-9 flex-col gap-0.5 px-2 py-1.5 text-xs font-semibold"
+                      >
+                        <span>{getChannelDisplayLabel(channel)}</span>
+                        {isCurrent ? (
+                          <span
+                            className={cn(
+                              'text-[9px] font-bold uppercase tracking-wider',
+                              isSelected ? 'text-blue-100' : 'text-slate-400',
+                            )}
+                          >
+                            Saat ini
+                          </span>
+                        ) : null}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </Field>
+
+              {editMethodChannel === 'transfer' ? (
+                <div
+                  data-testid="edit-method-owner-bank"
+                  className="rounded-xl border border-blue-200 bg-blue-50/80 p-3.5 text-xs text-slate-800"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <p className="flex items-center gap-1.5 font-bold text-blue-950">
+                        <Landmark className="size-3.5 text-blue-600" />
+                        Rekening Owner (Transfer Bank)
+                      </p>
+                      <p className="font-semibold text-slate-700">{ownerBankAccount.bankName}</p>
+                      <p className="font-mono text-base font-black tracking-wide text-slate-950">
+                        {ownerBankAccount.accountNumber}
+                      </p>
+                      <p className="text-slate-600">
+                        a.n.{' '}
+                        <strong className="text-slate-900">{ownerBankAccount.accountHolder}</strong>
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      className="shrink-0 border-blue-300 bg-white text-blue-700 hover:bg-blue-100"
+                      onClick={async () => {
+                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                          await navigator.clipboard.writeText(ownerBankAccount.accountNumber);
+                          setCopiedBankNo(true);
+                          toast.success('Nomor rekening Owner disalin.');
+                          setTimeout(() => setCopiedBankNo(false), 2000);
+                        }
+                      }}
+                    >
+                      {copiedBankNo ? (
+                        <>
+                          <Check className="mr-1 size-3 text-emerald-600" />
+                          Tersalin
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="mr-1 size-3" />
+                          Salin No. Rek
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              ) : editMethodChannel === 'qris' ? (
+                <QrisDynamicCard
+                  amount={editMethodTarget.amount}
+                  bookingCode={booking.code}
+                  customerName={booking.customerName}
+                  paymentLabel={`QRIS ${getPaymentTypeLabel(editMethodTarget.type)}`}
+                  showDownload
+                  stacked
+                  helperText="Pelanggan dapat memindai QRIS nominal otomatis ini di tempat atau Admin dapat mengunduhnya."
+                />
+              ) : null}
+
+              <Field>
+                <FieldLabel htmlFor="editPaymentMethodReason">
+                  Alasan Perubahan (opsional)
+                </FieldLabel>
+                <Input
+                  id="editPaymentMethodReason"
+                  name="reason"
+                  maxLength={240}
+                  placeholder="Contoh: Pelanggan jadi membayar menggunakan QRIS"
+                  value={editMethodReason}
+                  onChange={(e) => setEditMethodReason(e.target.value)}
+                />
+              </Field>
+
+              <p className="rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-[11px] font-medium text-sky-900">
+                Perubahan metode pembayaran otomatis disinkronkan ke riwayat transaksi, struk
+                thermal, serta laporan Admin &amp; Owner (termasuk ekspor PDF/Excel/CSV).
+              </p>
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setEditMethodTarget(null);
+                    setEditMethodReason('');
+                  }}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    isEditMethodPending ||
+                    editMethodChannel === resolvePaymentChannel(editMethodTarget)
+                  }
+                  className="bg-blue-600 font-bold text-white hover:bg-blue-700"
+                >
+                  {isEditMethodPending ? 'Menyimpan...' : 'Simpan Perubahan Metode'}
+                </Button>
+              </div>
+            </form>
+          ) : null}
         </DialogContent>
       </Dialog>
 

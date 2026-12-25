@@ -804,6 +804,152 @@ describe('Phase 8 Operational Report, Scopes & Export', () => {
     expect(dailyRes.data.canteen?.summary.totalRevenue).toBe(50_000);
     expect(m.totalRevenue + (dailyRes.data.canteen?.summary.totalRevenue ?? 0)).toBe(750_000);
 
+    // Simulasi admin mengubah metode pembayaran dari Tunai -> QRIS & Transfer di DB:
+    // laporan langsung sinkron pada metrics, dailySeries, settlementPaymentLabel, dan DP hari lain
+    const mutablePayments = [
+      {
+        id: 'sync-p1',
+        booking_code: 'SYN111',
+        customer_name: 'Tim Sinkron',
+        booking_status: 'COMPLETED',
+        booking_time_range: '[2026-12-25T02:00:00Z, 2026-12-25T03:00:00Z)',
+        booking_total_amount: 350_000,
+        booking_paid_amount: 350_000,
+        booking_paid_by_period_end: 350_000,
+        type: 'PELUNASAN',
+        method: 'cash',
+        provider: null as string | null,
+        amount: 350_000,
+        status: 'PAID',
+        paid_at: new Date('2026-12-25T02:00:00Z'),
+        received_by_name: 'Admin Kasir',
+      },
+      {
+        id: 'sync-p2',
+        booking_code: 'SYN222',
+        customer_name: 'Tim DP Lain',
+        booking_status: 'CONFIRMED',
+        booking_time_range: '[2026-12-28T02:00:00Z, 2026-12-28T03:00:00Z)',
+        booking_total_amount: 350_000,
+        booking_paid_amount: 100_000,
+        booking_paid_by_period_end: 100_000,
+        type: 'DP',
+        method: 'cash',
+        provider: null as string | null,
+        amount: 100_000,
+        status: 'PAID',
+        paid_at: new Date('2026-12-25T03:00:00Z'),
+        received_by_name: 'Admin Kasir',
+      },
+    ];
+    const syncPool = {
+      connect: vi.fn().mockResolvedValue({
+        query: async <T extends QueryResultRow = Record<string, unknown>>(sql: string) => {
+          const norm = sql.replace(/\s+/g, ' ').trim();
+          if (
+            norm === 'BEGIN READ ONLY' ||
+            norm === 'COMMIT' ||
+            norm === 'ROLLBACK' ||
+            norm.startsWith("SELECT set_config('app.current_user_id'")
+          ) {
+            return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+          }
+          if (norm.includes('FROM operating_hours')) {
+            return {
+              rows: Array.from({ length: 7 }, (_, i) => ({
+                day_of_week: i,
+                open_time: '07:00:00',
+                close_time: '23:00:00',
+                is_open: true,
+              })) as unknown as T[],
+              rowCount: 7,
+            } as QueryResult<T>;
+          }
+          if (
+            norm.includes('FROM blackouts') ||
+            norm.includes('FROM canteen_items') ||
+            norm.includes('FROM canteen_stock_movements') ||
+            norm.includes('FROM canteen_sales') ||
+            norm.includes('FROM canteen_sale_items')
+          ) {
+            return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+          }
+          if (norm.includes('FROM bookings b')) {
+            return {
+              rows: [
+                {
+                  id: 'b-syn-1',
+                  code: 'SYN111',
+                  status: 'COMPLETED',
+                  payment_status: 'PAID',
+                  source: 'offline',
+                  customer_name: 'Tim Sinkron',
+                  customer_phone: '+6281200001234',
+                  time_range: '[2026-12-25T02:00:00Z, 2026-12-25T03:00:00Z)',
+                  total_amount: 350_000,
+                  paid_amount: 350_000,
+                  expires_at: null,
+                  booking_dp_paid: 0,
+                  booking_settlement_paid: 350_000,
+                  settlement_payment_method: mutablePayments[0]!.method,
+                  settlement_payment_provider: mutablePayments[0]!.provider,
+                },
+              ] as unknown as T[],
+              rowCount: 1,
+            } as QueryResult<T>;
+          }
+          if (norm.includes('FROM payments p')) {
+            return {
+              rows: mutablePayments.map((p) => ({ ...p })) as unknown as T[],
+              rowCount: mutablePayments.length,
+            } as QueryResult<T>;
+          }
+          throw new Error(`Unexpected SQL: ${norm}`);
+        },
+        release: vi.fn(),
+      }),
+    } as unknown as Pool;
+
+    const beforeSync = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-25' },
+      { pool: syncPool, now: new Date('2026-12-25T10:00:00Z') },
+    );
+    expect(beforeSync.ok).toBe(true);
+    if (!beforeSync.ok) return;
+    expect(beforeSync.data.metrics.totalRevenue).toBe(350_000);
+    expect(beforeSync.data.metrics.cashReceived).toBe(350_000);
+    expect(beforeSync.data.metrics.qrisReceived).toBe(0);
+    expect(beforeSync.data.metrics.dpOtherPeriodCash).toBe(100_000);
+    expect(beforeSync.data.bookings[0]?.settlementPaymentLabel).toBe('Tunai');
+
+    // Ubah keduanya: SYN111 Tunai -> QRIS Kasir, SYN222 (DP hari lain) Tunai -> Transfer Kasir
+    mutablePayments[0]!.method = 'online';
+    mutablePayments[0]!.provider = 'qris_kasir';
+    mutablePayments[1]!.method = 'online';
+    mutablePayments[1]!.provider = 'manual_transfer_kasir';
+
+    const afterQrisSync = await getOperationalReport(
+      ownerUser,
+      { mode: 'daily', date: '2026-12-25' },
+      { pool: syncPool, now: new Date('2026-12-25T10:00:00Z') },
+    );
+    expect(afterQrisSync.ok).toBe(true);
+    if (!afterQrisSync.ok) return;
+    expect(afterQrisSync.data.metrics.totalRevenue).toBe(350_000);
+    expect(afterQrisSync.data.metrics.cashReceived).toBe(0);
+    expect(afterQrisSync.data.metrics.qrisReceived).toBe(350_000);
+    expect(afterQrisSync.data.metrics.onlineReceived).toBe(350_000);
+    expect(afterQrisSync.data.metrics.dpOtherPeriodCash).toBe(0);
+    expect(afterQrisSync.data.metrics.dpOtherPeriodTransfer).toBe(100_000);
+    expect(afterQrisSync.data.dailySeries[0]?.cashAmount).toBe(0);
+    expect(afterQrisSync.data.dailySeries[0]?.qrisAmount).toBe(350_000);
+    expect(afterQrisSync.data.bookings[0]?.settlementPaymentChannel).toBe('qris');
+    expect(afterQrisSync.data.bookings[0]?.settlementPaymentLabel).toBe('QRIS');
+    const syncedPdf = buildReportPdf(afterQrisSync.data, { exportedByRole: 'owner' }).toString('latin1');
+    expect(syncedPdf).toContain('QRIS \\(Kasir\\)');
+    expect(syncedPdf).toContain('Transfer Bank \\(Kasir\\)');
+
     // Uji mode bulanan 1 bulan penuh (Desember: 2026-12-01 s/d 2026-12-31)
     const monthlyRes = await getOperationalReport(
       adminUser,

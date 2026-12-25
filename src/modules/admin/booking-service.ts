@@ -13,7 +13,8 @@ import type {
 } from '@/db/types';
 import { writeAuditLog } from '@/lib/audit';
 import { generateBookingCode } from '@/lib/booking-code';
-import { formatJakartaSchedule } from '@/lib/format';
+import { formatIdr, formatJakartaSchedule } from '@/lib/format';
+import { getPaymentTypeLabel } from '@/lib/labels';
 import { tryNormalizeIndonesianPhone } from '@/lib/phone';
 import type { CustomerSummary } from '@/modules/auth/service';
 import type { AuthUser } from '@/modules/auth/session';
@@ -384,6 +385,22 @@ const rejectManualTransferSchema = z.object({
   paymentId: z.string().uuid('ID pembayaran tidak valid'),
   reason: z.string().trim().min(3, 'Alasan penolakan minimal 3 karakter').max(240),
 });
+
+const updatePaymentMethodSchema = z.object({
+  bookingCode: z.string().trim().min(4).max(16),
+  paymentId: z.string().uuid('ID pembayaran tidak valid'),
+  paymentMethod: z.enum(['cash', 'transfer', 'qris']),
+  reason: z.string().trim().max(240).optional(),
+});
+
+function resolveChannelFromPayment(
+  method: PaymentMethod,
+  provider: string | null | undefined,
+): CashierPaymentChannel {
+  if (method === 'cash') return 'cash';
+  if (provider === 'manual_qris' || provider === 'qris_kasir') return 'qris';
+  return 'transfer';
+}
 
 const cancelBookingSchema = z.object({
   bookingCode: z.string().trim().min(4).max(16),
@@ -3031,4 +3048,225 @@ export async function rescheduleBookingByAdmin(
     }
     throw error;
   }
+}
+
+export async function updatePaymentMethodByAdmin(
+  actor: AuthUser,
+  input: unknown,
+  meta: RequestMeta = {},
+  pool: Pool = getAppPool(),
+): Promise<
+  AdminServiceResult<{
+    booking: AdminBookingItem;
+    payment: {
+      id: string;
+      type: PaymentType;
+      method: PaymentMethod;
+      provider: string | null;
+      channel: CashierPaymentChannel;
+      fromChannel: CashierPaymentChannel;
+      amount: number;
+    };
+  }>
+> {
+  const denied = assertAdminOnly(actor);
+  if (denied) return denied;
+
+  const parsed = updatePaymentMethodSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: parsed.error.issues[0]?.message ?? 'Data perubahan metode pembayaran tidak valid.',
+    };
+  }
+
+  const { bookingCode, paymentId, paymentMethod: targetChannel, reason } = parsed.data;
+  const targetMeta = resolveCashierPaymentChannel(targetChannel);
+  const nowIso = new Date().toISOString();
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const booking = await lockBookingByCode(client, bookingCode);
+      if (!booking) {
+        return {
+          ok: false as const,
+          status: 404,
+          code: 'BOOKING_NOT_FOUND',
+          error: 'Booking tidak ditemukan.',
+        };
+      }
+
+      if (booking.status === 'CANCELLED' || booking.status === 'EXPIRED') {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'INVALID_BOOKING_STATE',
+          error: 'Metode pembayaran tidak dapat diubah pada booking yang dibatalkan atau kedaluwarsa.',
+        };
+      }
+
+      const payRes = await client.query<{
+        id: string;
+        type: PaymentType;
+        method: PaymentMethod;
+        provider: string | null;
+        amount: number;
+        status: PaymentRecordStatus;
+        proof_submitted_at: Date | null;
+      }>(
+        `SELECT id, type, method, provider, amount, status, proof_submitted_at
+         FROM payments
+         WHERE id = $1 AND booking_id = $2
+         FOR UPDATE`,
+        [paymentId, booking.id],
+      );
+      const payment = payRes.rows[0];
+      if (!payment) {
+        return {
+          ok: false as const,
+          status: 404,
+          code: 'PAYMENT_NOT_FOUND',
+          error: 'Catatan pembayaran tidak ditemukan.',
+        };
+      }
+
+      if (payment.status !== 'PAID' && payment.status !== 'PENDING') {
+        return {
+          ok: false as const,
+          status: 409,
+          code: 'PAYMENT_STATUS_INVALID',
+          error:
+            'Metode pembayaran hanya dapat diubah untuk transaksi berstatus Berhasil atau Menunggu Konfirmasi.',
+        };
+      }
+
+      const currentChannel = resolveChannelFromPayment(payment.method, payment.provider);
+      if (currentChannel === targetChannel) {
+        return {
+          ok: false as const,
+          status: 400,
+          code: 'SAME_PAYMENT_METHOD',
+          error: `Metode pembayaran sudah tercatat sebagai ${targetMeta.label}.`,
+        };
+      }
+
+      const isCustomerOnline =
+        Boolean(payment.proof_submitted_at) ||
+        payment.provider === 'manual_transfer' ||
+        payment.provider === 'manual_qris';
+      const nextMethod: PaymentMethod = targetChannel === 'cash' ? 'cash' : 'online';
+      const nextProvider: string | null =
+        targetChannel === 'cash'
+          ? null
+          : targetChannel === 'qris'
+            ? isCustomerOnline
+              ? 'manual_qris'
+              : 'qris_kasir'
+            : isCustomerOnline
+              ? 'manual_transfer'
+              : 'manual_transfer_kasir';
+
+      const currentMeta = resolveCashierPaymentChannel(currentChannel);
+
+      const updatedPayRes = await client.query<{
+        id: string;
+        type: PaymentType;
+        method: PaymentMethod;
+        provider: string | null;
+        amount: number;
+      }>(
+        `UPDATE payments
+         SET method = $1,
+             provider = $2,
+             raw_payload = CASE
+               WHEN jsonb_typeof(raw_payload) = 'object' THEN raw_payload
+               ELSE '{}'::jsonb
+             END || $3::jsonb,
+             updated_at = now()
+         WHERE id = $4
+         RETURNING id, type, method, provider, amount`,
+        [
+          nextMethod,
+          nextProvider,
+          JSON.stringify({
+            channel: targetChannel,
+            lastMethodChange: {
+              fromChannel: currentChannel,
+              fromMethod: payment.method,
+              fromProvider: payment.provider,
+              toChannel: targetChannel,
+              toMethod: nextMethod,
+              toProvider: nextProvider,
+              reason: reason || null,
+              changedBy: actor.id,
+              changedAt: nowIso,
+            },
+          }),
+          payment.id,
+        ],
+      );
+      const updatedPay = updatedPayRes.rows[0]!;
+
+      const typeLabel = getPaymentTypeLabel(payment.type);
+      const historyReason = reason
+        ? `Ubah metode pembayaran ${typeLabel} (${formatIdr(payment.amount)}): ${currentMeta.label} -> ${targetMeta.label} (${reason})`
+        : `Ubah metode pembayaran ${typeLabel} (${formatIdr(payment.amount)}): ${currentMeta.label} -> ${targetMeta.label}`;
+
+      await client.query(
+        `INSERT INTO booking_status_history (booking_id, from_status, to_status, reason, changed_by)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [booking.id, booking.status, booking.status, historyReason, actor.id],
+      );
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'PAYMENT_METHOD_UPDATED',
+          entity: 'payments',
+          entityId: payment.id,
+          beforeData: {
+            bookingCode: booking.code,
+            paymentType: payment.type,
+            amount: payment.amount,
+            method: payment.method,
+            provider: payment.provider,
+            channel: currentChannel,
+          },
+          afterData: {
+            bookingCode: booking.code,
+            paymentType: updatedPay.type,
+            amount: updatedPay.amount,
+            method: updatedPay.method,
+            provider: updatedPay.provider,
+            channel: targetChannel,
+            reason: reason || null,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
+
+      return {
+        ok: true as const,
+        data: {
+          booking: mapAdminBookingRow(booking),
+          payment: {
+            id: updatedPay.id,
+            type: updatedPay.type,
+            method: updatedPay.method,
+            provider: updatedPay.provider,
+            channel: targetChannel,
+            fromChannel: currentChannel,
+            amount: updatedPay.amount,
+          },
+        },
+      };
+    },
+    pool,
+  );
 }

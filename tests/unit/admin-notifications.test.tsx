@@ -1701,6 +1701,127 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     expect(previewBox).toHaveTextContent(/450\.000/);
     expect(screen.getByRole('button', { name: /Simpan Pindah Jam/i })).not.toBeDisabled();
   });
+
+  it('membuka modal Ubah Metode Pembayaran (Tunai -> QRIS / Transfer) pada detail pembayaran admin', async () => {
+    const updateMethodSpy = vi
+      .spyOn(adminActions, 'updatePaymentMethodAction')
+      .mockResolvedValue({
+        ok: true,
+        bookingCode: 'PAYM01',
+        message: 'Metode pembayaran PAYM01 berhasil diubah menjadi QRIS.',
+      });
+
+    const paidBooking: AdminBookingItem = {
+      id: 'b-paym-1',
+      code: 'PAYM01',
+      status: 'COMPLETED',
+      paymentStatus: 'PAID',
+      source: 'offline',
+      userId: null,
+      customerName: 'Tim Tunai Jadi QRIS',
+      customerPhone: '+6281234560000',
+      startAt: '2026-12-25T02:00:00.000Z',
+      endAt: '2026-12-25T03:00:00.000Z',
+      totalAmount: 350_000,
+      paidAmount: 350_000,
+      plannedPayAmount: 350_000,
+      remainingAmount: 0,
+      expiresAt: null,
+      needsAdminReview: false,
+      reviewNote: null,
+      policyVersion: 'v1',
+      createdAt: '2026-12-25T01:00:00.000Z',
+    };
+
+    const overviewForReceipt: BookingPaymentOverview = {
+      whatsappNumber: '6285284661686',
+      bankTransferAccount: {
+        bankName: 'Bank Mandiri',
+        accountNumber: '1320099887766',
+        accountHolder: 'OWNER SOB 7 GARUT',
+      },
+      booking: {
+        id: paidBooking.id,
+        code: paidBooking.code,
+        status: paidBooking.status,
+        paymentStatus: paidBooking.paymentStatus,
+        startAt: paidBooking.startAt,
+        endAt: paidBooking.endAt,
+        totalAmount: paidBooking.totalAmount,
+        paidAmount: paidBooking.paidAmount,
+        plannedPayAmount: paidBooking.plannedPayAmount,
+        minDpAmount: 100_000,
+        remainingAmount: paidBooking.remainingAmount,
+        expiresAt: paidBooking.expiresAt,
+        needsAdminReview: paidBooking.needsAdminReview,
+        reviewNote: paidBooking.reviewNote,
+        policyVersion: paidBooking.policyVersion,
+        customerName: paidBooking.customerName,
+        customerPhone: paidBooking.customerPhone,
+      },
+      activePendingPayment: null,
+      payments: [],
+    };
+
+    const detail: AdminBookingDetail = {
+      booking: paidBooking,
+      payments: [
+        {
+          id: '11111111-1111-4111-8111-999999999999',
+          type: 'PELUNASAN',
+          method: 'cash',
+          provider: null,
+          providerRef: null,
+          amount: 350_000,
+          status: 'PAID',
+          paidAt: '2026-12-25T02:00:00.000Z',
+          receivedBy: 'admin-1',
+          receivedByName: 'Kasir Pagi',
+          createdAt: '2026-12-25T02:00:00.000Z',
+        },
+      ],
+      statusHistory: [],
+      auditLogs: [],
+      whatsappNumber: '6285284661686',
+    };
+
+    render(
+      <AdminBookingDetailPanel detail={detail} overviewForReceipt={overviewForReceipt} />,
+    );
+
+    const changeBtn = screen.getByRole('button', { name: /Ubah metode pembayaran Pelunasan/i });
+    await act(async () => {
+      fireEvent.click(changeBtn);
+    });
+
+    expect(screen.getByText(/Ubah Metode Pembayaran \(PAYM01\)/i)).toBeInTheDocument();
+    expect(screen.getByTestId('edit-payment-method-summary')).toHaveTextContent('Tunai Kasir');
+    const saveBtn = screen.getByRole('button', { name: /Simpan Perubahan Metode/i });
+    expect(saveBtn).toBeDisabled();
+
+    // Pilih Transfer Bank -> tampilkan rekening Owner
+    fireEvent.click(screen.getByRole('button', { name: /^Transfer Bank$/i }));
+    expect(screen.getByTestId('edit-method-owner-bank')).toHaveTextContent('1320099887766');
+    expect(saveBtn).not.toBeDisabled();
+
+    // Pilih QRIS -> tampilkan kartu QRIS & alasan lalu simpan
+    fireEvent.click(screen.getByRole('button', { name: /^QRIS$/i }));
+    expect(screen.getByText(/QRIS Pelunasan/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Alasan Perubahan/i), {
+      target: { value: 'Pelanggan beralih ke QRIS' },
+    });
+
+    await act(async () => {
+      fireEvent.click(saveBtn);
+    });
+
+    expect(updateMethodSpy).toHaveBeenCalledTimes(1);
+    const submittedFormData = updateMethodSpy.mock.calls[0]![1] as FormData;
+    expect(submittedFormData.get('bookingCode')).toBe('PAYM01');
+    expect(submittedFormData.get('paymentId')).toBe('11111111-1111-4111-8111-999999999999');
+    expect(submittedFormData.get('paymentMethod')).toBe('qris');
+    expect(submittedFormData.get('reason')).toBe('Pelanggan beralih ke QRIS');
+  });
 });
 
 describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {

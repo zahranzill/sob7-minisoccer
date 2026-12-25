@@ -20,6 +20,7 @@ import {
   rescheduleBookingByAdmin,
   settleCashAndCheckIn,
   updateBookingReferee,
+  updatePaymentMethodByAdmin,
   type AdminBookingItem,
   type CashierPaymentChannel,
 } from './booking-service';
@@ -540,6 +541,47 @@ export async function rescheduleBookingAction(
       bookingCode: result.data.code,
       updatedBooking: result.data,
       message: `Jadwal booking ${result.data.code} berhasil dipindahkan.`,
+    };
+  } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: error.message };
+    }
+    throw error;
+  }
+}
+
+export async function updatePaymentMethodAction(
+  _prevState: AdminActionState | undefined,
+  formData: FormData,
+): Promise<AdminActionState> {
+  try {
+    const actor = await requireRole(['admin']);
+    const meta = await getRequestMetadata();
+    const paymentMethod = parseCashierMethod(formData.get('paymentMethod'));
+
+    const result = await updatePaymentMethodByAdmin(
+      actor,
+      {
+        bookingCode: String(formData.get('bookingCode') ?? '').trim(),
+        paymentId: String(formData.get('paymentId') ?? '').trim(),
+        paymentMethod,
+        reason: String(formData.get('reason') ?? '').trim() || undefined,
+      },
+      meta,
+    );
+
+    if (!result.ok) {
+      return { ok: false, error: result.error };
+    }
+
+    const methodText =
+      paymentMethod === 'transfer' ? 'Transfer Bank' : paymentMethod === 'qris' ? 'QRIS' : 'Tunai';
+    revalidateAdminPaths(result.data.booking.code);
+    return {
+      ok: true,
+      bookingCode: result.data.booking.code,
+      updatedBooking: result.data.booking,
+      message: `Metode pembayaran ${result.data.booking.code} berhasil diubah menjadi ${methodText}. Laporan otomatis disinkronkan.`,
     };
   } catch (error) {
     if (isAuthError(error)) {

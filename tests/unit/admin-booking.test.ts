@@ -16,6 +16,7 @@ import {
   rejectManualTransferProof,
   rescheduleBookingByAdmin,
   settleCashAndCheckIn,
+  updatePaymentMethodByAdmin,
 } from '@/modules/admin/booking-service';
 import {
   assertBookingTransition,
@@ -285,6 +286,24 @@ function createInMemoryAdminPool(
         p.proof_rejected_reason = null;
       }
       return { rows: [], rowCount: p ? 1 : 0 } as unknown as QueryResult<T>;
+    }
+
+    if (norm.startsWith('UPDATE payments SET method = $1, provider = $2')) {
+      const [nextMethod, nextProvider, , paymentId] = params as [
+        string,
+        string | null,
+        string,
+        string,
+      ];
+      const p = payments.find((item) => item.id === paymentId);
+      if (p) {
+        p.method = nextMethod;
+        p.provider = nextProvider;
+      }
+      return {
+        rows: (p ? [{ ...p }] : []) as unknown as T[],
+        rowCount: p ? 1 : 0,
+      } as unknown as QueryResult<T>;
     }
 
     if (norm.startsWith("UPDATE payments SET status = 'FAILED', proof_rejected_reason = $2")) {
@@ -1452,5 +1471,202 @@ describe('Phase 7 Admin walk-in, cash payment, blackout, check-in & cancel', () 
     if (!nextDayRes.ok) return;
     expect(nextDayRes.data.startAt).toBe('2026-12-22T12:00:00.000Z');
     expect(nextDayRes.data.endAt).toBe('2026-12-22T13:00:00.000Z');
+  });
+
+  it('memungkinkan hanya Admin mengubah metode pembayaran (Tunai <-> QRIS <-> Transfer) dan menjaga nominal serta audit log', async () => {
+    const now = new Date('2026-12-25T05:00:00Z');
+    const payCashId = '11111111-1111-4111-8111-111111111111';
+    const payProofId = '22222222-2222-4222-8222-222222222222';
+    const payFailedId = '33333333-3333-4333-8333-333333333333';
+
+    const state = createInMemoryAdminPool(
+      [
+        {
+          id: 'b-method-1',
+          code: 'MET111',
+          status: 'COMPLETED',
+          payment_status: 'PAID',
+          source: 'offline',
+          user_id: null,
+          customer_name: 'Tim Ganti Metode',
+          customer_phone: '+6281200003333',
+          time_range: '[2026-12-25T02:00:00.000Z, 2026-12-25T04:00:00.000Z)',
+          total_amount: 600_000,
+          paid_amount: 600_000,
+          planned_pay_amount: 600_000,
+          expires_at: null,
+          needs_admin_review: false,
+          review_note: null,
+          policy_version: 'v1',
+          created_at: now,
+          version: 1,
+        },
+      ],
+      [
+        {
+          id: payCashId,
+          booking_id: 'b-method-1',
+          type: 'PELUNASAN',
+          method: 'cash',
+          provider: null,
+          amount: 400_000,
+          status: 'PAID',
+          received_by: 'admin-1',
+        },
+        {
+          id: payProofId,
+          booking_id: 'b-method-1',
+          type: 'DP',
+          method: 'online',
+          provider: 'manual_transfer',
+          amount: 200_000,
+          status: 'PAID',
+          received_by: 'admin-1',
+          proof_submitted_at: now,
+        },
+        {
+          id: payFailedId,
+          booking_id: 'b-method-1',
+          type: 'DP',
+          method: 'online',
+          provider: 'manual_transfer',
+          amount: 200_000,
+          status: 'FAILED',
+          received_by: 'admin-1',
+        },
+      ],
+    );
+
+    // Owner dan Customer ditolak (hanya Admin)
+    await expect(
+      updatePaymentMethodByAdmin(
+        ownerUser,
+        { bookingCode: 'MET111', paymentId: payCashId, paymentMethod: 'qris' },
+        {},
+        state.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    await expect(
+      updatePaymentMethodByAdmin(
+        customerUser,
+        { bookingCode: 'MET111', paymentId: payCashId, paymentMethod: 'qris' },
+        {},
+        state.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    // Metode sama ditolak 400
+    await expect(
+      updatePaymentMethodByAdmin(
+        adminUser,
+        { bookingCode: 'MET111', paymentId: payCashId, paymentMethod: 'cash' },
+        {},
+        state.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'SAME_PAYMENT_METHOD' });
+
+    // Pembayaran FAILED tidak dapat diubah
+    await expect(
+      updatePaymentMethodByAdmin(
+        adminUser,
+        { bookingCode: 'MET111', paymentId: payFailedId, paymentMethod: 'qris' },
+        {},
+        state.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 409, code: 'PAYMENT_STATUS_INVALID' });
+
+    // Tunai -> QRIS (kasir)
+    const toQris = await updatePaymentMethodByAdmin(
+      adminUser,
+      {
+        bookingCode: 'MET111',
+        paymentId: payCashId,
+        paymentMethod: 'qris',
+        reason: 'Pelanggan scan QRIS',
+      },
+      {},
+      state.pool,
+    );
+    expect(toQris).toMatchObject({
+      ok: true,
+      data: {
+        booking: { code: 'MET111', paidAmount: 600_000, paymentStatus: 'PAID' },
+        payment: {
+          id: payCashId,
+          method: 'online',
+          provider: 'qris_kasir',
+          channel: 'qris',
+          fromChannel: 'cash',
+          amount: 400_000,
+        },
+      },
+    });
+
+    // QRIS -> Transfer (kasir)
+    const toTransfer = await updatePaymentMethodByAdmin(
+      adminUser,
+      { bookingCode: 'MET111', paymentId: payCashId, paymentMethod: 'transfer' },
+      {},
+      state.pool,
+    );
+    expect(toTransfer).toMatchObject({
+      ok: true,
+      data: {
+        payment: {
+          id: payCashId,
+          method: 'online',
+          provider: 'manual_transfer_kasir',
+          channel: 'transfer',
+          fromChannel: 'qris',
+        },
+      },
+    });
+
+    // Transfer -> Tunai
+    const backToCash = await updatePaymentMethodByAdmin(
+      adminUser,
+      { bookingCode: 'MET111', paymentId: payCashId, paymentMethod: 'cash' },
+      {},
+      state.pool,
+    );
+    expect(backToCash).toMatchObject({
+      ok: true,
+      data: {
+        payment: {
+          id: payCashId,
+          method: 'cash',
+          provider: null,
+          channel: 'cash',
+          fromChannel: 'transfer',
+        },
+      },
+    });
+
+    // Pembayaran dengan bukti online pelanggan tetap mempertahankan keluarga provider manual_*
+    const proofToQris = await updatePaymentMethodByAdmin(
+      adminUser,
+      { bookingCode: 'MET111', paymentId: payProofId, paymentMethod: 'qris' },
+      {},
+      state.pool,
+    );
+    expect(proofToQris).toMatchObject({
+      ok: true,
+      data: {
+        payment: {
+          id: payProofId,
+          method: 'online',
+          provider: 'manual_qris',
+          channel: 'qris',
+          fromChannel: 'transfer',
+        },
+      },
+    });
+
+    expect(state.auditLogs.filter((l) => l.action === 'PAYMENT_METHOD_UPDATED')).toHaveLength(4);
+    expect(
+      state.statusHistory.some((h) => h.reason?.includes('Ubah metode pembayaran Pelunasan')),
+    ).toBe(true);
+    expect(state.statusHistory.some((h) => h.reason?.includes('Pelanggan scan QRIS'))).toBe(true);
   });
 });
