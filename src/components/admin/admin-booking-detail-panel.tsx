@@ -19,6 +19,7 @@ import {
   Lock,
   MessageCircle,
   Printer,
+  QrCode,
   Shield,
   ShieldCheck,
   StickyNote,
@@ -399,6 +400,11 @@ export function AdminBookingDetailPanel({
   );
 
   const isTerminalState = !canRecordCash && !canCheckIn && !canComplete && !canNoShow && !canCancel;
+  const editablePayments =
+    booking.status !== 'CANCELLED' && booking.status !== 'EXPIRED'
+      ? payments.filter((p) => p.status === 'PAID' || p.status === 'PENDING')
+      : [];
+  const canChangePaymentMethod = editablePayments.length > 0;
   const pendingProofPayments = payments.filter(
     (p) => p.status === 'PENDING' && Boolean(p.proofSubmittedAt),
   );
@@ -816,6 +822,24 @@ export function AdminBookingDetailPanel({
                 </Button>
               ) : null}
 
+              {canChangePaymentMethod ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="actions-change-payment-method-btn"
+                  onClick={() => {
+                    const initialTarget = editablePayments[0]!;
+                    setEditMethodTarget(initialTarget);
+                    setEditMethodChannel(resolvePaymentChannel(initialTarget));
+                    setEditMethodReason('');
+                  }}
+                  className="h-11 rounded-xl border-2 border-indigo-300 bg-indigo-50 px-5 text-sm font-bold text-indigo-900 shadow-xs hover:border-indigo-400 hover:bg-indigo-100"
+                >
+                  <ArrowLeftRight className="mr-2 size-4 text-indigo-700" />
+                  Ubah Metode Bayar
+                </Button>
+              ) : null}
+
               {booking.paidAmount > 0 || booking.paymentStatus === 'PAID' ? (
                 <Button
                   type="button"
@@ -975,10 +999,13 @@ export function AdminBookingDetailPanel({
                     {(p.status === 'PAID' || p.status === 'PENDING') &&
                     booking.status !== 'CANCELLED' &&
                     booking.status !== 'EXPIRED' ? (
-                      <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2">
+                      <div className="mt-3 flex flex-col gap-2 rounded-lg border border-indigo-100 bg-indigo-50/55 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                        <span className="text-[11px] font-medium text-indigo-900/85">
+                          Salah pilih Tunai, Transfer, atau QRIS?
+                        </span>
                         <Button
                           type="button"
-                          size="xs"
+                          size="sm"
                           variant="outline"
                           aria-label={`Ubah metode pembayaran ${getPaymentTypeLabel(p.type)} ${formatIdr(p.amount)}`}
                           onClick={() => {
@@ -987,10 +1014,10 @@ export function AdminBookingDetailPanel({
                             setEditMethodChannel(currentChannel);
                             setEditMethodReason('');
                           }}
-                          className="h-7 rounded-lg border-blue-200 bg-blue-50/70 px-2.5 text-[11px] font-bold text-blue-700 hover:border-blue-300 hover:bg-blue-100"
+                          className="h-8.5 w-full rounded-lg border-2 border-indigo-300 bg-white px-3 text-xs font-extrabold text-indigo-800 shadow-2xs hover:border-indigo-400 hover:bg-indigo-100 sm:w-auto"
                         >
-                          <ArrowLeftRight className="mr-1 size-3" />
-                          Ubah Metode
+                          <ArrowLeftRight className="mr-1.5 size-3.5 text-indigo-700" />
+                          Ubah Metode Bayar
                         </Button>
                       </div>
                     ) : null}
@@ -1693,7 +1720,12 @@ export function AdminBookingDetailPanel({
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Ubah Metode Pembayaran ({booking.code})</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <span className="inline-flex size-8 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+                <ArrowLeftRight className="size-4" />
+              </span>
+              <span>Ubah Metode Pembayaran ({booking.code})</span>
+            </DialogTitle>
             <DialogDescription>
               Pindahkan metode pembayaran jika pelanggan beralih antara Tunai, Transfer Bank, atau
               QRIS. Nominal dan status lunas tetap sama.
@@ -1705,53 +1737,117 @@ export function AdminBookingDetailPanel({
               <input type="hidden" name="paymentId" value={editMethodTarget.id} />
               <input type="hidden" name="paymentMethod" value={editMethodChannel} />
 
+              {editablePayments.length > 1 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-700">Pilih Transaksi Pembayaran</p>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {editablePayments.map((payItem) => {
+                      const isActiveItem = payItem.id === editMethodTarget.id;
+                      return (
+                        <button
+                          key={payItem.id}
+                          type="button"
+                          onClick={() => {
+                            setEditMethodTarget(payItem);
+                            setEditMethodChannel(resolvePaymentChannel(payItem));
+                            setEditMethodReason('');
+                          }}
+                          className={cn(
+                            'rounded-xl border px-3 py-2 text-left text-xs transition-all',
+                            isActiveItem
+                              ? 'border-indigo-600 bg-indigo-50 text-indigo-950 ring-2 ring-indigo-100'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300',
+                          )}
+                        >
+                          <p className="font-bold">{getPaymentTypeLabel(payItem.type)}</p>
+                          <p className="mt-0.5 font-mono font-semibold text-slate-900">
+                            {formatIdr(payItem.amount)}{' '}
+                            <span className="font-sans font-normal text-slate-500">
+                              · {getChannelDisplayLabel(resolvePaymentChannel(payItem))}
+                            </span>
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
               <div
                 data-testid="edit-payment-method-summary"
-                className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-slate-700">
+                  <span className="font-bold text-slate-800">
                     {getPaymentTypeLabel(editMethodTarget.type)}
                   </span>
-                  <span className="font-mono text-sm font-black text-slate-900">
+                  <span className="font-mono text-base font-black text-slate-950">
                     {formatIdr(editMethodTarget.amount)}
                   </span>
                 </div>
-                <p className="mt-1 text-slate-600">
-                  Metode saat ini:{' '}
-                  <strong className="text-slate-900">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-slate-600">
+                  <span>Metode saat ini:</span>
+                  <strong className="rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-2xs ring-1 ring-slate-200">
                     {getChannelDisplayLabel(resolvePaymentChannel(editMethodTarget))}
                   </strong>
-                </p>
+                  {editMethodChannel !== resolvePaymentChannel(editMethodTarget) ? (
+                    <>
+                      <ArrowRight className="size-3.5 text-indigo-600" />
+                      <strong
+                        data-testid="edit-payment-method-preview"
+                        className="rounded-md bg-indigo-600 px-2 py-0.5 text-white shadow-2xs"
+                      >
+                        {getChannelDisplayLabel(editMethodChannel)}
+                      </strong>
+                    </>
+                  ) : null}
+                </div>
               </div>
 
               <Field>
                 <FieldLabel>Pilih Metode Pembayaran Baru</FieldLabel>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
-                  {(['cash', 'transfer', 'qris'] as const).map((channel) => {
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { channel: 'cash', Icon: Wallet },
+                      { channel: 'transfer', Icon: Landmark },
+                      { channel: 'qris', Icon: QrCode },
+                    ] as const
+                  ).map(({ channel, Icon }) => {
                     const isCurrent = resolvePaymentChannel(editMethodTarget) === channel;
                     const isSelected = editMethodChannel === channel;
                     return (
-                      <Button
+                      <button
                         key={channel}
                         type="button"
-                        variant={isSelected ? 'default' : 'ghost'}
-                        size="sm"
                         onClick={() => setEditMethodChannel(channel)}
-                        className="h-auto min-h-9 flex-col gap-0.5 px-2 py-1.5 text-xs font-semibold"
+                        className={cn(
+                          'flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-xl border-2 px-2 py-2.5 text-center text-xs font-bold transition-all',
+                          isSelected
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60',
+                        )}
                       >
+                        <Icon
+                          className={cn(
+                            'size-4',
+                            isSelected ? 'text-white' : 'text-indigo-600',
+                          )}
+                        />
                         <span>{getChannelDisplayLabel(channel)}</span>
                         {isCurrent ? (
                           <span
                             className={cn(
-                              'text-[9px] font-bold uppercase tracking-wider',
-                              isSelected ? 'text-blue-100' : 'text-slate-400',
+                              'rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider',
+                              isSelected
+                                ? 'bg-white/20 text-white'
+                                : 'bg-slate-100 text-slate-500',
                             )}
                           >
                             Saat ini
                           </span>
                         ) : null}
-                      </Button>
+                      </button>
                     );
                   })}
                 </div>
@@ -1853,7 +1949,7 @@ export function AdminBookingDetailPanel({
                     isEditMethodPending ||
                     editMethodChannel === resolvePaymentChannel(editMethodTarget)
                   }
-                  className="bg-blue-600 font-bold text-white hover:bg-blue-700"
+                  className="bg-indigo-600 font-bold text-white hover:bg-indigo-700"
                 >
                   {isEditMethodPending ? 'Menyimpan...' : 'Simpan Perubahan Metode'}
                 </Button>

@@ -1789,6 +1789,12 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
       <AdminBookingDetailPanel detail={detail} overviewForReceipt={overviewForReceipt} />,
     );
 
+    // Tombol utama Ubah Metode Bayar tampil jelas di Panel Aksi & Kontrol Kasir
+    const actionsSection = screen.getByTestId('admin-booking-actions-section');
+    const actionBarBtn = screen.getByTestId('actions-change-payment-method-btn');
+    expect(actionsSection).toContainElement(actionBarBtn);
+    expect(actionBarBtn).toHaveTextContent(/Ubah Metode Bayar/i);
+
     const changeBtn = screen.getByRole('button', { name: /Ubah metode pembayaran Pelunasan/i });
     await act(async () => {
       fireEvent.click(changeBtn);
@@ -1799,13 +1805,15 @@ describe('AdminBookingDetailPanel — Dialog Alasan Penolakan Bukti', () => {
     const saveBtn = screen.getByRole('button', { name: /Simpan Perubahan Metode/i });
     expect(saveBtn).toBeDisabled();
 
-    // Pilih Transfer Bank -> tampilkan rekening Owner
+    // Pilih Transfer Bank -> tampilkan rekening Owner & preview perubahan
     fireEvent.click(screen.getByRole('button', { name: /^Transfer Bank$/i }));
     expect(screen.getByTestId('edit-method-owner-bank')).toHaveTextContent('1320099887766');
+    expect(screen.getByTestId('edit-payment-method-preview')).toHaveTextContent('Transfer Bank');
     expect(saveBtn).not.toBeDisabled();
 
     // Pilih QRIS -> tampilkan kartu QRIS & alasan lalu simpan
     fireEvent.click(screen.getByRole('button', { name: /^QRIS$/i }));
+    expect(screen.getByTestId('edit-payment-method-preview')).toHaveTextContent('QRIS');
     expect(screen.getByText(/QRIS Pelunasan/i)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Alasan Perubahan/i), {
       target: { value: 'Pelanggan beralih ke QRIS' },
