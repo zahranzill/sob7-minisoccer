@@ -9,6 +9,7 @@ import {
   createCanteenItem,
   createCanteenSale,
   updateCanteenItem,
+  updateCanteenSalePaymentMethod,
   updateWaterStockSettings,
   resetCanteenItemStock,
   resetAllCanteenStock,
@@ -31,6 +32,7 @@ export interface InventoryActionResult<T = undefined> {
 function revalidateInventoryPaths() {
   revalidatePath('/admin/kantin');
   revalidatePath('/admin/stok-air');
+  revalidatePath('/admin/laporan');
   revalidatePath('/admin');
 }
 
@@ -299,6 +301,31 @@ export async function createCanteenSaleAction(input: {
     (actor, meta) => createCanteenSale(actor, input, meta),
     (data) =>
       `Pembayaran struk ${data.sale.receiptCode} (${data.sale.customerName}) berhasil dicatat.`,
+  );
+}
+
+export async function updateCanteenSalePaymentMethodAction(input: {
+  saleId: string;
+  paymentMethod: CanteenSalePaymentMethod;
+  paidAmount?: number;
+  reason?: string;
+}): Promise<
+  InventoryActionResult<{
+    sale: CanteenSaleRecord;
+    fromMethod: CanteenSalePaymentMethod;
+  }>
+> {
+  return executeInventoryMutation(
+    (actor, meta) => updateCanteenSalePaymentMethod(actor, input, meta),
+    (data) => {
+      const label =
+        data.sale.paymentMethod === 'cash'
+          ? 'Tunai'
+          : data.sale.paymentMethod === 'qris'
+            ? 'QRIS'
+            : 'Transfer Bank';
+      return `Metode pembayaran struk ${data.sale.receiptCode} diubah menjadi ${label}. Laporan otomatis disinkronkan.`;
+    },
   );
 }
 

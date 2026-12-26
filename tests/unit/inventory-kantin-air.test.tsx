@@ -31,6 +31,7 @@ import {
   resetCanteenItemStock,
   resetWaterStock,
   updateCanteenItem,
+  updateCanteenSalePaymentMethod,
   uploadCanteenItemPhoto,
   type CanteenInventoryOverview,
   type WaterStockOverview,
@@ -284,7 +285,7 @@ function createInventoryMockPool(options?: {
         string | null,
       ];
       const saleRow = {
-        id: `sale-${canteenSales.length + 1}`,
+        id: `22222222-2222-4222-8222-00000000000${canteenSales.length + 1}`,
         receipt_code: receiptCode,
         customer_name: customerName,
         payment_method: paymentMethod,
@@ -324,6 +325,28 @@ function createInventoryMockPool(options?: {
       };
       canteenSaleItems.push(lineRow);
       return ok([lineRow], 1);
+    }
+
+    if (norm.includes('FROM canteen_sales WHERE id = $1 FOR UPDATE')) {
+      const [saleId] = params as [string];
+      const found = canteenSales.find((s) => s.id === saleId);
+      return ok(found ? [{ ...found }] : [], found ? 1 : 0);
+    }
+
+    if (norm.startsWith('UPDATE canteen_sales SET payment_method = $1')) {
+      const [paymentMethod, paidAmount, changeAmount, saleId] = params as [
+        'cash' | 'transfer' | 'qris',
+        number,
+        number,
+        string,
+      ];
+      const found = canteenSales.find((s) => s.id === saleId);
+      if (found) {
+        found.payment_method = paymentMethod;
+        found.paid_amount = paidAmount;
+        found.change_amount = changeAmount;
+      }
+      return ok(found ? [{ ...found }] : [], found ? 1 : 0);
     }
 
     if (norm.includes('FROM canteen_sales WHERE sale_date >= $1::date AND sale_date <= $2::date')) {
@@ -2126,6 +2149,270 @@ describe('CanteenInventoryPanel & WaterStockPanel UI', () => {
       mock.pool,
     );
     expect(overSale).toMatchObject({ ok: false, status: 409, code: 'INSUFFICIENT_STOCK' });
+  });
+
+  it('memungkinkan hanya Admin mengubah metode bayar transaksi kantin dan menyinkronkan ringkasan omzet', async () => {
+    const mock = createInventoryMockPool();
+    const ownerUser: AuthUser = {
+      ...adminUser,
+      id: 'owner-1',
+      role: 'owner',
+      name: 'Owner',
+    };
+
+    const itemRes = await createCanteenItem(
+      adminUser,
+      {
+        name: 'Pocari 500ml',
+        category: 'Minuman',
+        unit: 'botol',
+        unitPrice: 10_000,
+        initialStock: 10,
+        minStock: 2,
+      },
+      {},
+      mock.pool,
+    );
+    expect(itemRes.ok).toBe(true);
+    if (!itemRes.ok) return;
+
+    const saleRes = await createCanteenSale(
+      adminUser,
+      {
+        customerName: 'Tim Kilat',
+        paymentMethod: 'cash',
+        paidAmount: 50_000,
+        items: [{ itemId: itemRes.data.id, quantity: 3 }], // total 30.000, kembali 20.000
+      },
+      {},
+      mock.pool,
+    );
+    expect(saleRes.ok).toBe(true);
+    if (!saleRes.ok) return;
+    const saleId = saleRes.data.sale.id;
+
+    // Owner dan Customer ditolak (hanya Admin)
+    await expect(
+      updateCanteenSalePaymentMethod(
+        ownerUser,
+        { saleId, paymentMethod: 'qris' },
+        {},
+        mock.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    await expect(
+      updateCanteenSalePaymentMethod(
+        customerUser,
+        { saleId, paymentMethod: 'qris' },
+        {},
+        mock.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 403, code: 'FORBIDDEN' });
+
+    // Metode sama ditolak
+    await expect(
+      updateCanteenSalePaymentMethod(
+        adminUser,
+        { saleId, paymentMethod: 'cash' },
+        {},
+        mock.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'SAME_PAYMENT_METHOD' });
+
+    // Ubah Tunai -> QRIS (kembalian di-reset ke 0)
+    const toQris = await updateCanteenSalePaymentMethod(
+      adminUser,
+      { saleId, paymentMethod: 'qris', reason: 'Salah pencet tunai' },
+      {},
+      mock.pool,
+    );
+    expect(toQris).toMatchObject({
+      ok: true,
+      data: {
+        fromMethod: 'cash',
+        sale: {
+          id: saleId,
+          paymentMethod: 'qris',
+          totalAmount: 30_000,
+          paidAmount: 30_000,
+          changeAmount: 0,
+        },
+      },
+    });
+
+    const ovQris = await getCanteenInventoryOverview(adminUser, {}, mock.pool);
+    expect(ovQris.ok).toBe(true);
+    if (!ovQris.ok) return;
+    expect(ovQris.data.summary.todayCashRevenue).toBe(0);
+    expect(ovQris.data.summary.todayQrisRevenue).toBe(30_000);
+    expect(ovQris.data.summary.todayTransferRevenue).toBe(0);
+
+    // Ubah QRIS -> Transfer Bank
+    const toTransfer = await updateCanteenSalePaymentMethod(
+      adminUser,
+      { saleId, paymentMethod: 'transfer' },
+      {},
+      mock.pool,
+    );
+    expect(toTransfer).toMatchObject({
+      ok: true,
+      data: {
+        fromMethod: 'qris',
+        sale: { paymentMethod: 'transfer', paidAmount: 30_000, changeAmount: 0 },
+      },
+    });
+
+    // Ubah Transfer -> Tunai dengan nominal kurang ditolak
+    await expect(
+      updateCanteenSalePaymentMethod(
+        adminUser,
+        { saleId, paymentMethod: 'cash', paidAmount: 10_000 },
+        {},
+        mock.pool,
+      ),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'INSUFFICIENT_PAYMENT' });
+
+    // Ubah Transfer -> Tunai dengan uang 50.000 -> kembalian 20.000
+    const backCash = await updateCanteenSalePaymentMethod(
+      adminUser,
+      { saleId, paymentMethod: 'cash', paidAmount: 50_000 },
+      {},
+      mock.pool,
+    );
+    expect(backCash).toMatchObject({
+      ok: true,
+      data: {
+        fromMethod: 'transfer',
+        sale: { paymentMethod: 'cash', paidAmount: 50_000, changeAmount: 20_000 },
+      },
+    });
+
+    expect(
+      mock.auditLogs.filter((l) => l.action === 'CANTEEN_SALE_PAYMENT_METHOD_UPDATED'),
+    ).toHaveLength(3);
+  });
+
+  it('menampilkan tombol dan modal Ubah Metode di tab Riwayat Transaksi kantin dan langsung menyinkronkan ringkasan', async () => {
+    const saleId = '33333333-3333-4333-8333-000000000001';
+    const baseSale = {
+      id: saleId,
+      receiptCode: 'KNT-CHG01',
+      customerName: 'Tim Bintang',
+      paymentMethod: 'qris' as const,
+      totalAmount: 15_000,
+      paidAmount: 15_000,
+      changeAmount: 0,
+      notes: null,
+      saleDate: '2026-12-26',
+      cashierName: 'Admin',
+      createdAt: '2026-12-26T04:00:00Z',
+      items: [
+        {
+          id: 'sl-chg-1',
+          saleId,
+          itemId: 'item-tab-1',
+          itemName: 'Le Minerale 600ml',
+          itemUnit: 'botol',
+          unitPrice: 5_000,
+          quantity: 3,
+          subtotal: 15_000,
+        },
+      ],
+    };
+
+    const updateSpy = vi
+      .spyOn(inventoryActions, 'updateCanteenSalePaymentMethodAction')
+      .mockResolvedValue({
+        ok: true,
+        data: {
+          fromMethod: 'qris',
+          sale: {
+            ...baseSale,
+            paymentMethod: 'cash',
+            paidAmount: 20_000,
+            changeAmount: 5_000,
+          },
+        },
+        message: 'Metode pembayaran struk KNT-CHG01 diubah menjadi Tunai.',
+      });
+
+    render(
+      <CanteenInventoryPanel
+        overview={{
+          selectedDate: '2026-12-26',
+          todayDate: '2026-12-26',
+          items: [
+            {
+              id: 'item-tab-1',
+              name: 'Le Minerale 600ml',
+              category: 'Minuman',
+              unit: 'botol',
+              unitPrice: 5_000,
+              currentStock: 18,
+              minStock: 5,
+              notes: null,
+              isActive: true,
+              createdAt: '2026-12-26T01:00:00Z',
+              updatedAt: '2026-12-26T01:00:00Z',
+            },
+          ],
+          sales: [baseSale],
+          dailyRecap: [],
+          movements: [],
+          summary: {
+            totalItems: 1,
+            activeItems: 1,
+            totalUnits: 18,
+            lowStockCount: 0,
+            outOfStockCount: 0,
+            todayInCount: 0,
+            todayOutCount: 3,
+            todayRevenue: 15_000,
+            todayCashRevenue: 0,
+            todayTransferRevenue: 0,
+            todayQrisRevenue: 15_000,
+            todayTransactionsCount: 1,
+          },
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: /Riwayat Transaksi & Struk \(1\)/i }));
+    expect(screen.getByText(/QRIS: Rp\s*15\.000/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ubah metode bayar KNT-CHG01' }));
+    expect(screen.getByText(/Ubah Metode Bayar \(KNT-CHG01\)/i)).toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: /Simpan Perubahan Metode/i });
+    expect(saveBtn).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Tunai$/i }));
+    expect(screen.getByTestId('canteen-edit-method-preview')).toHaveTextContent('Tunai');
+    fireEvent.change(screen.getByLabelText(/Uang Tunai Diterima/i), {
+      target: { value: '20000' },
+    });
+    expect(screen.getByText(/Kembalian: Rp\s*5\.000/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Alasan Perubahan/i), {
+      target: { value: 'Salah input QRIS' },
+    });
+
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith({
+        saleId,
+        paymentMethod: 'cash',
+        paidAmount: 20_000,
+        reason: 'Salah input QRIS',
+      });
+    });
+
+    // Ringkasan metode bayar & baris transaksi langsung berubah ke Tunai
+    await waitFor(() => {
+      expect(screen.getByText(/Tunai: Rp\s*15\.000/)).toBeInTheDocument();
+      expect(screen.getByText(/QRIS: Rp\s*0/)).toBeInTheDocument();
+      expect(screen.getByText(/Bayar Rp\s*20\.000 · Kembali Rp\s*5\.000/)).toBeInTheDocument();
+    });
   });
 
   it('memisahkan halaman pengelolaan kantin menjadi 5 tab (Penjualan Barang, Daftar Barang & Stok, Riwayat Transaksi, Rekap Stok, Riwayat Mutasi)', () => {

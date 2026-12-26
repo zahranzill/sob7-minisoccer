@@ -390,6 +390,27 @@ const createCanteenSaleSchema = z.object({
     .min(1, 'Pilih minimal 1 produk untuk dijual'),
 });
 
+const updateCanteenSalePaymentMethodSchema = z.object({
+  saleId: z.string().uuid('ID transaksi kantin tidak valid'),
+  paymentMethod: z.enum(['cash', 'transfer', 'qris']),
+  paidAmount: z.preprocess(
+    (v) => (v === undefined || v === null || v === '' ? undefined : v),
+    z.coerce
+      .number()
+      .int('Nominal bayar harus bilangan bulat')
+      .min(0, 'Nominal bayar tidak boleh negatif')
+      .max(1_000_000_000)
+      .optional(),
+  ),
+  reason: z.string().trim().max(240).optional(),
+});
+
+function formatCanteenMethodLabel(method: CanteenSalePaymentMethod): string {
+  if (method === 'cash') return 'Tunai';
+  if (method === 'qris') return 'QRIS';
+  return 'Transfer Bank';
+}
+
 const adjustWaterStockSchema = z.object({
   movementType: z.enum(['IN', 'OUT']),
   quantity: z.coerce
@@ -409,6 +430,18 @@ const updateWaterSettingsSchema = z.object({
     .min(0, 'Batas peringatan tidak boleh negatif')
     .max(10_000),
 });
+
+function assertAdminOnlyInventory(actor: AuthUser): InventoryServiceResult<never> | null {
+  if (actor.role !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      error: 'Fitur ubah metode pembayaran kantin hanya dapat diakses oleh Admin.',
+    };
+  }
+  return null;
+}
 
 function assertInventoryAccess(actor: AuthUser): InventoryServiceResult<never> | null {
   if (actor.role !== 'admin' && actor.role !== 'owner') {
@@ -2246,6 +2279,196 @@ export async function createCanteenSale(
             items: saleItems,
           },
           updatedItems,
+        },
+      };
+    },
+    pool,
+  );
+}
+
+export async function updateCanteenSalePaymentMethod(
+  actor: AuthUser,
+  input: unknown,
+  meta: InventoryRequestMeta = {},
+  pool: Pool = getAppPool(),
+): Promise<
+  InventoryServiceResult<{
+    sale: CanteenSaleRecord;
+    fromMethod: CanteenSalePaymentMethod;
+  }>
+> {
+  const denied = assertAdminOnlyInventory(actor);
+  if (denied) return denied;
+
+  const parsed = updateCanteenSalePaymentMethodSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      error: parsed.error.issues[0]?.message ?? 'Data perubahan metode pembayaran tidak valid.',
+      fieldErrors: parsed.error.flatten().fieldErrors,
+    };
+  }
+
+  const { saleId, paymentMethod: nextMethod, paidAmount: rawPaidAmount, reason } = parsed.data;
+
+  return withDbContext(
+    { userId: actor.id, role: actor.role },
+    async (client) => {
+      const saleRes = await client.query<{
+        id: string;
+        receipt_code: string;
+        customer_name: string;
+        payment_method: CanteenSalePaymentMethod;
+        total_amount: number;
+        paid_amount: number;
+        change_amount: number;
+        notes: string | null;
+        sale_date: string;
+        cashier_name: string | null;
+        created_at: Date;
+      }>(
+        `SELECT id, receipt_code, customer_name, payment_method,
+                total_amount, paid_amount, change_amount, notes,
+                sale_date::text AS sale_date, cashier_name, created_at
+         FROM canteen_sales
+         WHERE id = $1
+         FOR UPDATE`,
+        [saleId],
+      );
+
+      const currentSale = saleRes.rows[0];
+      if (!currentSale) {
+        return {
+          ok: false as const,
+          status: 404,
+          code: 'SALE_NOT_FOUND',
+          error: 'Transaksi penjualan kantin tidak ditemukan.',
+        };
+      }
+
+      const fromMethod = currentSale.payment_method;
+      if (fromMethod === nextMethod) {
+        return {
+          ok: false as const,
+          status: 400,
+          code: 'SAME_PAYMENT_METHOD',
+          error: `Metode pembayaran transaksi ${currentSale.receipt_code} sudah tercatat sebagai ${formatCanteenMethodLabel(nextMethod)}.`,
+        };
+      }
+
+      const totalAmount = Number(currentSale.total_amount);
+      const nextPaidAmount =
+        nextMethod === 'cash' && rawPaidAmount !== undefined ? rawPaidAmount : totalAmount;
+
+      if (nextPaidAmount < totalAmount) {
+        return {
+          ok: false as const,
+          status: 400,
+          code: 'INSUFFICIENT_PAYMENT',
+          error: `Nominal uang diterima (${formatIdr(nextPaidAmount)}) kurang dari total belanja (${formatIdr(totalAmount)}).`,
+        };
+      }
+
+      const nextChangeAmount =
+        nextMethod === 'cash' ? Math.max(0, nextPaidAmount - totalAmount) : 0;
+
+      const updatedRes = await client.query<{
+        id: string;
+        receipt_code: string;
+        customer_name: string;
+        payment_method: CanteenSalePaymentMethod;
+        total_amount: number;
+        paid_amount: number;
+        change_amount: number;
+        notes: string | null;
+        sale_date: string;
+        cashier_name: string | null;
+        created_at: Date;
+      }>(
+        `UPDATE canteen_sales
+         SET payment_method = $1,
+             paid_amount = $2,
+             change_amount = $3
+         WHERE id = $4
+         RETURNING id, receipt_code, customer_name, payment_method,
+                   total_amount, paid_amount, change_amount, notes,
+                   sale_date::text AS sale_date, cashier_name, created_at`,
+        [nextMethod, nextPaidAmount, nextChangeAmount, currentSale.id],
+      );
+      const updatedSale = updatedRes.rows[0]!;
+
+      const lineRes = await client.query<{
+        id: string;
+        sale_id: string;
+        item_id: string | null;
+        item_name: string;
+        item_unit: string;
+        unit_price: number;
+        quantity: number;
+        subtotal: number;
+      }>(
+        `SELECT id, sale_id, item_id, item_name, item_unit, unit_price, quantity, subtotal
+         FROM canteen_sale_items
+         WHERE sale_id = ANY($1::uuid[])
+         ORDER BY created_at ASC, item_name ASC`,
+        [[updatedSale.id]],
+      );
+
+      await writeAuditLog(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'CANTEEN_SALE_PAYMENT_METHOD_UPDATED',
+          entity: 'canteen_sales',
+          entityId: updatedSale.id,
+          beforeData: {
+            receiptCode: currentSale.receipt_code,
+            paymentMethod: fromMethod,
+            paidAmount: Number(currentSale.paid_amount),
+            changeAmount: Number(currentSale.change_amount),
+          },
+          afterData: {
+            receiptCode: updatedSale.receipt_code,
+            paymentMethod: nextMethod,
+            paidAmount: nextPaidAmount,
+            changeAmount: nextChangeAmount,
+            reason: reason?.trim() || null,
+          },
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        },
+        client,
+      );
+
+      return {
+        ok: true as const,
+        data: {
+          fromMethod,
+          sale: {
+            id: updatedSale.id,
+            receiptCode: updatedSale.receipt_code,
+            customerName: updatedSale.customer_name,
+            paymentMethod: updatedSale.payment_method,
+            totalAmount: Number(updatedSale.total_amount),
+            paidAmount: Number(updatedSale.paid_amount),
+            changeAmount: Number(updatedSale.change_amount),
+            notes: updatedSale.notes,
+            saleDate: updatedSale.sale_date,
+            cashierName: updatedSale.cashier_name,
+            createdAt: updatedSale.created_at.toISOString(),
+            items: lineRes.rows.map((l) => ({
+              id: l.id,
+              saleId: l.sale_id,
+              itemId: l.item_id,
+              itemName: l.item_name,
+              itemUnit: l.item_unit,
+              unitPrice: Number(l.unit_price),
+              quantity: Number(l.quantity),
+              subtotal: Number(l.subtotal),
+            })),
+          },
         },
       };
     },

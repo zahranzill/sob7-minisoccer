@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowDownCircle,
+  ArrowLeftRight,
+  ArrowRight,
   ArrowUpCircle,
   Banknote,
   CalendarDays,
@@ -48,6 +50,7 @@ import {
   createCanteenItemAction,
   createCanteenSaleAction,
   updateCanteenItemAction,
+  updateCanteenSalePaymentMethodAction,
   resetCanteenItemStockAction,
   resetAllCanteenStockAction,
   deleteCanteenItemAction,
@@ -396,6 +399,10 @@ export function CanteenInventoryPanel({
     sale: CanteenSaleRecord;
     justPaidMessage?: string | null;
   } | null>(null);
+  const [editSaleMethodTarget, setEditSaleMethodTarget] = useState<CanteenSaleRecord | null>(null);
+  const [editSaleMethod, setEditSaleMethod] = useState<CanteenSalePaymentMethod>('cash');
+  const [editSalePaidInput, setEditSalePaidInput] = useState('');
+  const [editSaleReason, setEditSaleReason] = useState('');
 
   useEffect(() => {
     return () => {
@@ -639,6 +646,66 @@ export function CanteenInventoryPanel({
         justPaidMessage: res.message ?? `Pembayaran ${sale.receiptCode} berhasil disimpan.`,
       });
       toast.success(res.message ?? 'Pembayaran kantin berhasil dicatat.');
+      router.refresh();
+    });
+  }
+
+  function openEditSaleMethodDialog(sale: CanteenSaleRecord) {
+    setEditSaleMethodTarget(sale);
+    setEditSaleMethod(sale.paymentMethod);
+    setEditSalePaidInput(
+      sale.paymentMethod === 'cash' && sale.paidAmount > sale.totalAmount
+        ? String(sale.paidAmount)
+        : '',
+    );
+    setEditSaleReason('');
+  }
+
+  function handleUpdateSaleMethodSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editSaleMethodTarget) return;
+    if (editSaleMethod === editSaleMethodTarget.paymentMethod) {
+      toast.error('Pilih metode pembayaran yang berbeda dari metode saat ini.');
+      return;
+    }
+
+    const total = editSaleMethodTarget.totalAmount;
+    const paidAmount =
+      editSaleMethod === 'cash' && editSalePaidInput.trim() !== ''
+        ? Math.max(0, Math.floor(Number(editSalePaidInput) || 0))
+        : undefined;
+
+    if (editSaleMethod === 'cash' && paidAmount !== undefined && paidAmount < total) {
+      toast.error(`Uang diterima kurang ${formatIdr(total - paidAmount)}.`);
+      return;
+    }
+
+    const targetId = editSaleMethodTarget.id;
+    startTransition(async () => {
+      const res = await updateCanteenSalePaymentMethodAction({
+        saleId: targetId,
+        paymentMethod: editSaleMethod,
+        paidAmount,
+        reason: editSaleReason.trim() || undefined,
+      });
+
+      if (!res.ok || !res.data) {
+        toast.error(res.error ?? 'Gagal mengubah metode pembayaran transaksi.');
+        return;
+      }
+
+      const updatedSale = res.data.sale;
+      setSalesOverride((prev) => {
+        const base = prev?.source === overview ? prev.sales : (overview.sales ?? []);
+        return {
+          source: overview,
+          sales: base.map((s) => (s.id === updatedSale.id ? updatedSale : s)),
+        };
+      });
+      setEditSaleMethodTarget(null);
+      setEditSalePaidInput('');
+      setEditSaleReason('');
+      toast.success(res.message ?? 'Metode pembayaran berhasil diperbarui.');
       router.refresh();
     });
   }
@@ -1902,7 +1969,7 @@ export function CanteenInventoryPanel({
                     <TableHead>Pelanggan</TableHead>
                     <TableHead>Produk Dibeli</TableHead>
                     <TableHead>Pembayaran</TableHead>
-                    <TableHead className="text-right">Struk Thermal</TableHead>
+                    <TableHead className="text-right">Aksi &amp; Struk</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1951,30 +2018,56 @@ export function CanteenInventoryPanel({
                           <p className="font-mono text-sm font-black text-emerald-700">
                             {formatIdr(sale.totalAmount)}
                           </p>
-                          <p className="text-[11px] text-slate-500">
-                            {sale.paymentMethod === 'cash'
-                              ? `Tunai · Bayar ${formatIdr(sale.paidAmount)}${
-                                  sale.changeAmount > 0
-                                    ? ` · Kembali ${formatIdr(sale.changeAmount)}`
-                                    : ''
-                                }`
-                              : sale.paymentMethod === 'qris'
-                                ? 'QRIS Kasir'
-                                : 'Transfer Bank'}
-                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={cn(
+                                'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold',
+                                sale.paymentMethod === 'cash'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  : sale.paymentMethod === 'qris'
+                                    ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                                    : 'border-blue-200 bg-blue-50 text-blue-800',
+                              )}
+                            >
+                              {sale.paymentMethod === 'cash'
+                                ? 'Tunai'
+                                : sale.paymentMethod === 'qris'
+                                  ? 'QRIS Kasir'
+                                  : 'Transfer Bank'}
+                            </span>
+                            {sale.paymentMethod === 'cash' && sale.paidAmount > sale.totalAmount ? (
+                              <span className="text-[11px] text-slate-500">
+                                Bayar {formatIdr(sale.paidAmount)} · Kembali{' '}
+                                {formatIdr(sale.changeAmount)}
+                              </span>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            aria-label={`Cetak struk ${sale.receiptCode}`}
-                            onClick={() => setReceiptSaleTarget({ sale })}
-                            className="border-blue-300 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100"
-                          >
-                            <Printer className="mr-1.5 h-3.5 w-3.5" />
-                            Cetak Struk
-                          </Button>
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              aria-label={`Ubah metode bayar ${sale.receiptCode}`}
+                              onClick={() => openEditSaleMethodDialog(sale)}
+                              className="border-indigo-300 bg-indigo-50 font-bold text-indigo-800 hover:bg-indigo-100"
+                            >
+                              <ArrowLeftRight className="mr-1.5 h-3.5 w-3.5" />
+                              Ubah Metode
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              aria-label={`Cetak struk ${sale.receiptCode}`}
+                              onClick={() => setReceiptSaleTarget({ sale })}
+                              className="border-blue-300 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100"
+                            >
+                              <Printer className="mr-1.5 h-3.5 w-3.5" />
+                              Cetak Struk
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))
@@ -2696,6 +2789,203 @@ export function CanteenInventoryPanel({
               </Button>
             ) : null}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Ubah Metode Pembayaran Transaksi Kantin */}
+      <Dialog
+        open={Boolean(editSaleMethodTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditSaleMethodTarget(null);
+            setEditSalePaidInput('');
+            setEditSaleReason('');
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+                <ArrowLeftRight className="h-4 w-4" />
+              </span>
+              <span>
+                Ubah Metode Bayar ({editSaleMethodTarget?.receiptCode ?? ''})
+              </span>
+            </DialogTitle>
+            <DialogDescription>
+              Perbaiki metode pembayaran transaksi kantin jika terjadi salah pilih antara Tunai,
+              Transfer Bank, atau QRIS. Total belanja dan stok barang tidak berubah.
+            </DialogDescription>
+          </DialogHeader>
+
+          {editSaleMethodTarget ? (() => {
+            const methodLabel = (m: CanteenSalePaymentMethod) =>
+              m === 'cash' ? 'Tunai' : m === 'qris' ? 'QRIS' : 'Transfer Bank';
+            const parsedPaid =
+              editSaleMethod === 'cash' && editSalePaidInput.trim() !== ''
+                ? Math.max(0, Math.floor(Number(editSalePaidInput) || 0))
+                : editSaleMethodTarget.totalAmount;
+            const shortfall =
+              editSaleMethod === 'cash' && parsedPaid < editSaleMethodTarget.totalAmount
+                ? editSaleMethodTarget.totalAmount - parsedPaid
+                : 0;
+            const change =
+              editSaleMethod === 'cash'
+                ? Math.max(0, parsedPaid - editSaleMethodTarget.totalAmount)
+                : 0;
+            const unchanged = editSaleMethod === editSaleMethodTarget.paymentMethod;
+
+            return (
+              <form onSubmit={handleUpdateSaleMethodSubmit} className="space-y-4">
+                <div
+                  data-testid="canteen-edit-method-summary"
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">
+                      {editSaleMethodTarget.customerName}
+                    </span>
+                    <span className="font-mono text-base font-black text-slate-950">
+                      {formatIdr(editSaleMethodTarget.totalAmount)}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-slate-600">
+                    <span>Metode saat ini:</span>
+                    <strong className="rounded-md bg-white px-2 py-0.5 text-slate-900 shadow-2xs ring-1 ring-slate-200">
+                      {methodLabel(editSaleMethodTarget.paymentMethod)}
+                    </strong>
+                    {!unchanged ? (
+                      <>
+                        <ArrowRight className="h-3.5 w-3.5 text-indigo-600" />
+                        <strong
+                          data-testid="canteen-edit-method-preview"
+                          className="rounded-md bg-indigo-600 px-2 py-0.5 text-white shadow-2xs"
+                        >
+                          {methodLabel(editSaleMethod)}
+                        </strong>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                <Field>
+                  <FieldLabel>Pilih Metode Pembayaran Baru</FieldLabel>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'cash', label: 'Tunai', Icon: Wallet },
+                        { id: 'transfer', label: 'Transfer Bank', Icon: CreditCard },
+                        { id: 'qris', label: 'QRIS', Icon: QrCode },
+                      ] as const
+                    ).map(({ id, label, Icon }) => {
+                      const isCurrent = editSaleMethodTarget.paymentMethod === id;
+                      const isSelected = editSaleMethod === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setEditSaleMethod(id)}
+                          className={cn(
+                            'flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-xl border-2 px-2 py-2.5 text-center text-xs font-bold transition-all',
+                            isSelected
+                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60',
+                          )}
+                        >
+                          <Icon
+                            className={cn('h-4 w-4', isSelected ? 'text-white' : 'text-indigo-600')}
+                          />
+                          <span>{label}</span>
+                          {isCurrent ? (
+                            <span
+                              className={cn(
+                                'rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider',
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-slate-100 text-slate-500',
+                              )}
+                            >
+                              Saat ini
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+
+                {editSaleMethod === 'cash' && !unchanged ? (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <Field>
+                      <FieldLabel htmlFor="canteen-edit-method-paid">
+                        Uang Tunai Diterima (Rp) — kosongkan jika uang pas
+                      </FieldLabel>
+                      <Input
+                        id="canteen-edit-method-paid"
+                        type="number"
+                        min={0}
+                        step={500}
+                        value={editSalePaidInput}
+                        onChange={(e) => setEditSalePaidInput(e.target.value)}
+                        placeholder={`Uang Pas: ${editSaleMethodTarget.totalAmount}`}
+                        className="bg-white font-mono text-sm font-bold"
+                      />
+                    </Field>
+                    <p
+                      className={cn(
+                        'text-xs font-bold',
+                        shortfall > 0 ? 'text-rose-700' : 'text-emerald-700',
+                      )}
+                    >
+                      {shortfall > 0
+                        ? `Kurang bayar ${formatIdr(shortfall)}`
+                        : `Kembalian: ${formatIdr(change)}`}
+                    </p>
+                  </div>
+                ) : null}
+
+                <Field>
+                  <FieldLabel htmlFor="canteen-edit-method-reason">
+                    Alasan Perubahan (opsional)
+                  </FieldLabel>
+                  <Input
+                    id="canteen-edit-method-reason"
+                    maxLength={240}
+                    value={editSaleReason}
+                    onChange={(e) => setEditSaleReason(e.target.value)}
+                    placeholder="Contoh: Salah pencet Tunai, pelanggan bayar pakai QRIS"
+                  />
+                </Field>
+
+                <p className="rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-[11px] font-medium text-sky-900">
+                  Perubahan otomatis disinkronkan ke rekap omzet kantin, cetak ulang struk thermal,
+                  laporan Admin &amp; Owner, serta ekspor PDF/Excel/CSV.
+                </p>
+
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditSaleMethodTarget(null);
+                      setEditSalePaidInput('');
+                      setEditSaleReason('');
+                    }}
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isPending || unchanged || shortfall > 0}
+                    className="bg-indigo-600 font-bold text-white hover:bg-indigo-700"
+                  >
+                    {isPending ? 'Menyimpan...' : 'Simpan Perubahan Metode'}
+                  </Button>
+                </div>
+              </form>
+            );
+          })() : null}
         </DialogContent>
       </Dialog>
 
