@@ -96,8 +96,8 @@ export function DpSettingsForm({ settings }: { settings: VenueSettingsRecord }) 
                   defaultValue={settings.dpNightMinAmount ?? 150000}
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Nominal per jam untuk Weekday maupun Weekend mulai pukul 17:00 (termasuk
-                  lanjutan close order 22:00 hingga 01:00).
+                  Nominal per jam untuk Weekday maupun Weekend mulai pukul 17:00 hingga close order
+                  23:00 – 00:00 WIB.
                 </p>
                 {state?.fieldErrors?.dpNightMinAmount?.[0] && (
                   <FieldError>{state.fieldErrors.dpNightMinAmount[0]}</FieldError>

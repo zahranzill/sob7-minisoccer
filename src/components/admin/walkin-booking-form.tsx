@@ -119,7 +119,10 @@ export function WalkinBookingForm({
   const sortedHours = useMemo(() => [...selectedHours].sort((a, b) => a - b), [selectedHours]);
   const maxBookingHours = schedule?.maxBookingHours ?? 3;
   const isLateNight22Selected =
-    sortedHours.length === 1 && sortedHours[0] === 22 && maxBookingHours >= 2;
+    sortedHours.length === 1 &&
+    sortedHours[0] === 22 &&
+    maxBookingHours >= 2 &&
+    Boolean(schedule?.lateNightExtension);
   const lateNightExtension = schedule?.lateNightExtension;
   const canBookLate2 = Boolean(lateNightExtension?.available) && maxBookingHours >= 2;
   const canBookLate3 =
@@ -673,7 +676,7 @@ export function WalkinBookingForm({
                     },
                     {
                       id: 'malam',
-                      title: 'Sesi Malam / Lampu (18:00 – 24:00)',
+                      title: 'Sesi Malam / Lampu (18:00 – 00:00)',
                       icon: Moon,
                       iconClass: 'bg-indigo-50 text-indigo-700',
                       slots: schedule.slots.filter((s) => s.hour >= 18),

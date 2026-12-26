@@ -245,7 +245,7 @@ export function ScheduleExplorer({
       {
         id: 'night',
         title: 'Sesi Malam (Lampu Stadion)',
-        rangeLabel: '18:00 WIB – Selesai',
+        rangeLabel: '18:00 – 00:00 WIB',
         icon: Moon,
         slots: slots.filter((s) => s.hour >= 18),
       },
@@ -257,7 +257,8 @@ export function ScheduleExplorer({
   const isLateNight22Selected =
     selectedSlots.length === 1 &&
     selectedSlots[0]?.hour === 22 &&
-    activeSchedule.maxBookingHours >= 2;
+    activeSchedule.maxBookingHours >= 2 &&
+    Boolean(activeSchedule.lateNightExtension);
   const lateNightExtension = activeSchedule.lateNightExtension;
   const canBookLate2 =
     Boolean(lateNightExtension?.available) && activeSchedule.maxBookingHours >= 2;

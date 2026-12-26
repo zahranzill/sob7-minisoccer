@@ -145,11 +145,17 @@ export function PricingAndHoursSection({
                         hours: 1,
                       },
                     );
+                    const isUntilClose =
+                      session.endTime.startsWith('24:') || session.endTime.startsWith('23:');
+                    const sessionCloseOrderLabel = isUntilClose
+                      ? getOperatingHoursRangeInfo(session.startTime, session.endTime)
+                          .closeOrderLabel
+                      : null;
                     const badgeText = session.isPeak
                       ? 'Tarif Malam'
                       : session.label || 'Pagi / Siang';
                     const sessionTitle = session.isPeak
-                      ? session.endTime.startsWith('23:')
+                      ? isUntilClose
                         ? 'Sesi Malam · Hingga Tutup'
                         : session.label || 'Sesi Malam'
                       : session.label
@@ -198,8 +204,8 @@ export function PricingAndHoursSection({
                                   session.isPeak ? 'text-blue-100' : 'text-slate-600',
                                 )}
                               >
-                                {session.endTime.startsWith('23:')
-                                  ? 'Mulai 17:00 WIB (Close Order 22:00)'
+                                {isUntilClose && sessionCloseOrderLabel
+                                  ? `Mulai ${session.startTime.slice(0, 5)} WIB (Close Order ${sessionCloseOrderLabel})`
                                   : `${session.startTime.slice(0, 5)} – ${session.endTime.slice(0, 5)} WIB`}
                               </span>
                             </div>
@@ -306,8 +312,8 @@ export function PricingAndHoursSection({
             <p className="mt-4 text-xs leading-relaxed text-slate-500">
               Catatan: Tidak ada minimal DP persenan — DP dihitung per jam sebesar{' '}
               {formatIdr(dpMinAmount)}/jam (jam 07:00–17:00) dan{' '}
-              {formatIdr(dpNightMinAmount ?? dpMinAmount)}/jam (jam 17:00–22:00+) untuk Weekday
-              maupun Weekend. Booking 2 jam atau lebih otomatis menjumlahkan DP tiap jamnya.
+              {formatIdr(dpNightMinAmount ?? dpMinAmount)}/jam (jam 17:00–23:00, tutup 00:00) untuk
+              Weekday maupun Weekend. Booking 2 jam atau lebih otomatis menjumlahkan DP tiap jamnya.
               Maksimal durasi pemesanan adalah 3 jam berurutan, sudah termasuk free wasit &amp;
               minuman 1 karton per booking.
             </p>
@@ -373,9 +379,8 @@ export function PricingAndHoursSection({
               </ul>
 
               <p className="mt-4 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
-                Jam operasional <strong>07:00 – 22:00 WIB (Close Order)</strong>. Booking mulai pukul{' '}
-                <strong>22:00 WIB</strong> dapat dipesan <strong>1 jam (s.d. 23:00)</strong>,{' '}
-                <strong>2 jam (s.d. 24:00)</strong>, hingga <strong>3 jam (s.d. 01:00 WIB)</strong>.
+                Jam operasional <strong>07:00 – 23:00 WIB (Close Order)</strong>. Slot bermain
+                terakhir dimulai pukul <strong>23:00 – 00:00 WIB</strong>.
               </p>
             </SpotlightCard>
           </ScrollReveal>

@@ -99,7 +99,7 @@ export function PricingSettingsPanel({
       label: 'Malam',
       isPeak: true,
       startTime: '17:00',
-      endTime: '23:00',
+      endTime: '24:00',
       pricePerHour: 525000,
     },
   ]);
@@ -205,7 +205,7 @@ export function PricingSettingsPanel({
                         label: 'Malam',
                         isPeak: true,
                         startTime: '17:00',
-                        endTime: '23:00',
+                        endTime: '24:00',
                         pricePerHour: 525000,
                       },
                     ]);
@@ -238,7 +238,7 @@ export function PricingSettingsPanel({
                         label: 'Malam',
                         isPeak: true,
                         startTime: '17:00',
-                        endTime: '23:00',
+                        endTime: '24:00',
                         pricePerHour: 550000,
                       },
                     ]);
@@ -380,7 +380,8 @@ export function PricingSettingsPanel({
                     </div>
                   </TableCell>
                   <TableCell className="font-mono text-sm">
-                    {rule.startTime.slice(0, 5)} – {rule.endTime.slice(0, 5)}
+                    {rule.startTime.slice(0, 5)} –{' '}
+                    {rule.endTime.startsWith('24:') ? '00:00' : rule.endTime.slice(0, 5)}
                   </TableCell>
                   <TableCell className="font-medium">
                     Rp{rule.pricePerHour.toLocaleString('id-ID')}
@@ -408,9 +409,9 @@ export function PricingSettingsPanel({
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Jam Operasional Mingguan</h2>
             <p className="text-sm text-slate-500">
-              Gunakan format jam bulat. Nilai batas slot akhir <strong>23:00</strong> berarti{' '}
-              <strong>Close Order 22:00 WIB</strong> (slot mulai 07:00–22:00; pemesanan mulai 22:00
-              tetap bisa 1 jam s.d. 23:00, 2 jam s.d. 24:00, hingga 3 jam s.d. 01:00).
+              Gunakan format jam bulat. Nilai batas slot akhir <strong>24:00</strong> berarti{' '}
+              <strong>Close Order 23:00 WIB</strong> (slot mulai 07:00–23:00; slot bermain terakhir
+              pukul <strong>23:00 – 00:00 WIB</strong>).
             </p>
           </div>
 
@@ -437,7 +438,7 @@ export function PricingSettingsPanel({
                   />
                   <Input
                     name={`closeTime_${dayIdx}`}
-                    defaultValue={current?.closeTime.slice(0, 5) ?? '23:00'}
+                    defaultValue={current?.closeTime.slice(0, 5) ?? '24:00'}
                     aria-label={`Jam tutup ${dayName}`}
                   />
                 </div>

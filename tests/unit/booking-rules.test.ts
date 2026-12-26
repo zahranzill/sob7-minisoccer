@@ -214,6 +214,50 @@ describe('validateBookingRules', () => {
     });
     expect(blockedAfterMidnight).toMatchObject({ valid: false, code: 'SLOT_BLACKED_OUT' });
   });
+
+  it('allows 23:00 - 00:00 close-order slot when closeTime is 24:00:00 and blocks 00:00 start', () => {
+    const hours24: OperatingHourInput[] = Array.from({ length: 7 }, (_, i) => ({
+      dayOfWeek: i,
+      openTime: '07:00:00',
+      closeTime: '24:00:00',
+      isOpen: true,
+    }));
+    const settings24: BookingRuleSettingsInput = {
+      minBookingHours: 1,
+      maxBookingHours: 3,
+      maxAdvanceDays: 30,
+    };
+
+    const allowed23 = validateBookingRules({
+      startAt: new Date('2026-12-02T23:00:00+07:00'),
+      endAt: new Date('2026-12-03T00:00:00+07:00'),
+      now,
+      settings: settings24,
+      operatingHours: hours24,
+      blackouts: [],
+    });
+    expect(allowed23).toEqual({ valid: true, hours: 1 });
+
+    const allowed21to00 = validateBookingRules({
+      startAt: new Date('2026-12-02T21:00:00+07:00'),
+      endAt: new Date('2026-12-03T00:00:00+07:00'),
+      now,
+      settings: settings24,
+      operatingHours: hours24,
+      blackouts: [],
+    });
+    expect(allowed21to00).toEqual({ valid: true, hours: 3 });
+
+    const rejected00 = validateBookingRules({
+      startAt: new Date('2026-12-03T00:00:00+07:00'),
+      endAt: new Date('2026-12-03T01:00:00+07:00'),
+      now,
+      settings: settings24,
+      operatingHours: hours24,
+      blackouts: [],
+    });
+    expect(rejected00).toMatchObject({ valid: false, code: 'OUTSIDE_OPERATING_HOURS' });
+  });
 });
 
 describe('Owner-only settings mutations & audit logging', () => {

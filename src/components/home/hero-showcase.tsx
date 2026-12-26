@@ -67,7 +67,7 @@ export function HeroShowcase({
   dpDayAmount = null,
   dpNightAmount = null,
   todayHoursLabel,
-  todayHoursCaption = 'Close Order 22:00 WIB',
+  todayHoursCaption = 'Close Order 23:00 WIB',
   todayIsOpen,
   todayAvailableCount,
   tomorrowAvailableCount,
@@ -299,7 +299,7 @@ export function HeroShowcase({
               <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/45 p-2 text-center text-[11px] sm:mt-2.5 sm:rounded-2xl sm:p-2.5">
                 <div className="rounded-lg bg-white/[0.06] px-2 py-1.5 sm:rounded-xl">
                   <p className="text-[10px] text-zinc-300 sm:text-[11px]">Metode Bayar</p>
-                  <p className="mt-0.5 font-bold text-emerald-300">Transfer Bank</p>
+                  <p className="mt-0.5 font-bold text-emerald-300">QRIS</p>
                 </div>
                 <div className="rounded-lg bg-white/[0.06] px-2 py-1.5 sm:rounded-xl">
                   <p className="text-[10px] text-zinc-300 sm:text-[11px]">Lampu Malam</p>

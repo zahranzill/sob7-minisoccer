@@ -125,7 +125,7 @@ export async function updateOperatingHoursAction(
       dayOfWeek: day,
       isOpen: formData.get(`isOpen_${day}`) === 'on',
       openTime: String(formData.get(`openTime_${day}`) ?? '07:00'),
-      closeTime: String(formData.get(`closeTime_${day}`) ?? '23:00'),
+      closeTime: String(formData.get(`closeTime_${day}`) ?? '24:00'),
     }));
 
     const result = await updateOperatingHours(actor, payload, meta);

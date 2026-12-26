@@ -41,8 +41,8 @@ describe('PolicyInteractiveView', () => {
     expect(
       screen.getByText(/1 Booking Free Wasit dan Free Minuman per Karton/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/07:00 – 22:00 WIB \(Close Order\)/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/3 jam \(s\.d\. 01:00 WIB\)/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/07:00 – 23:00 WIB \(Close Order\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/23:00 – 00:00 WIB/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText(/PENDING_PAYMENT/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/non-refundable/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Argon2id/i)).not.toBeInTheDocument();

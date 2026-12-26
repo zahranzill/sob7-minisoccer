@@ -2007,7 +2007,7 @@ describe('AdminScheduleCalendar — Modal Kelola Slot Kosong', () => {
     expect(screen.getByTestId('schedule-summary-strip')).toBeInTheDocument();
     expect(screen.getByText(/Sesi Pagi \(06:00 – 11:00 WIB\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Sesi Siang & Sore \(12:00 – 17:00 WIB\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Sesi Malam \/ Lampu \(18:00 – 24:00 WIB\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sesi Malam \/ Lampu \(18:00 – 00:00 WIB\)/i)).toBeInTheDocument();
     expect(screen.getByText('Tim Malam FC')).toBeInTheDocument();
     expect(screen.getByText('CAL100')).toBeInTheDocument();
     expect(screen.getByText('Tim Selesai FC')).toBeInTheDocument();

@@ -88,6 +88,9 @@ describe('Homepage UI components', () => {
       ),
     ).toBe(true);
     expect(screen.getByText('Min 30%')).toBeInTheDocument();
+    expect(screen.getByText('Metode Bayar')).toBeInTheDocument();
+    expect(screen.getByText('QRIS')).toBeInTheDocument();
+    expect(screen.queryByText('Transfer Bank')).not.toBeInTheDocument();
   });
 
   it('renders tiered fixed DP cleanly inside the HeroShowcase scoreboard strip without wrapping', () => {
@@ -211,7 +214,7 @@ describe('Homepage UI components', () => {
         label: 'Malam',
         isPeak: true,
         startTime: '17:00:00',
-        endTime: '23:00:00',
+        endTime: '24:00:00',
         pricePerHour: 525_000,
         validFrom: '2026-01-01',
         validTo: null,
@@ -250,7 +253,7 @@ describe('Homepage UI components', () => {
         label: 'Malam',
         isPeak: true,
         startTime: '17:00:00',
-        endTime: '23:00:00',
+        endTime: '24:00:00',
         pricePerHour: 550_000,
         validFrom: '2026-01-01',
         validTo: null,
@@ -259,8 +262,8 @@ describe('Homepage UI components', () => {
     ];
 
     const hours: OperatingHourRecord[] = [
-      { dayOfWeek: 0, openTime: '07:00:00', closeTime: '23:00:00', isOpen: true },
-      { dayOfWeek: 1, openTime: '07:00:00', closeTime: '23:00:00', isOpen: true },
+      { dayOfWeek: 0, openTime: '07:00:00', closeTime: '24:00:00', isOpen: true },
+      { dayOfWeek: 1, openTime: '07:00:00', closeTime: '24:00:00', isOpen: true },
     ];
 
     const { container } = render(
@@ -287,8 +290,8 @@ describe('Homepage UI components', () => {
     expect(screen.getAllByText(/Rp\s*100\.000\/jam/).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText(/Rp\s*150\.000\/jam/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Hari Ini')).toBeInTheDocument();
-    expect(screen.getAllByText('07:00 – 22:00 WIB (Close Order)').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/3 jam \(s\.d\. 01:00 WIB\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText('07:00 – 23:00 WIB (Close Order)').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/23:00 – 00:00 WIB/i)).toBeInTheDocument();
 
     const peakLabel = screen.getByText('Sesi Malam · Hingga Tutup');
     expect(peakLabel).toBeInTheDocument();

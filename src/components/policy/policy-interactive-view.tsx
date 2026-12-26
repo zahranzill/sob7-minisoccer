@@ -136,8 +136,8 @@ export function PolicyInteractiveView({
         answer: `Maksimal ${settlementHours} jam sebelum jam main, atau langsung di meja kasir sebelum masuk lapangan.`,
       },
       {
-        question: 'Apakah mulai pukul 22:00 WIB masih bisa pesan lebih dari 1 jam?',
-        answer: `Ya. Jam buka 07:00 – 22:00 WIB (Close Order). Mulai 22:00 WIB tetap bisa dipesan 1 jam (s.d. 23:00), 2 jam (s.d. 24:00), atau 3 jam (s.d. 01:00 WIB).`,
+        question: 'Kapan jam tutup / close order terakhir lapangan?',
+        answer: `Jam operasional buka setiap hari pukul 07:00 – 23:00 WIB (Close Order). Slot bermain terakhir adalah pukul 23:00 – 00:00 WIB.`,
       },
     ],
     [holdMinutes, settlementHours],
@@ -222,8 +222,8 @@ export function PolicyInteractiveView({
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
                 <span>
                   <strong>Jam Buka:</strong> Setiap hari{' '}
-                  <strong>07:00 – 22:00 WIB (Close Order)</strong>. Mulai 22:00 WIB tetap bisa
-                  booking 1 jam, 2 jam (s.d. 24:00), atau <strong>3 jam (s.d. 01:00 WIB)</strong>.
+                  <strong>07:00 – 23:00 WIB (Close Order)</strong>, dengan slot bermain terakhir{' '}
+                  <strong>23:00 – 00:00 WIB</strong>.
                 </span>
               </li>
               <li className="flex items-start gap-2">

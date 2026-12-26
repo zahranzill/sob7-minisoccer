@@ -36,8 +36,8 @@ async function HomeContent() {
           minBookingHours={1}
           maxBookingHours={3}
           holdMinutes={5}
-          todayHoursLabel="07:00 – 22:00"
-          todayHoursCaption="Close Order 22:00 WIB"
+          todayHoursLabel="07:00 – 23:00"
+          todayHoursCaption="Close Order 23:00 WIB"
           todayIsOpen={null}
           todayAvailableCount={null}
           tomorrowAvailableCount={null}
@@ -51,9 +51,9 @@ async function HomeContent() {
         <AthleticTicker
           items={[
             '1 Booking Free Wasit & Minuman 1 Karton',
-            'Jam Operasional 07:00–22:00 WIB (Close Order)',
+            'Jam Operasional 07:00–23:00 WIB (Close Order)',
             'Tarif Weekday Mulai Rp325rb • Weekend Mulai Rp350rb',
-            'DP Rp100rb/jam (07–17) & Rp150rb/jam (17–22+)',
+            'DP Rp100rb/jam (07–17) & Rp150rb/jam (17–23)',
             'Maksimal Booking 3 Jam',
             'Booking Real-Time',
             'Anti Bentrok Jadwal',
@@ -134,9 +134,11 @@ async function HomeContent() {
     '1 Booking Free Wasit & Minuman 1 Karton',
     'Tarif Khusus Weekday & Weekend / Libur',
     settings.dpMode === 'FIXED' && nightDp > dayDp
-      ? `DP Per Jam ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (17–22+)`
+      ? `DP Per Jam ${formatIdr(dayDp)} (07–17) & ${formatIdr(nightDp)} (17–${todayHoursInfo?.closeOrderLabel.slice(0, 2) ?? '23'})`
       : `DP Per Jam ${formatIdr(dayDp)}`,
-    'Jam Operasional 07:00–22:00 WIB (Close Order)',
+    todayHoursInfo
+      ? `Jam Operasional ${todayHoursInfo.openLabel}–${todayHoursInfo.closeOrderLabel} WIB (Close Order)`
+      : 'Jam Operasional 07:00–23:00 WIB (Close Order)',
     `Maksimal Booking ${settings.maxBookingHours} Jam`,
     'Booking Slot Real-Time',
     'Anti Bentrok Jadwal',

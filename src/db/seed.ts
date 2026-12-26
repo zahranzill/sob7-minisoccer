@@ -81,7 +81,7 @@ export async function seedDatabase(
           'FIXED',                                 -- mode DP nominal per jam (tanpa minimal persen)
           30,                                      -- nilai historis kolom dp_min_percent
           100000,                                  -- nominal DP per jam 07:00-17:00 WIB
-          150000,                                  -- nominal DP per jam 17:00-22:00+ WIB
+          150000,                                  -- nominal DP per jam 17:00-23:00+ WIB
           24,                                      -- batas pelunasan (24 jam sebelum main)
           5,                                       -- hold slot PENDING_PAYMENT (5 menit)
           1,                                       -- durasi minimum booking (1 jam)
@@ -109,13 +109,13 @@ export async function seedDatabase(
       await client.query(`
         INSERT INTO operating_hours (day_of_week, open_time, close_time, is_open)
         VALUES
-          (0, '07:00:00', '23:00:00', true), -- TODO-RAPAT: jam operasional contoh Minggu
-          (1, '07:00:00', '23:00:00', true), -- TODO-RAPAT: jam operasional contoh Senin
-          (2, '07:00:00', '23:00:00', true), -- TODO-RAPAT: jam operasional contoh Selasa
-          (3, '07:00:00', '23:00:00', true), -- TODO-RAPAT: jam operasional contoh Rabu
-          (4, '07:00:00', '23:00:00', true), -- TODO-RAPAT: jam operasional contoh Kamis
-          (5, '07:00:00', '23:00:00', true), -- TODO-RAPAT: jam operasional contoh Jumat
-          (6, '07:00:00', '23:00:00', true)  -- TODO-RAPAT: jam operasional contoh Sabtu
+          (0, '07:00:00', '24:00:00', true), -- TODO-RAPAT: jam operasional contoh Minggu
+          (1, '07:00:00', '24:00:00', true), -- TODO-RAPAT: jam operasional contoh Senin
+          (2, '07:00:00', '24:00:00', true), -- TODO-RAPAT: jam operasional contoh Selasa
+          (3, '07:00:00', '24:00:00', true), -- TODO-RAPAT: jam operasional contoh Rabu
+          (4, '07:00:00', '24:00:00', true), -- TODO-RAPAT: jam operasional contoh Kamis
+          (5, '07:00:00', '24:00:00', true), -- TODO-RAPAT: jam operasional contoh Jumat
+          (6, '07:00:00', '24:00:00', true)  -- TODO-RAPAT: jam operasional contoh Sabtu
         ON CONFLICT (day_of_week) DO NOTHING;
       `);
 
@@ -132,13 +132,13 @@ export async function seedDatabase(
             -- Weekday: 325rb / 425rb / 525rb; Weekend & Hari Libur Nasional: 350rb / 450rb / 550rb
             (1, 'WEEKDAY', 'Pagi', false, '07:00:00', '14:00:00', 325000, '2026-01-01', NULL, true),
             (1, 'WEEKDAY', 'Sore', false, '14:00:00', '17:00:00', 425000, '2026-01-01', NULL, true),
-            (1, 'WEEKDAY', 'Malam', true, '17:00:00', '23:00:00', 525000, '2026-01-01', NULL, true),
+            (1, 'WEEKDAY', 'Malam', true, '17:00:00', '24:00:00', 525000, '2026-01-01', NULL, true),
             (1, 'WEEKEND', 'Pagi', false, '07:00:00', '14:00:00', 350000, '2026-01-01', NULL, true),
             (1, 'WEEKEND', 'Sore', false, '14:00:00', '17:00:00', 450000, '2026-01-01', NULL, true),
-            (1, 'WEEKEND', 'Malam', true, '17:00:00', '23:00:00', 550000, '2026-01-01', NULL, true),
+            (1, 'WEEKEND', 'Malam', true, '17:00:00', '24:00:00', 550000, '2026-01-01', NULL, true),
             (1, 'HOLIDAY', 'Pagi', false, '07:00:00', '14:00:00', 350000, '2026-01-01', NULL, true),
             (1, 'HOLIDAY', 'Sore', false, '14:00:00', '17:00:00', 450000, '2026-01-01', NULL, true),
-            (1, 'HOLIDAY', 'Malam', true, '17:00:00', '23:00:00', 550000, '2026-01-01', NULL, true);
+            (1, 'HOLIDAY', 'Malam', true, '17:00:00', '24:00:00', 550000, '2026-01-01', NULL, true);
         `);
       }
 

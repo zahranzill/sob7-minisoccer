@@ -210,6 +210,38 @@ describe('WhatsApp helper and schedule slot builder', () => {
     expect(occupiedAfterMidnight.lateNightExtension?.available).toBe(true);
     expect(occupiedAfterMidnight.lateNightExtension?.thirdHourAvailable).toBe(false);
   });
+
+  it('includes 23:00 - 00:00 as standard close-order slot when closeTime is 24:00:00', () => {
+    const now = new Date('2026-12-01T08:00:00+07:00');
+    const opHours24: OperatingHourInput[] = Array.from({ length: 7 }, (_, i) => ({
+      dayOfWeek: i,
+      openTime: '07:00:00',
+      closeTime: '24:00:00',
+      isOpen: true,
+    }));
+    const rules24: PricingRuleInput[] = [
+      rules[0]!,
+      { ...rules[1]!, endTime: '24:00:00' },
+    ];
+
+    const res = buildDayScheduleSlots({
+      date: '2026-12-02',
+      now,
+      settings: { minBookingHours: 1, maxBookingHours: 3, maxAdvanceDays: 30 },
+      operatingHours: opHours24,
+      pricingRules: rules24,
+      holidays,
+      blackouts: [],
+      occupancies: [],
+    });
+
+    const lastSlot = res.slots[res.slots.length - 1];
+    expect(lastSlot?.hour).toBe(23);
+    expect(lastSlot?.label).toBe('23:00 - 00:00');
+    expect(lastSlot?.status).toBe('AVAILABLE');
+    expect(lastSlot?.pricePerHour).toBe(650_000);
+    expect(res.lateNightExtension).toBeUndefined();
+  });
 });
 
 describe('createCustomerBooking service', () => {

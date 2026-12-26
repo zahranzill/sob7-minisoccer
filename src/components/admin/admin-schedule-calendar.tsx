@@ -799,7 +799,7 @@ export function AdminScheduleCalendar({
                   },
                   {
                     id: 'malam',
-                    title: 'Sesi Malam / Lampu (18:00 – 24:00 WIB)',
+                    title: 'Sesi Malam / Lampu (18:00 – 00:00 WIB)',
                     icon: Moon,
                     iconClass: 'bg-indigo-50 text-indigo-700',
                     slots: day.slots.filter((s) => s.hour >= 18),

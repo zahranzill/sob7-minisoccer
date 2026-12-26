@@ -136,7 +136,8 @@ export function buildDayScheduleSlots(params: {
   for (let hour = openHour; hour < closeHour; hour += 1) {
     const startAt = jakartaDateHourToDate(date, hour);
     const endAt = jakartaDateHourToDate(date, hour + 1);
-    const label = `${String(hour).padStart(2, '0')}:00 - ${String(hour + 1).padStart(2, '0')}:00`;
+    const endHourLabel = hour + 1 === 24 ? '00' : String((hour + 1) % 24).padStart(2, '0');
+    const label = `${String(hour).padStart(2, '0')}:00 - ${endHourLabel}:00`;
 
     let pricePerHour: number | null = null;
     let isPeak = false;
@@ -378,7 +379,7 @@ export function findNearestAvailableSlots(params: {
 
     const totalAmount = slice.reduce((acc, s) => acc + (s.pricePerHour ?? 0), 0);
     const rawEnd = first.hour + desiredHours;
-    const endHour = rawEnd === 24 ? 24 : rawEnd % 24;
+    const endHour = rawEnd % 24;
     candidates.push({
       slot: {
         date,
